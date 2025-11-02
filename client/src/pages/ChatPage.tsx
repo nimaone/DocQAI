@@ -1,13 +1,43 @@
 import { useState, useEffect, useRef } from "react"
-import { Send, Bot, User, FileText, Clock, Zap } from "lucide-react"
+import { Send, Bot, User, FileText, Clock, Zap, ChevronDown, ChevronUp, Brain, Database, ToggleLeft, ToggleRight } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
+import { Checkbox } from "@/components/ui/checkbox"
 import { sendQuery, getChatHistory } from "@/api/chat"
+import { getDocuments } from "@/api/documents"
+import { getSettings } from "@/api/settings"
 import { useToast } from "@/hooks/useToast"
+import { useTranslation } from "react-i18next"
+
+interface Document {
+  _id: string
+  name: string
+  type: string
+  size: number
+  status: string
+  uploadedAt: string
+  processingProgress?: number
+  chunks?: number
+  errorMessage?: string
+}
+
+interface ChatMessage {
+  _id: string
+  type: "user" | "assistant"
+  content: string
+  timestamp: string
+  sources?: Array<{
+    document: string
+    page?: number
+    chunk: string
+    relevance: number
+  }>
+  responseTime?: number
+}
 
 interface ChatMessage {
   _id: string
@@ -25,19 +55,64 @@ interface ChatMessage {
 
 export function ChatPage() {
   const { toast } = useToast()
+  const { t } = useTranslation()
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState("")
   const [loading, setLoading] = useState(false)
   const [initialLoading, setInitialLoading] = useState(true)
+  const [documents, setDocuments] = useState<Document[]>([])
+  const [selectedDocuments, setSelectedDocuments] = useState<string[]>([])
+  const [expandedDocuments, setExpandedDocuments] = useState(false)
+  const [settings, setSettings] = useState<any>(null)
+  const [useRag, setUseRag] = useState(true)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     loadChatHistory()
+    loadDocuments()
+    loadSettings()
+  }, [])
+
+  useEffect(() => {
+    // Set up interval to refresh settings every 30 seconds
+    const interval = setInterval(() => {
+      loadSettings()
+    }, 30000)
+    
+    return () => clearInterval(interval)
   }, [])
 
   useEffect(() => {
     scrollToBottom()
   }, [messages])
+
+  const loadDocuments = async () => {
+    try {
+      console.log("Loading documents...")
+      const response = await getDocuments()
+      setDocuments(response.documents)
+      // Initially select all documents
+      setSelectedDocuments(response.documents.map((doc: Document) => doc._id))
+    } catch (error) {
+      console.error("Error loading documents:", error)
+      toast({
+        title: t('common.error'),
+        description: t('chat.failedToLoadDocuments'),
+        variant: "destructive",
+      })
+    }
+  }
+
+  const loadSettings = async () => {
+    try {
+      console.log("Loading settings...")
+      const response = await getSettings()
+      setSettings(response.settings)
+    } catch (error) {
+      console.error("Error loading settings:", error)
+      // Don't show toast error for settings as it's not critical
+    }
+  }
 
   const loadChatHistory = async () => {
     try {
@@ -47,8 +122,8 @@ export function ChatPage() {
     } catch (error) {
       console.error("Error loading chat history:", error)
       toast({
-        title: "Error",
-        description: "Failed to load chat history",
+        title: t('common.error'),
+        description: t('chat.failedToLoadChatHistory'),
         variant: "destructive",
       })
     } finally {
@@ -76,30 +151,37 @@ export function ChatPage() {
 
     try {
       console.log("Sending query:", input.trim())
-      const response = await sendQuery({ question: input.trim() })
+      console.log("Using selected documents:", selectedDocuments)
+      console.log("Using RAG mode:", useRag)
+      
+      const response = await sendQuery({ 
+        question: input.trim(),
+        documentIds: selectedDocuments,
+        useRag: useRag
+      })
       
       const assistantMessage: ChatMessage = {
         _id: (Date.now() + 1).toString(),
         type: "assistant",
-        content: response.answer,
+        content: (response as any).answer,
         timestamp: new Date().toISOString(),
-        sources: response.sources,
-        responseTime: response.responseTime,
+        sources: (response as any).sources,
+        responseTime: (response as any).responseTime,
       }
 
       setMessages(prev => [...prev, assistantMessage])
     } catch (error) {
       console.error("Error sending message:", error)
       toast({
-        title: "Error",
-        description: "Failed to get response from AI",
+        title: t('common.error'),
+        description: t('chat.failedToGetResponse'),
         variant: "destructive",
       })
       
       const errorMessage: ChatMessage = {
         _id: (Date.now() + 1).toString(),
         type: "assistant",
-        content: "I apologize, but I encountered an error while processing your question. Please try again.",
+        content: t('chat.errorApology'),
         timestamp: new Date().toISOString(),
       }
       
@@ -129,20 +211,133 @@ export function ChatPage() {
     <div className="space-y-6 h-full flex flex-col">
       {/* Header */}
       <div>
-        <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
-          AI Chat Assistant
-        </h1>
-        <p className="text-muted-foreground">
-          Ask questions about your uploaded documents
-        </p>
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+              {t('chat.aiChatAssistant')}
+            </h1>
+            <p className="text-muted-foreground">
+              {t('chat.askQuestionsAboutDocuments')}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={loadSettings}
+              className="text-xs"
+            >
+              {t('common.refresh')} {t('chat.settings')}
+            </Button>
+          </div>
+        </div>
+        <div className="flex items-center justify-between mt-2">
+          <div className="flex flex-wrap gap-2">
+            {settings && (
+              <>
+                <Badge variant="secondary" className="flex items-center gap-1">
+                  <Brain className="h-3 w-3" />
+                  {settings.modelName}
+                </Badge>
+                <Badge variant="secondary" className="flex items-center gap-1">
+                  <Database className="h-3 w-3" />
+                  {settings.embeddingModel}
+                </Badge>
+              </>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-muted-foreground">{t('chat.ragMode')}:</span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setUseRag(!useRag)}
+              className="flex items-center gap-2"
+            >
+              {useRag ? <ToggleLeft className="h-4 w-4" /> : <ToggleRight className="h-4 w-4" />}
+              {useRag ? "ON" : "OFF"}
+            </Button>
+          </div>
+        </div>
       </div>
+
+      {/* Document Selection */}
+      <Card className="bg-white/70 dark:bg-gray-900/70 backdrop-blur-sm border-gray-200/50">
+        <CardHeader className="p-4">
+          <CardTitle 
+            className="flex items-center justify-between cursor-pointer"
+            onClick={() => setExpandedDocuments(!expandedDocuments)}
+          >
+            <div className="flex items-center gap-2">
+              <FileText className="h-5 w-5 text-blue-600" />
+              <span>{t('chat.selectedDocuments')}</span>
+              <Badge variant="secondary">{selectedDocuments.length} {t('chat.selected')}</Badge>
+            </div>
+            {expandedDocuments ?
+              <ChevronUp className="h-5 w-5 text-muted-foreground" /> :
+              <ChevronDown className="h-5 w-5 text-muted-foreground" />
+            }
+          </CardTitle>
+        </CardHeader>
+        {expandedDocuments && (
+          <CardContent className="p-4 pt-0">
+            {documents.length > 0 ? (
+              <div className="space-y-3 max-h-40 overflow-y-auto">
+                {documents.map((document) => (
+                  <div key={document._id} className="flex items-center gap-2">
+                    <Checkbox
+                      id={`doc-${document._id}`}
+                      checked={selectedDocuments.includes(document._id)}
+                      onCheckedChange={(checked) => {
+                        if (checked) {
+                          setSelectedDocuments(prev => [...prev, document._id])
+                        } else {
+                          setSelectedDocuments(prev => prev.filter(id => id !== document._id))
+                        }
+                      }}
+                    />
+                    <label
+                      htmlFor={`doc-${document._id}`}
+                      className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer flex-1"
+                    >
+                      {document.name}
+                    </label>
+                    <Badge variant="outline" className="text-xs">
+                      {document.type}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">{t('chat.noDocumentsUploaded')}</p>
+            )}
+            <div className="mt-3 pt-3 border-t border-gray-200 dark:border-gray-800">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (selectedDocuments.length === documents.length) {
+                    // If all are selected, deselect all
+                    setSelectedDocuments([])
+                  } else {
+                    // Otherwise, select all
+                    setSelectedDocuments(documents.map(doc => doc._id))
+                  }
+                }}
+              >
+                {selectedDocuments.length === documents.length ? t('chat.deselectAll') : t('chat.selectAll')}
+              </Button>
+            </div>
+          </CardContent>
+        )}
+      </Card>
 
       {/* Chat Container */}
       <Card className="flex-1 bg-white/70 dark:bg-gray-900/70 backdrop-blur-sm border-gray-200/50 flex flex-col">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Bot className="h-5 w-5 text-blue-600" />
-            Chat with your documents
+            {t('chat.chatWithDocuments')}
           </CardTitle>
         </CardHeader>
         <CardContent className="flex-1 flex flex-col p-0">
@@ -152,9 +347,9 @@ export function ChatPage() {
               {messages.length === 0 ? (
                 <div className="text-center py-12">
                   <Bot className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                  <h3 className="text-lg font-semibold mb-2">Start a conversation</h3>
+                  <h3 className="text-lg font-semibold mb-2">{t('chat.startConversation')}</h3>
                   <p className="text-muted-foreground">
-                    Ask me anything about your uploaded documents
+                    {t('chat.askMeAnything')}
                   </p>
                 </div>
               ) : (
@@ -195,7 +390,7 @@ export function ChatPage() {
                         {/* Sources */}
                         {message.sources && message.sources.length > 0 && (
                           <div className="mt-3 space-y-2">
-                            <p className="text-sm font-medium text-muted-foreground">Sources:</p>
+                            <p className="text-sm font-medium text-muted-foreground">{t('chat.sources')}:</p>
                             <div className="space-y-2">
                               {message.sources.map((source, index) => (
                                 <div
@@ -208,12 +403,12 @@ export function ChatPage() {
                                       <span className="text-sm font-medium">{source.document}</span>
                                       {source.page && (
                                         <Badge variant="outline" className="text-xs">
-                                          Page {source.page}
+                                          {t('chat.page')} {source.page}
                                         </Badge>
                                       )}
                                     </div>
                                     <Badge variant="secondary" className="text-xs">
-                                      {Math.round(source.relevance * 100)}% match
+                                      {Math.round(source.relevance * 100)}% {t('chat.match')}
                                     </Badge>
                                   </div>
                                   <p className="text-sm text-muted-foreground line-clamp-2">
@@ -243,7 +438,7 @@ export function ChatPage() {
                   <div className="bg-gray-100 dark:bg-gray-800 p-4 rounded-lg">
                     <div className="flex items-center gap-2">
                       <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600"></div>
-                      <span className="text-sm text-muted-foreground">Thinking...</span>
+                      <span className="text-sm text-muted-foreground">{t('chat.thinking')}</span>
                     </div>
                   </div>
                 </div>
@@ -260,7 +455,7 @@ export function ChatPage() {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyPress={handleKeyPress}
-                placeholder="Ask a question about your documents..."
+                placeholder={t('chat.sendMessage')}
                 disabled={loading}
                 className="flex-1"
               />
