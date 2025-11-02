@@ -2,20 +2,29 @@ import { useNavigate, useLocation } from "react-router-dom"
 import { Home, FileText, MessageSquare, Settings, Brain } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "./ui/button"
-
-const navigation = [
-  { name: "Dashboard", href: "/", icon: Home },
-  { name: "Documents", href: "/documents", icon: FileText },
-  { name: "Chat", href: "/chat", icon: MessageSquare },
-  { name: "Settings", href: "/settings", icon: Settings },
-]
+import { useTranslation } from "react-i18next"
 
 export function Sidebar() {
   const navigate = useNavigate()
   const location = useLocation()
+  const { t, i18n } = useTranslation()
+
+  const navigation = [
+    { name: t('navigation.dashboard'), href: "/", icon: Home },
+    { name: t('navigation.documents'), href: "/documents", icon: FileText },
+    { name: t('navigation.chat'), href: "/chat", icon: MessageSquare },
+    { name: t('navigation.settings'), href: "/settings", icon: Settings },
+  ]
+
+  const isRtl = i18n.language === 'fa'
 
   return (
-    <div className="fixed left-0 top-16 z-40 w-64 h-[calc(100vh-4rem)] bg-white/70 dark:bg-gray-900/70 backdrop-blur-md border-r border-gray-200/50 dark:border-gray-700/50">
+    <div className={cn(
+      "fixed top-16 z-40 w-64 h-[calc(100vh-4rem)] bg-white/70 dark:bg-gray-900/70 backdrop-blur-md border-gray-200/50 dark:border-gray-700/50",
+      isRtl
+        ? "right-0 border-l"
+        : "left-0 border-r"
+    )}>
       <div className="flex flex-col h-full p-4">
         <nav className="flex-1 space-y-2">
           {navigation.map((item) => {
@@ -25,7 +34,7 @@ export function Sidebar() {
                 key={item.name}
                 variant={isActive ? "default" : "ghost"}
                 className={cn(
-                  "w-full justify-start gap-3 h-12 text-left font-medium transition-all duration-200",
+                  "w-full justify-start gap-3 h-12 font-medium transition-all duration-200",
                   isActive
                     ? "bg-gradient-to-r from-blue-500 to-purple-600 text-white shadow-lg hover:shadow-xl"
                     : "hover:bg-blue-50 dark:hover:bg-blue-900/20 text-gray-700 dark:text-gray-300"
@@ -46,10 +55,10 @@ export function Sidebar() {
             </div>
             <div>
               <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                AI Status
+                {t('navigation.aiStatus')}
               </p>
               <p className="text-xs text-green-600 dark:text-green-400">
-                Models Ready
+                {t('navigation.modelsReady')}
               </p>
             </div>
           </div>
