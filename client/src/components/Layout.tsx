@@ -15,8 +15,7 @@ export function Layout() {
     )}>
       <Header />
       <div className={cn(
-        "flex h-[calc(100vh-4rem)] pt-16",
-        isRtl ? "flex-row-reverse" : "flex-row"
+        "flex h-[calc(100vh-4rem)] pt-16"
       )}>
         <Sidebar />
         <main className={cn(

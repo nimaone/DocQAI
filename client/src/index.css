@@ -80,16 +80,7 @@
   font-family: 'Inter', sans-serif;
 }
 
-/* RTL Layout Adjustments */
-[dir="rtl"] .ml-64 {
-  margin-left: 0;
-  margin-right: 16rem;
-}
-
-[dir="rtl"] .mr-64 {
-  margin-right: 0;
-  margin-left: 16rem;
-}
+/* RTL Layout Adjustments - Margins handled by Layout component */
 
 [dir="rtl"] .text-left {
   text-align: right;
