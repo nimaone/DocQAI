@@ -7,7 +7,7 @@ router.get("/", (req, res) => {
 });
 
 router.get("/ping", (req, res) => {
-  res.status(200).send("pong");
+  res.status(200).json({ ok: true, service: 'api', time: Date.now() });
 });
 
 module.exports = router;

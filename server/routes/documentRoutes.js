@@ -1,16 +1,24 @@
 const express = require('express');
 const multer = require('multer');
 const path = require('path');
-const Document = require('../models/Document');
-const DocumentChunk = require('../models/DocumentChunk');
+const fs = require('fs');
+const axios = require('axios');
+// Switch to SQLite repositories
+const { DocumentRepo } = require('../sqlite_repos/documents');
+const { DocumentChunkRepo } = require('../sqlite_repos/documentChunks');
 const DocumentService = require('../services/documentService');
+const EmbeddingService = require('../services/embeddingService');
 
 const router = express.Router();
 
 // Configure multer for file uploads
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
-    cb(null, 'uploads/');
+    const uploadDir = path.join(__dirname, '..', 'uploads');
+    if (!fs.existsSync(uploadDir)) {
+      fs.mkdirSync(uploadDir, { recursive: true });
+    }
+    cb(null, uploadDir);
   },
   filename: function (req, file, cb) {
     cb(null, 'document-' + Date.now() + '-' + Math.round(Math.random() * 1E9) + path.extname(file.originalname));
@@ -32,18 +40,34 @@ router.use((req, res, next) => {
   next();
 });
 
+// Test route to verify routing is working
+router.get('/test', (req, res) => {
+  res.json({ success: true, message: 'Document routes are working' });
+});
+
 // GET /api/documents - Get all documents
 router.get('/', async (req, res) => {
   try {
     console.log('Fetching all documents from database');
 
-    const documents = await Document.find().sort({ createdAt: -1 });
+    const documents = await DocumentRepo.listAll();
+    const mapped = documents.map(d => ({
+      _id: d.id,
+      name: d.name,
+      type: d.type,
+      size: d.size,
+      uploadedAt: d.createdAt,
+      status: d.status,
+      processingProgress: d.processingProgress,
+      chunks: d.chunks,
+      errorMessage: d.errorMessage
+    }));
     
-    console.log(`Found ${documents.length} documents`);
+    console.log(`Found ${mapped.length} documents`);
 
     res.json({
       success: true,
-      documents: documents
+      documents: mapped
     });
   } catch (error) {
     console.error('Error fetching documents:', error);
@@ -68,30 +92,39 @@ router.post('/upload', upload.single('document'), async (req, res) => {
 
     console.log(`Uploading document: ${req.file.originalname}`);
 
-    const document = new Document({
+    const ext = path.extname(req.file.originalname).toLowerCase().replace('.', '');
+    const document = await DocumentRepo.create({
       name: req.file.originalname,
-      type: path.extname(req.file.originalname).toLowerCase(),
+      originalName: req.file.originalname,
+      type: ext,
       size: req.file.size,
-      path: req.file.path,
-      status: 'uploaded'
+      filePath: req.file.path,
     });
-
-    await document.save();
-    console.log(`Document saved with ID: ${document._id}`);
+    console.log(`Document saved with ID: ${document.id}`);
 
     // Process document in background
-    DocumentService.processDocument(document._id)
+    DocumentService.processDocument(document.id)
       .then(() => {
-        console.log(`Document processing completed for ID: ${document._id}`);
+        console.log(`Document processing completed for ID: ${document.id}`);
       })
       .catch(error => {
-        console.error(`Document processing failed for ID: ${document._id}:`, error);
+        console.error(`Document processing failed for ID: ${document.id}:`, error);
       });
 
     res.json({
       success: true,
       message: 'Document uploaded successfully',
-      document: document
+      document: {
+        _id: document.id,
+        name: document.name,
+        type: document.type,
+        size: document.size,
+        uploadedAt: document.createdAt,
+        status: document.status,
+        processingProgress: document.processingProgress,
+        chunks: document.chunks,
+        errorMessage: document.errorMessage
+      }
     });
 
   } catch (error) {
@@ -110,7 +143,7 @@ router.delete('/:id', async (req, res) => {
     const documentId = req.params.id;
     console.log(`Deleting document: ${documentId}`);
 
-    const document = await Document.findById(documentId);
+    const document = await DocumentRepo.getById(documentId);
     if (!document) {
       console.log(`Document not found: ${documentId}`);
       return res.status(404).json({
@@ -120,18 +153,17 @@ router.delete('/:id', async (req, res) => {
     }
 
     // Delete document chunks
-    await DocumentChunk.deleteMany({ documentId: documentId });
+    await DocumentChunkRepo.deleteByDocumentId(documentId);
     console.log(`Deleted chunks for document: ${documentId}`);
 
     // Delete document file
-    const fs = require('fs');
-    if (fs.existsSync(document.path)) {
-      fs.unlinkSync(document.path);
-      console.log(`Deleted file: ${document.path}`);
+    if (document && fs.existsSync(document.filePath)) {
+      fs.unlinkSync(document.filePath);
+      console.log(`Deleted file: ${document.filePath}`);
     }
 
     // Delete document record
-    await Document.findByIdAndDelete(documentId);
+    await DocumentRepo.delete(documentId);
     console.log(`Document deleted: ${documentId}`);
 
     res.json({
@@ -155,7 +187,7 @@ router.get('/:id/content', async (req, res) => {
     const documentId = req.params.id;
     console.log(`Getting content for document: ${documentId}`);
 
-    const document = await Document.findById(documentId);
+    const document = await DocumentRepo.getById(documentId);
     if (!document) {
       console.log(`Document not found: ${documentId}`);
       return res.status(404).json({
@@ -164,23 +196,22 @@ router.get('/:id/content', async (req, res) => {
       });
     }
 
-    const fs = require('fs');
-    if (!fs.existsSync(document.path)) {
-      console.log(`Document file not found: ${document.path}`);
+    if (!document || !fs.existsSync(document.filePath)) {
+      console.log(`Document file not found: ${document.filePath}`);
       return res.status(404).json({
         success: false,
         message: 'Document file not found'
       });
     }
 
-    const content = fs.readFileSync(document.path, 'utf8');
+    const content = fs.readFileSync(document.filePath, 'utf8');
     console.log(`Retrieved content for document: ${documentId} (${content.length} characters)`);
 
     res.json({
       success: true,
       content: content,
       document: {
-        _id: document._id,
+        _id: document.id,
         name: document.name,
         type: document.type
       }
@@ -202,7 +233,7 @@ router.get('/:id/chunks', async (req, res) => {
     const documentId = req.params.id;
     console.log(`Getting chunks for document: ${documentId}`);
 
-    const document = await Document.findById(documentId);
+    const document = await DocumentRepo.getById(documentId);
     if (!document) {
       console.log(`Document not found: ${documentId}`);
       return res.status(404).json({
@@ -211,14 +242,18 @@ router.get('/:id/chunks', async (req, res) => {
       });
     }
 
-    const chunks = await DocumentChunk.find({ documentId: documentId })
-      .sort({ chunkIndex: 1 });
+    const chunks = await DocumentChunkRepo.listByDocumentId(documentId);
 
     console.log(`Found ${chunks.length} chunks for document: ${documentId}`);
 
     res.json({
       success: true,
-      chunks: chunks
+      chunks: chunks.map(c => ({
+        _id: c.id,
+        content: c.content,
+        chunkIndex: c.chunkIndex,
+        metadata: c.metadata
+      }))
     });
 
   } catch (error) {
@@ -226,6 +261,185 @@ router.get('/:id/chunks', async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Failed to get document chunks',
+      error: error.message
+    });
+  }
+});
+
+// POST /api/documents/:id/embedding-check - Verify embeddings are working and report status
+router.post('/:id/embedding-check', async (req, res) => {
+  try {
+    const documentId = req.params.id;
+    console.log(`Received embedding check request for document ID: ${documentId}`);
+    
+    const document = await DocumentRepo.getById(documentId);
+    if (!document) {
+      console.log(`Document not found for ID: ${documentId}`);
+      return res.status(404).json({ success: false, message: 'Document not found' });
+    }
+
+    console.log(`Found document with ID: ${documentId}, name: ${document.name}`);
+    
+    const chunks = await DocumentChunkRepo.listByDocumentId(documentId);
+    const totalChunks = chunks.length;
+    console.log(`Found ${totalChunks} chunks for document ID: ${documentId}`);
+    
+    const embeddedCountBefore = chunks.filter(c => Array.isArray(c.embedding) && c.embedding.length > 0).length;
+    console.log(`Chunks with embeddings before: ${embeddedCountBefore}`);
+
+    // If there are chunks without embeddings, create and save embeddings for them
+    const chunksToEmbed = chunks.filter(c => !Array.isArray(c.embedding) || c.embedding.length === 0);
+    console.log(`Chunks that need embedding: ${chunksToEmbed.length}`);
+    
+    if (chunksToEmbed.length > 0) {
+      console.log(`Creating embeddings for ${chunksToEmbed.length} chunks of document ${documentId}`);
+      
+      // Get content for chunks that need embeddings
+      const contents = chunksToEmbed.map(c => c.content);
+      console.log(`Processing ${contents.length} texts for embedding`);
+      
+      // Generate embeddings
+      const embeddings = await EmbeddingService.embedTexts(contents);
+      console.log(`Generated ${embeddings.length} embeddings`);
+      
+      // Save embeddings to database
+      for (let i = 0; i < chunksToEmbed.length; i++) {
+        if (embeddings[i]) {
+          await DocumentChunkRepo.updateEmbeddingById(chunksToEmbed[i].id, embeddings[i]);
+          console.log(`Saved embedding for chunk ID: ${chunksToEmbed[i].id}`);
+        }
+      }
+      
+      console.log(`Successfully created and saved embeddings for ${chunksToEmbed.length} chunks`);
+    }
+
+    // Get updated counts
+    const updatedChunks = await DocumentChunkRepo.listByDocumentId(documentId);
+    const embeddedCountAfter = updatedChunks.filter(c => Array.isArray(c.embedding) && c.embedding.length > 0).length;
+    console.log(`Chunks with embeddings after: ${embeddedCountAfter}`);
+
+    // Try embedding a sample text to verify model availability
+    console.log('Testing Ollama service with sample text');
+    const sampleText = totalChunks > 0 ? updatedChunks[0].content.slice(0, 2000) : 'hello world';
+    const [vec] = await EmbeddingService.embedTexts([sampleText]);
+    const vectorDim = Array.isArray(vec) ? vec.length : 0;
+    console.log(`Sample embedding test successful, vector dimension: ${vectorDim}`);
+
+    const newlyEmbedded = embeddedCountAfter - embeddedCountBefore;
+    const message = newlyEmbedded > 0 
+      ? `Successfully created embeddings for ${newlyEmbedded} chunks` 
+      : 'All chunks already have embeddings';
+
+    const result = {
+      success: true,
+      message: message,
+      totalChunks,
+      embeddedCount: embeddedCountAfter,
+      vectorDim,
+      newlyEmbedded
+    };
+    
+    console.log(`Sending embedding check response for document ID: ${documentId}`, result);
+    return res.json(result);
+  } catch (error) {
+    console.error('Embedding check failed for document ID:', req.params.id, error);
+    return res.status(500).json({ success: false, message: 'Embedding check failed', error: error.message });
+  }
+});
+
+// POST /api/documents/:id/create-embeddings - Create embeddings for all chunks of a document
+router.post('/:id/create-embeddings', async (req, res) => {
+  try {
+    const documentId = req.params.id;
+    console.log(`Received request to create embeddings for document ID: ${documentId}`);
+    
+    const document = await DocumentRepo.getById(documentId);
+    if (!document) {
+      console.log(`Document not found for ID: ${documentId}`);
+      return res.status(404).json({ success: false, message: 'Document not found' });
+    }
+
+    console.log(`Found document with ID: ${documentId}, name: ${document.name}`);
+    
+    const chunks = await DocumentChunkRepo.listByDocumentId(documentId);
+    const totalChunks = chunks.length;
+    
+    console.log(`Found ${totalChunks} chunks for document ID: ${documentId}`);
+    
+    if (totalChunks === 0) {
+      console.log(`No chunks found for document ID: ${documentId}`);
+      return res.json({ 
+        success: true, 
+        message: 'No chunks found for this document', 
+        totalChunks: 0, 
+        processedChunks: 0 
+      });
+    }
+
+    console.log(`Creating embeddings for ${totalChunks} chunks of document ${documentId}`);
+    
+    // Get content for all chunks
+    const contents = chunks.map(c => c.content);
+    
+    // Generate embeddings
+    const embeddings = await EmbeddingService.embedTexts(contents);
+    
+    // Save embeddings to database
+    let processedChunks = 0;
+    for (let i = 0; i < chunks.length; i++) {
+      if (embeddings[i]) {
+        await DocumentChunkRepo.updateEmbeddingById(chunks[i].id, embeddings[i]);
+        processedChunks++;
+      }
+    }
+    
+    console.log(`Successfully created and saved embeddings for ${processedChunks} chunks of document ${documentId}`);
+
+    const result = {
+      success: true,
+      message: `Successfully created embeddings for ${processedChunks} out of ${totalChunks} chunks`,
+      totalChunks,
+      processedChunks
+    };
+    
+    console.log(`Sending response for document ID: ${documentId}`, result);
+    return res.json(result);
+  } catch (error) {
+    console.error('Create embeddings failed for document ID:', req.params.id, error);
+    return res.status(500).json({ success: false, message: 'Create embeddings failed', error: error.message });
+  }
+});
+
+// GET /api/documents/ollama-status - Check if Ollama service is accessible
+router.get('/ollama-status', async (req, res) => {
+  try {
+    console.log('Checking Ollama service status');
+    const ollamaUrl = process.env.OLLAMA_URL || 'http://localhost:11434';
+    const model = process.env.OLLAMA_EMBED_MODEL || 'dengcao/Qwen3-Embedding-0.6B:Q8_0';
+    
+    console.log(`Testing connection to Ollama at ${ollamaUrl} with model ${model}`);
+    
+    // Test if Ollama is running
+    const response = await axios.get(`${ollamaUrl}/api/tags`, { timeout: 5000 });
+    console.log('Ollama service is accessible');
+    
+    // Check if the specific model is available
+    const models = response.data?.models || [];
+    const modelExists = models.some(m => m.name === model);
+    console.log(`Model ${model} ${modelExists ? 'found' : 'not found'} in Ollama`);
+    
+    return res.json({
+      success: true,
+      ollamaUrl,
+      model,
+      modelExists,
+      models: models.map(m => m.name)
+    });
+  } catch (error) {
+    console.error('Ollama service check failed:', error.message);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to connect to Ollama service',
       error: error.message
     });
   }

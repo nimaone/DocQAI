@@ -1,8 +1,8 @@
 import axios from 'axios'
 
 const api = axios.create({
-  baseURL: '',
-  timeout: 10000,
+  baseURL: '/api',
+  timeout: 240000, // Increased timeout for AI responses (4 minutes)
 })
 
 // Add request interceptor to log all outgoing requests
@@ -13,7 +13,8 @@ api.interceptors.request.use(
       url: config.url,
       baseURL: config.baseURL,
       fullURL: `${config.baseURL || ''}${config.url}`,
-      headers: config.headers
+      headers: config.headers,
+      data: config.data
     });
     return config;
   },
@@ -39,8 +40,14 @@ api.interceptors.response.use(
       status: error.response?.status,
       statusText: error.response?.statusText,
       url: error.config?.url,
+      method: error.config?.method,
+      baseURL: error.config?.baseURL,
+      fullURL: `${error.config?.baseURL || ''}${error.config?.url}`,
       responseData: error.response?.data,
-      responseText: typeof error.response?.data === 'string' ? error.response.data.substring(0, 200) : 'Not string data'
+      responseText: typeof error.response?.data === 'string' ? error.response.data.substring(0, 200) : 'Not string data',
+      message: error.message,
+      code: error.code,
+      request: error.request
     });
     return Promise.reject(error);
   }

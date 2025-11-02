@@ -1,19 +1,90 @@
 const express = require('express');
-const ChatSession = require('../models/ChatSession');
-const ChatMessage = require('../models/ChatMessage');
-const Document = require('../models/Document');
+const { ChatSessionRepo } = require('../sqlite_repos/chatSessions');
+const { ChatMessageRepo } = require('../sqlite_repos/chatMessages');
+const { DocumentRepo } = require('../sqlite_repos/documents');
 const chatService = require('../services/chatService');
-
 const router = express.Router();
+
+// Legacy simple chat endpoint for ChatPage mock compatibility
+// POST /api/chat/query -> returns { answer, sources, responseTime }
+router.post('/query', async (req, res) => {
+  try {
+    const { question, documentIds, useRag = true } = req.body;
+    console.log('Received query request:', { question, documentIds, useRag });
+    
+    if (!question || typeof question !== 'string' || question.trim().length === 0) {
+      console.log('Invalid question received');
+      return res.status(400).json({ success: false, message: 'Question is required' });
+    }
+    
+    // If documentIds is provided, use only those documents
+    // Otherwise, use all documents for backward compatibility
+    let docs;
+    if (documentIds && Array.isArray(documentIds) && documentIds.length > 0) {
+      docs = [];
+      for (const id of documentIds) {
+        const doc = await DocumentRepo.getById(id);
+        if (doc) {
+          docs.push(doc);
+        }
+      }
+    } else {
+      docs = await DocumentRepo.listAll();
+    }
+    
+    console.log(`Found ${docs.length} documents for query`);
+    
+    const aiResponse = await chatService.generateResponse(question.trim(), docs.map(d => d.id), useRag);
+    console.log('AI response generated:', aiResponse);
+    
+    // Validate the response before sending
+    if (!aiResponse || typeof aiResponse.answer !== 'string') {
+      console.error('Invalid AI response format:', aiResponse);
+      return res.status(500).json({ success: false, message: 'Invalid AI response format' });
+    }
+    
+    // Prepare the response object
+    const responseObject = {
+      answer: aiResponse.answer,
+      sources: aiResponse.sources,
+      responseTime: aiResponse.responseTime
+    };
+    
+    console.log('Response object prepared');
+    
+    // Check if response is too large
+    const responseString = JSON.stringify(responseObject);
+    console.log('Response size:', responseString.length, 'bytes');
+    
+    if (responseString.length > 10 * 1024 * 1024) { // 10MB limit
+      console.warn('Response is very large, might cause issues');
+    }
+    
+    // Send response with explicit status and headers
+    console.log('Sending response');
+    res.status(200).json(responseObject);
+    
+    console.log('Response sent successfully');
+  } catch (error) {
+    console.error('Error in legacy /query endpoint:', error);
+    console.error('Error stack:', error.stack);
+    
+    // Make sure we send a response even in case of errors
+    if (!res.headersSent) {
+      console.log('Sending error response');
+      return res.status(500).json({ success: false, message: 'Failed to process query: ' + error.message });
+    } else {
+      console.log('Headers already sent, cannot send error response');
+    }
+  }
+});
 
 // GET /api/chat-sessions - Get all chat sessions
 router.get('/', async (req, res) => {
   try {
     console.log('Fetching all chat sessions');
     
-    const sessions = await ChatSession.find()
-      .populate('documents', 'name')
-      .sort({ lastMessageAt: -1 });
+    const sessions = await ChatSessionRepo.listAll();
 
     res.json({
       success: true,
@@ -44,21 +115,16 @@ router.post('/', async (req, res) => {
     console.log(`Creating new chat session: ${name} with documents: ${documentIds}`);
 
     // Verify all documents exist
-    const documents = await Document.find({ _id: { $in: documentIds } });
-    if (documents.length !== documentIds.length) {
+    const documents = await DocumentRepo.listAll();
+    const existingIds = new Set(documents.map(d => d.id));
+    if (!documentIds.every(id => existingIds.has(id))) {
       return res.status(400).json({
         success: false,
         message: 'One or more documents not found'
       });
     }
 
-    const session = new ChatSession({
-      name,
-      documents: documentIds
-    });
-
-    await session.save();
-    await session.populate('documents', 'name');
+    const session = await ChatSessionRepo.create({ name, documentIds });
 
     console.log(`Chat session created with ID: ${session._id}`);
 
@@ -84,7 +150,7 @@ router.delete('/:id', async (req, res) => {
     const sessionId = req.params.id;
     console.log(`Deleting chat session: ${sessionId}`);
 
-    const session = await ChatSession.findById(sessionId);
+    const session = await ChatSessionRepo.getById(sessionId);
     if (!session) {
       return res.status(404).json({
         success: false,
@@ -93,11 +159,11 @@ router.delete('/:id', async (req, res) => {
     }
 
     // Delete all messages in the session
-    await ChatMessage.deleteMany({ sessionId: sessionId });
+    await ChatMessageRepo.deleteBySessionId(sessionId);
     console.log(`Deleted messages for session: ${sessionId}`);
 
     // Delete the session
-    await ChatSession.findByIdAndDelete(sessionId);
+    await ChatSessionRepo.delete(sessionId);
     console.log(`Chat session deleted: ${sessionId}`);
 
     res.json({
@@ -121,7 +187,7 @@ router.get('/:id/messages', async (req, res) => {
     const sessionId = req.params.id;
     console.log(`Fetching messages for session: ${sessionId}`);
 
-    const session = await ChatSession.findById(sessionId);
+    const session = await ChatSessionRepo.getById(sessionId);
     if (!session) {
       return res.status(404).json({
         success: false,
@@ -129,8 +195,7 @@ router.get('/:id/messages', async (req, res) => {
       });
     }
 
-    const messages = await ChatMessage.find({ sessionId: sessionId })
-      .sort({ createdAt: 1 });
+    const messages = await ChatMessageRepo.listBySessionId(sessionId);
 
     res.json({
       success: true,
@@ -151,7 +216,7 @@ router.get('/:id/messages', async (req, res) => {
 router.post('/:id/messages', async (req, res) => {
   try {
     const sessionId = req.params.id;
-    const { question } = req.body;
+    const { question, useRag = true } = req.body;
 
     if (!question || typeof question !== 'string' || question.trim().length === 0) {
       return res.status(400).json({
@@ -162,7 +227,7 @@ router.post('/:id/messages', async (req, res) => {
 
     console.log(`Sending message to session ${sessionId}: ${question}`);
 
-    const session = await ChatSession.findById(sessionId).populate('documents');
+    const session = await ChatSessionRepo.getById(sessionId);
     if (!session) {
       return res.status(404).json({
         success: false,
@@ -171,34 +236,27 @@ router.post('/:id/messages', async (req, res) => {
     }
 
     // Create user message
-    const userMessage = new ChatMessage({
-      sessionId: sessionId,
-      type: 'user',
-      content: question.trim()
-    });
-
-    await userMessage.save();
+    const userMessage = await ChatMessageRepo.create({ sessionId, type: 'user', content: question.trim() });
 
     // Generate AI response
-    const documentIds = session.documents.map(doc => doc._id);
-    const aiResponse = await chatService.generateResponse(question.trim(), documentIds);
+    const documentIds = session.documents.map(doc => doc.id);
+    const aiResponse = await chatService.generateResponse(question.trim(), documentIds, useRag);
 
     // Create assistant message
-    const assistantMessage = new ChatMessage({
-      sessionId: sessionId,
+    const assistantMessage = await ChatMessageRepo.create({
+      sessionId,
       type: 'assistant',
       content: aiResponse.answer,
       sources: aiResponse.sources,
       responseTime: aiResponse.responseTime
     });
 
-    await assistantMessage.save();
-
     // Update session with last message info
-    session.lastMessage = question.trim();
-    session.lastMessageAt = new Date();
-    session.messageCount += 2; // User + assistant message
-    await session.save();
+    await ChatSessionRepo.update(sessionId, {
+      lastMessage: question.trim(),
+      lastMessageAt: new Date().toISOString(),
+      messageCount: (session.messageCount || 0) + 2
+    });
 
     console.log(`Messages saved for session: ${sessionId}`);
 

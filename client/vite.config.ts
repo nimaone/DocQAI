@@ -16,10 +16,7 @@ export default defineConfig({
         target: 'http://localhost:3000',
         changeOrigin: true,
       },
-      '/logs': {
-        target: 'http://localhost:4444',
-        changeOrigin: true,
-      }
+      // Removed logs proxy; no local log server is running
     },
     allowedHosts: [
       'localhost',

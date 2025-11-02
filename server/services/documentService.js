@@ -2,8 +2,9 @@ const fs = require('fs').promises;
 const path = require('path');
 const pdfParse = require('pdf-parse');
 const mammoth = require('mammoth');
-const Document = require('../models/Document');
-const DocumentChunk = require('../models/DocumentChunk');
+const { DocumentRepo } = require('../sqlite_repos/documents');
+const { DocumentChunkRepo } = require('../sqlite_repos/documentChunks');
+const EmbeddingService = require('./embeddingService');
 
 class DocumentService {
   constructor() {
@@ -93,42 +94,53 @@ class DocumentService {
     console.log(`Starting document processing for ID: ${documentId}`);
     
     try {
-      const document = await Document.findById(documentId);
+      const document = await DocumentRepo.getById(documentId);
       if (!document) {
         throw new Error('Document not found');
       }
 
       // Update status to processing
-      document.status = 'processing';
-      document.processingProgress = 10;
-      await document.save();
+      await DocumentRepo.updateProcessing(documentId, { status: 'processing', processingProgress: 10 });
 
       // Extract text from file
       const text = await this.extractTextFromFile(document.filePath, document.type);
-      document.content = text;
-      document.processingProgress = 50;
-      await document.save();
+      await DocumentRepo.updateProcessing(documentId, { content: text, processingProgress: 50 });
 
       // Split into chunks
       const chunks = this.splitIntoChunks(text);
-      document.processingProgress = 80;
-      await document.save();
+      await DocumentRepo.updateProcessing(documentId, { processingProgress: 80 });
 
       // Save chunks to database
       const chunkDocuments = chunks.map(chunk => ({
-        documentId: document._id,
+        documentId: document.id,
         content: chunk.content,
         chunkIndex: chunk.chunkIndex,
         metadata: chunk.metadata
       }));
 
-      await DocumentChunk.insertMany(chunkDocuments);
+      await DocumentChunkRepo.insertMany(chunkDocuments);
+
+      // Compute and store embeddings for chunks
+      try {
+        const savedChunks = await DocumentChunkRepo.listByDocumentId(document.id);
+        const contents = savedChunks.map(c => c.content);
+        const vectors = await EmbeddingService.embedTexts(contents);
+        for (let i = 0; i < savedChunks.length; i++) {
+          if (vectors[i]) {
+            await DocumentChunkRepo.updateEmbeddingById(savedChunks[i].id, vectors[i]);
+          }
+        }
+      } catch (embedErr) {
+        console.error('Failed to embed document chunks:', embedErr.message || embedErr);
+        // Continue without embeddings; retrieval can fallback
+      }
 
       // Update document status
-      document.status = 'processed';
-      document.processingProgress = 100;
-      document.chunks = chunks.length;
-      await document.save();
+      await DocumentRepo.updateProcessing(documentId, {
+        status: 'processed',
+        processingProgress: 100,
+        chunks: chunks.length
+      });
 
       console.log(`Document processing completed for ID: ${documentId}`);
       return document;
@@ -137,10 +149,7 @@ class DocumentService {
       console.error(`Error processing document ${documentId}:`, error);
       
       // Update document with error status
-      await Document.findByIdAndUpdate(documentId, {
-        status: 'error',
-        errorMessage: error.message
-      });
+      await DocumentRepo.updateProcessing(documentId, { status: 'error', errorMessage: error.message });
       
       throw error;
     }
