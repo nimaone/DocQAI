@@ -1,4 +1,7 @@
 
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@100;200;300;400;500;600;700;800;900&display=swap');
+@import url('https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -66,5 +69,52 @@
   body {
     @apply bg-background text-foreground;
   }
+}
+
+/* RTL Support and Persian Font */
+[dir="rtl"] {
+  font-family: 'Vazirmatn', 'Inter', sans-serif;
+}
+
+[dir="rtl"] .font-english {
+  font-family: 'Inter', sans-serif;
+}
+
+/* RTL Layout Adjustments */
+[dir="rtl"] .ml-64 {
+  margin-left: 0;
+  margin-right: 16rem;
+}
+
+[dir="rtl"] .mr-64 {
+  margin-right: 0;
+  margin-left: 16rem;
+}
+
+[dir="rtl"] .text-left {
+  text-align: right;
+}
+
+[dir="rtl"] .text-right {
+  text-align: left;
+}
+
+/* RTL Icon Adjustments */
+[dir="rtl"] .lucide-chevron-right::before {
+  content: "←";
+}
+
+[dir="rtl"] .lucide-chevron-left::before {
+  content: "→";
+}
+
+/* RTL Dropdown and Menu Adjustments */
+[dir="rtl"] [data-radix-popper-content-wrapper] {
+  --tw-translate-x: -100%;
+}
+
+/* Persian Number Support */
+[dir="rtl"] .persian-nums {
+  font-feature-settings: "lnum";
 }
 
