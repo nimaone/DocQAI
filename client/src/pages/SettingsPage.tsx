@@ -11,6 +11,7 @@ import { Separator } from "@/components/ui/separator"
 import { Badge } from "@/components/ui/badge"
 import { getSettings, updateSettings, getAvailableModels } from "@/api/settings"
 import { useToast } from "@/hooks/useToast"
+import { useTranslation } from "react-i18next"
 
 interface Settings {
   modelName: string
@@ -35,6 +36,7 @@ interface Model {
 
 export function SettingsPage() {
   const { toast } = useToast()
+  const { t } = useTranslation()
   const [settings, setSettings] = useState<Settings | null>(null)
   const [availableModels, setAvailableModels] = useState<Model[]>([])
   const [loading, setLoading] = useState(true)
@@ -53,8 +55,8 @@ export function SettingsPage() {
     } catch (error) {
       console.error("Error loading settings:", error)
       toast({
-        title: "Error",
-        description: "Failed to load settings",
+        title: t('common.error'),
+        description: t('settings.failedToLoadSettings'),
         variant: "destructive",
       })
     }
@@ -68,8 +70,8 @@ export function SettingsPage() {
     } catch (error) {
       console.error("Error loading models:", error)
       toast({
-        title: "Error",
-        description: "Failed to load available models",
+        title: t('common.error'),
+        description: t('settings.failedToLoadModels'),
         variant: "destructive",
       })
     } finally {
@@ -85,14 +87,14 @@ export function SettingsPage() {
       console.log("Saving settings...")
       await updateSettings(settings)
       toast({
-        title: "Success",
-        description: "Settings saved successfully",
+        title: t('common.success'),
+        description: t('settings.settingsSaved'),
       })
     } catch (error) {
       console.error("Error saving settings:", error)
       toast({
-        title: "Error",
-        description: "Failed to save settings",
+        title: t('common.error'),
+        description: t('settings.failedToSaveSettings'),
         variant: "destructive",
       })
     } finally {
@@ -133,10 +135,10 @@ export function SettingsPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
-            Settings
+            {t('settings.title')}
           </h1>
           <p className="text-muted-foreground">
-            Configure your LocalGPT RAG system
+            {t('settings.configureSystem')}
           </p>
         </div>
         <Button
@@ -145,7 +147,7 @@ export function SettingsPage() {
           className="bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700"
         >
           <Save className="h-4 w-4 mr-2" />
-          {saving ? "Saving..." : "Save Settings"}
+          {saving ? t('settings.saving') : t('settings.saveSettings')}
         </Button>
       </div>
 
@@ -155,26 +157,32 @@ export function SettingsPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Brain className="h-5 w-5 text-blue-600" />
-              AI Models
+              {t('settings.ollamaModels')}
             </CardTitle>
             <CardDescription>
-              Configure the language and embedding models
+              {t('settings.configureOllamaModels')}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
-                <Label htmlFor="modelName">Language Model</Label>
+                <Label htmlFor="modelName">{t('settings.languageModel')}</Label>
                 <Select
                   value={settings.modelName}
                   onValueChange={(value) => updateSetting("modelName", value)}
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder="Select language model" />
+                    <SelectValue placeholder={t('settings.selectLanguageModel')} />
                   </SelectTrigger>
                   <SelectContent>
                     {availableModels
-                      .filter(model => model.name.includes("llama") || model.name.includes("mistral"))
+                      .filter(model => 
+                        !model.name.includes("embedding") && 
+                        !model.name.includes("sentence-transformers") &&
+                        !model.name.includes("nomic-embed") &&
+                        !model.name.includes("bge-") &&
+                        !model.name.includes("dengcao")
+                      )
                       .map((model) => (
                         <SelectItem key={model.name} value={model.name}>
                           <div className="flex items-center justify-between w-full">
@@ -190,17 +198,23 @@ export function SettingsPage() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="embeddingModel">Embedding Model</Label>
+                <Label htmlFor="embeddingModel">{t('settings.embeddingModel')}</Label>
                 <Select
                   value={settings.embeddingModel}
                   onValueChange={(value) => updateSetting("embeddingModel", value)}
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder="Select embedding model" />
+                    <SelectValue placeholder={t('settings.selectEmbeddingModel')} />
                   </SelectTrigger>
                   <SelectContent>
                     {availableModels
-                      .filter(model => model.name.includes("embedding") || model.name.includes("sentence"))
+                      .filter(model => 
+                        model.name.includes("embedding") || 
+                        model.name.includes("sentence-transformers") ||
+                        model.name.includes("nomic-embed") ||
+                        model.name.includes("bge-") ||
+                        model.name.includes("dengcao")
+                      )
                       .map((model) => (
                         <SelectItem key={model.name} value={model.name}>
                           <div className="flex items-center justify-between w-full">
@@ -218,7 +232,7 @@ export function SettingsPage() {
 
             <div className="space-y-4">
               <div className="space-y-2">
-                <Label>Temperature: {settings.temperature}</Label>
+                <Label>{t('settings.temperatureLabel')} {settings.temperature}</Label>
                 <Slider
                   value={[settings.temperature]}
                   onValueChange={([value]) => updateSetting("temperature", value)}
@@ -228,12 +242,12 @@ export function SettingsPage() {
                   className="w-full"
                 />
                 <p className="text-xs text-muted-foreground">
-                  Controls randomness in responses. Lower values are more focused, higher values are more creative.
+                  {t('settings.temperatureDescription')}
                 </p>
               </div>
 
               <div className="space-y-2">
-                <Label>Response Max Length: {settings.responseMaxLength}</Label>
+                <Label>{t('settings.responseMaxLengthLabel')} {settings.responseMaxLength}</Label>
                 <Slider
                   value={[settings.responseMaxLength]}
                   onValueChange={([value]) => updateSetting("responseMaxLength", value)}
@@ -252,16 +266,16 @@ export function SettingsPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Database className="h-5 w-5 text-purple-600" />
-              Document Processing
+              {t('settings.documentProcessing')}
             </CardTitle>
             <CardDescription>
-              Configure how documents are processed and chunked
+              {t('settings.configureDocumentProcessing')}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
-                <Label>Chunk Size: {settings.chunkSize}</Label>
+                <Label>{t('settings.chunkSizeLabel')} {settings.chunkSize}</Label>
                 <Slider
                   value={[settings.chunkSize]}
                   onValueChange={([value]) => updateSetting("chunkSize", value)}
@@ -271,12 +285,12 @@ export function SettingsPage() {
                   className="w-full"
                 />
                 <p className="text-xs text-muted-foreground">
-                  Size of text chunks for processing
+                  {t('settings.chunkSizeDescription')}
                 </p>
               </div>
 
               <div className="space-y-2">
-                <Label>Chunk Overlap: {settings.chunkOverlap}</Label>
+                <Label>{t('settings.chunkOverlapLabel')} {settings.chunkOverlap}</Label>
                 <Slider
                   value={[settings.chunkOverlap]}
                   onValueChange={([value]) => updateSetting("chunkOverlap", value)}
@@ -286,21 +300,21 @@ export function SettingsPage() {
                   className="w-full"
                 />
                 <p className="text-xs text-muted-foreground">
-                  Overlap between consecutive chunks
+                  {t('settings.chunkOverlapDescription')}
                 </p>
               </div>
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="storageLocation">Storage Location</Label>
+              <Label htmlFor="storageLocation">{t('settings.storageLocation')}</Label>
               <Input
                 id="storageLocation"
                 value={settings.storageLocation}
                 onChange={(e) => updateSetting("storageLocation", e.target.value)}
-                placeholder="/path/to/storage"
+                placeholder={t('settings.storagePlaceholder')}
               />
               <p className="text-xs text-muted-foreground">
-                Directory where documents and indexes are stored
+                {t('settings.storageDescription')}
               </p>
             </div>
           </CardContent>
@@ -311,16 +325,16 @@ export function SettingsPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Sliders className="h-5 w-5 text-green-600" />
-              Retrieval Settings
+              {t('settings.retrievalSettings')}
             </CardTitle>
             <CardDescription>
-              Configure how relevant documents are found and ranked
+              {t('settings.configureRetrieval')}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
-                <Label>Max Retrieval Results: {settings.maxRetrievalResults}</Label>
+                <Label>{t('settings.maxRetrievalResultsLabel')} {settings.maxRetrievalResults}</Label>
                 <Slider
                   value={[settings.maxRetrievalResults]}
                   onValueChange={([value]) => updateSetting("maxRetrievalResults", value)}
@@ -330,12 +344,12 @@ export function SettingsPage() {
                   className="w-full"
                 />
                 <p className="text-xs text-muted-foreground">
-                  Number of document chunks to retrieve for each query
+                  {t('settings.maxRetrievalResultsDescription')}
                 </p>
               </div>
 
               <div className="space-y-2">
-                <Label>Similarity Threshold: {settings.similarityThreshold}</Label>
+                <Label>{t('settings.similarityThresholdLabel')} {settings.similarityThreshold}</Label>
                 <Slider
                   value={[settings.similarityThreshold]}
                   onValueChange={([value]) => updateSetting("similarityThreshold", value)}
@@ -345,7 +359,7 @@ export function SettingsPage() {
                   className="w-full"
                 />
                 <p className="text-xs text-muted-foreground">
-                  Minimum similarity score for including results
+                  {t('settings.similarityThresholdDescription')}
                 </p>
               </div>
             </div>
@@ -357,18 +371,18 @@ export function SettingsPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Shield className="h-5 w-5 text-orange-600" />
-              System Settings
+              {t('settings.systemSettings')}
             </CardTitle>
             <CardDescription>
-              Performance and privacy settings
+              {t('settings.performancePrivacy')}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
             <div className="flex items-center justify-between">
               <div className="space-y-0.5">
-                <Label>Enable Streaming Responses</Label>
+                <Label>{t('settings.enableStreaming')}</Label>
                 <p className="text-xs text-muted-foreground">
-                  Stream responses in real-time for better user experience
+                  {t('settings.enableStreamingDescription')}
                 </p>
               </div>
               <Switch
@@ -381,9 +395,9 @@ export function SettingsPage() {
 
             <div className="flex items-center justify-between">
               <div className="space-y-0.5">
-                <Label>Enable Response Caching</Label>
+                <Label>{t('settings.enableCaching')}</Label>
                 <p className="text-xs text-muted-foreground">
-                  Cache responses to improve performance for repeated queries
+                  {t('settings.enableCachingDescription')}
                 </p>
               </div>
               <Switch
@@ -397,11 +411,11 @@ export function SettingsPage() {
             <div className="flex gap-4">
               <Button variant="outline" className="flex-1">
                 <Download className="h-4 w-4 mr-2" />
-                Export Settings
+                {t('settings.exportSettings')}
               </Button>
               <Button variant="outline" className="flex-1">
                 <Upload className="h-4 w-4 mr-2" />
-                Import Settings
+                {t('settings.importSettings')}
               </Button>
             </div>
           </CardContent>
