@@ -6,6 +6,7 @@ import { Progress } from "@/components/ui/progress"
 import { Badge } from "@/components/ui/badge"
 import { uploadDocument } from "@/api/documents"
 import { useToast } from "@/hooks/useToast"
+import { useTranslation } from "react-i18next"
 
 interface DocumentUploadProps {
   onClose: () => void
@@ -22,6 +23,7 @@ interface UploadFile {
 
 export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProps) {
   const { toast } = useToast()
+  const { t } = useTranslation()
   const [files, setFiles] = useState<UploadFile[]>([])
   const [dragActive, setDragActive] = useState(false)
 
@@ -60,16 +62,16 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
         const extension = '.' + file.name.split('.').pop()?.toLowerCase()
         if (!validTypes.includes(extension)) {
           toast({
-            title: "Invalid file type",
-            description: `${file.name} is not a supported file type`,
+            title: t('upload.invalidFileType'),
+            description: t('upload.fileNotSupported', { fileName: file.name }),
             variant: "destructive",
           })
           return false
         }
         if (file.size > maxSize) {
           toast({
-            title: "File too large",
-            description: `${file.name} exceeds the 50MB limit`,
+            title: t('upload.fileTooLarge'),
+            description: t('upload.fileExceedsLimit', { fileName: file.name }),
             variant: "destructive",
           })
           return false
@@ -135,9 +137,9 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
 
       } catch (error) {
         console.error("Upload error:", error)
-        setFiles(prev => prev.map(f => 
-          f.id === uploadFile.id 
-            ? { ...f, status: "error", error: error instanceof Error ? error.message : "Upload failed" }
+        setFiles(prev => prev.map(f =>
+          f.id === uploadFile.id
+            ? { ...f, status: "error", error: error instanceof Error ? error.message : t('upload.uploadFailed') }
             : f
         ))
       }
@@ -186,10 +188,10 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Upload className="h-5 w-5 text-blue-600" />
-            Upload Documents
+            {t('upload.title')}
           </DialogTitle>
           <DialogDescription>
-            Upload PDF, TXT, DOCX, or RTF files to add to your knowledge base
+            {t('upload.description')}
           </DialogDescription>
         </DialogHeader>
 
@@ -207,9 +209,9 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
             onDrop={handleDrop}
           >
             <Upload className="h-12 w-12 text-gray-400 mx-auto mb-4" />
-            <p className="text-lg font-medium mb-2">Drop files here or click to browse</p>
+            <p className="text-lg font-medium mb-2">{t('upload.dropFiles')}</p>
             <p className="text-sm text-muted-foreground mb-4">
-              Supports PDF, TXT, DOCX, DOC, RTF files up to 50MB each
+              {t('upload.fileSupport')}
             </p>
             <input
               type="file"
@@ -221,7 +223,7 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
             />
             <Button asChild variant="outline">
               <label htmlFor="file-upload" className="cursor-pointer">
-                Select Files
+                {t('upload.selectFiles')}
               </label>
             </Button>
           </div>
@@ -239,7 +241,7 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
                       <p className="text-sm font-medium truncate">{uploadFile.file.name}</p>
                       <div className="flex items-center gap-2">
                         <Badge className={getStatusColor(uploadFile.status)}>
-                          {uploadFile.status}
+                          {t(`upload.${uploadFile.status}`)}
                         </Badge>
                         {uploadFile.status === "pending" && (
                           <Button
@@ -273,7 +275,7 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
           {/* Actions */}
           <div className="flex justify-end gap-3 pt-4 border-t">
             <Button variant="outline" onClick={onClose} disabled={hasUploading}>
-              {allCompleted ? "Close" : "Cancel"}
+              {allCompleted ? t('upload.close') : t('upload.cancel')}
             </Button>
             {files.length > 0 && !allCompleted && (
               <Button
@@ -282,7 +284,7 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
                 className="bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700"
               >
                 <Upload className="h-4 w-4 mr-2" />
-                Upload Files
+                {t('upload.uploadFiles')}
               </Button>
             )}
           </div>
