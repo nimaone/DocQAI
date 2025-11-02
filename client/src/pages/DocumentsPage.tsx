@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Upload, FileText, Trash2, Eye, Download, Search, Filter } from "lucide-react"
+import { Upload, FileText, Trash2, Eye, Download, Search, Filter, Link2, Brain } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -8,8 +8,9 @@ import { Progress } from "@/components/ui/progress"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { DocumentUpload } from "@/components/documents/DocumentUpload"
 import { DocumentViewer } from "@/components/documents/DocumentViewer"
-import { getDocuments, deleteDocument } from "@/api/documents"
+import { getDocuments, deleteDocument, checkDocumentEmbedding, createDocumentEmbeddings } from "@/api/documents"
 import { useToast } from "@/hooks/useToast"
+import { useTranslation } from "react-i18next"
 
 interface Document {
   _id: string
@@ -25,6 +26,7 @@ interface Document {
 
 export function DocumentsPage() {
   const { toast } = useToast()
+  const { t } = useTranslation()
   const [documents, setDocuments] = useState<Document[]>([])
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState("")
@@ -44,7 +46,7 @@ export function DocumentsPage() {
     } catch (error) {
       console.error("Error loading documents:", error)
       toast({
-        title: "Error",
+        title: t('common.error'),
         description: "Failed to load documents",
         variant: "destructive",
       })
@@ -59,16 +61,30 @@ export function DocumentsPage() {
       await deleteDocument(documentId)
       setDocuments(documents.filter(doc => doc._id !== documentId))
       toast({
-        title: "Success",
+        title: t('common.success'),
         description: "Document deleted successfully",
       })
     } catch (error) {
       console.error("Error deleting document:", error)
       toast({
-        title: "Error",
+        title: t('common.error'),
         description: "Failed to delete document",
         variant: "destructive",
       })
+    }
+  }
+
+  const handleCreateEmbeddings = async (documentId: string) => {
+    try {
+      const res = await createDocumentEmbeddings(documentId)
+      toast({
+        title: 'Embeddings Created',
+        description: res.message
+      })
+      // Refresh the document list to show updated status
+      await loadDocuments()
+    } catch (e: any) {
+      toast({ title: t('documents.embeddingCreateFailed'), description: e.message, variant: 'destructive' })
     }
   }
 
@@ -114,10 +130,10 @@ export function DocumentsPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
-            Document Library
+            {t('documents.title')}
           </h1>
           <p className="text-muted-foreground">
-            Manage your uploaded documents and their processing status
+            {t('documents.uploadDescription')}
           </p>
         </div>
         <Button
@@ -125,7 +141,7 @@ export function DocumentsPage() {
           className="bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700"
         >
           <Upload className="h-4 w-4 mr-2" />
-          Upload Documents
+          {t('documents.uploadTitle')}
         </Button>
       </div>
 
@@ -137,7 +153,7 @@ export function DocumentsPage() {
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
-                  placeholder="Search documents..."
+                  placeholder={t('documents.searchPlaceholder')}
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   className="pl-10"
@@ -147,13 +163,13 @@ export function DocumentsPage() {
             <Select value={statusFilter} onValueChange={setStatusFilter}>
               <SelectTrigger className="w-48">
                 <Filter className="h-4 w-4 mr-2" />
-                <SelectValue placeholder="Filter by status" />
+                <SelectValue placeholder={t('documents.filterByStatus')} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Status</SelectItem>
-                <SelectItem value="processed">Processed</SelectItem>
-                <SelectItem value="processing">Processing</SelectItem>
-                <SelectItem value="error">Error</SelectItem>
+                <SelectItem value="all">{t('documents.allStatus')}</SelectItem>
+                <SelectItem value="processed">{t('documents.processed')}</SelectItem>
+                <SelectItem value="processing">{t('documents.processing')}</SelectItem>
+                <SelectItem value="error">{t('documents.error')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -183,13 +199,13 @@ export function DocumentsPage() {
                         <span>{formatFileSize(document.size)}</span>
                         <span>{new Date(document.uploadedAt).toLocaleDateString()}</span>
                         {document.chunks && (
-                          <span>{document.chunks} chunks</span>
+                          <span>{document.chunks} {t('documents.chunks')}</span>
                         )}
                       </div>
                       {document.status === "processing" && document.processingProgress !== undefined && (
                         <div className="mt-3">
                           <div className="flex items-center justify-between mb-1">
-                            <span className="text-sm text-muted-foreground">Processing...</span>
+                            <span className="text-sm text-muted-foreground">{t('documents.processing')}</span>
                             <span className="text-sm text-muted-foreground">{document.processingProgress}%</span>
                           </div>
                           <Progress value={document.processingProgress} className="h-2" />
@@ -197,7 +213,7 @@ export function DocumentsPage() {
                       )}
                       {document.status === "error" && document.errorMessage && (
                         <div className="mt-2 p-2 bg-red-50 dark:bg-red-900/20 rounded text-sm text-red-700 dark:text-red-300">
-                          {document.errorMessage}
+                          {t('documents.error')}: {document.errorMessage}
                         </div>
                       )}
                     </div>
@@ -208,13 +224,43 @@ export function DocumentsPage() {
                       size="sm"
                       onClick={() => setSelectedDocument(document)}
                       className="hover:bg-blue-50 dark:hover:bg-blue-900/20"
+                      title={t('documents.view')}
                     >
                       <Eye className="h-4 w-4" />
                     </Button>
                     <Button
                       variant="outline"
                       size="sm"
+                      onClick={async () => {
+                        try {
+                          const res = await checkDocumentEmbedding(document._id)
+                          toast({
+                            title: t('documents.embeddingUpdate'),
+                            description: res.message + ` • Chunks: ${res.embeddedCount}/${res.totalChunks} embedded • dim=${res.vectorDim}`
+                          })
+                        } catch (e: any) {
+                          toast({ title: t('documents.embeddingCheckFailed'), description: e.message, variant: 'destructive' })
+                        }
+                      }}
+                      className="hover:bg-purple-50 dark:hover:bg-purple-900/20"
+                      title={t('documents.checkEmbedding')}
+                    >
+                      <Link2 className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleCreateEmbeddings(document._id)}
                       className="hover:bg-green-50 dark:hover:bg-green-900/20"
+                      title={t('documents.createEmbeddings')}
+                    >
+                      <Brain className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="hover:bg-green-50 dark:hover:bg-green-900/20"
+                      title={t('documents.download')}
                     >
                       <Download className="h-4 w-4" />
                     </Button>
@@ -223,6 +269,7 @@ export function DocumentsPage() {
                       size="sm"
                       onClick={() => handleDeleteDocument(document._id)}
                       className="hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600 hover:text-red-700"
+                      title={t('documents.delete')}
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
@@ -236,11 +283,11 @@ export function DocumentsPage() {
             <CardContent className="pt-6">
               <div className="text-center py-12">
                 <FileText className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                <h3 className="text-lg font-semibold mb-2">No documents found</h3>
+                <h3 className="text-lg font-semibold mb-2">{t('documents.noDocuments')}</h3>
                 <p className="text-muted-foreground mb-4">
-                  {searchTerm || statusFilter !== "all" 
-                    ? "Try adjusting your search or filter criteria"
-                    : "Upload your first document to get started"
+                  {searchTerm || statusFilter !== "all"
+                    ? t('documents.adjustSearchCriteria')
+                    : t('documents.uploadFirst')
                   }
                 </p>
                 {!searchTerm && statusFilter === "all" && (
@@ -249,7 +296,7 @@ export function DocumentsPage() {
                     className="bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700"
                   >
                     <Upload className="h-4 w-4 mr-2" />
-                    Upload Documents
+                    {t('documents.uploadTitle')}
                   </Button>
                 )}
               </div>
