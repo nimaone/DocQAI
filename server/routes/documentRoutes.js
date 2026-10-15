@@ -181,6 +181,29 @@ router.delete('/:id', async (req, res) => {
   }
 });
 
+// GET /api/documents/:id/download - Download the original file
+router.get('/:id/download', async (req, res) => {
+  try {
+    const documentId = req.params.id;
+    const document = await DocumentRepo.getById(documentId);
+    if (!document) {
+      return res.status(404).json({ success: false, message: 'Document not found' });
+    }
+
+    // Resolve inside the uploads dir to block path traversal
+    const uploadsDir = path.join(__dirname, '..', 'uploads');
+    const resolved = path.resolve(document.filePath);
+    if (!resolved.startsWith(path.resolve(uploadsDir) + path.sep) || !fs.existsSync(resolved)) {
+      return res.status(404).json({ success: false, message: 'Document file not found' });
+    }
+
+    return res.download(resolved, document.originalName || document.name);
+  } catch (error) {
+    console.error('Error downloading document:', error);
+    return res.status(500).json({ success: false, message: 'Failed to download document' });
+  }
+});
+
 // GET /api/documents/:id/content - Get document content
 router.get('/:id/content', async (req, res) => {
   try {

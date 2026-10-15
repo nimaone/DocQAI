@@ -10,10 +10,10 @@ export const getDocuments = async () => {
     const response = await api.get('/documents');
     console.log('API response received:', response.data);
     return response.data;
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('API call failed:', error);
     console.error('Error response:', error.response);
-    throw new Error(error?.response?.data?.message || error.message);
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
   }
 }
 
@@ -44,10 +44,10 @@ export const uploadDocument = async (data: FormData | File, onProgress?: (progre
     
     console.log('Upload response:', response.data);
     return response.data;
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Upload failed with error:', error);
     console.error('Error response:', error.response);
-    throw new Error(error?.response?.data?.message || error.message);
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
   }
 }
 
@@ -61,10 +61,16 @@ export const deleteDocument = async (documentId: string) => {
     const response = await api.delete(`/documents/${documentId}`);
     console.log('Delete response:', response.data);
     return response.data;
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Delete failed:', error);
-    throw new Error(error?.response?.data?.message || error.message);
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
   }
+}
+
+// Description: Build a download URL for the original document file
+// Endpoint: GET /api/documents/:id/download
+export const getDocumentDownloadUrl = (documentId: string) => {
+  return `/api/documents/${documentId}/download`;
 }
 
 // Description: Get document content
@@ -77,9 +83,9 @@ export const getDocumentContent = async (documentId: string) => {
     const response = await api.get(`/documents/${documentId}/content`);
     console.log('Content response received');
     return response.data;
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Get content failed:', error);
-    throw new Error(error?.response?.data?.message || error.message);
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
   }
 }
 
@@ -93,9 +99,9 @@ export const getDocumentChunks = async (documentId: string) => {
     const response = await api.get(`/documents/${documentId}/chunks`);
     console.log('Chunks response received');
     return response.data;
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Get chunks failed:', error);
-    throw new Error(error?.response?.data?.message || error.message);
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
   }
 }
 
@@ -106,8 +112,8 @@ export const checkDocumentEmbedding = async (documentId: string) => {
   try {
     const response = await api.post(`/documents/${documentId}/embedding-check`);
     return response.data;
-  } catch (error: any) {
-    throw new Error(error?.response?.data?.message || error.message);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
   }
 }
 
@@ -120,13 +126,13 @@ export const createDocumentEmbeddings = async (documentId: string) => {
     const response = await api.post(`/documents/${documentId}/create-embeddings`);
     console.log(`Successfully created embeddings for document ID: ${documentId}`, response.data);
     return response.data;
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error(`Failed to create embeddings for document ID: ${documentId}`, {
       status: error.response?.status,
       statusText: error.response?.statusText,
       data: error.response?.data,
       message: error.message
     });
-    throw new Error(error?.response?.data?.message || error.message);
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
   }
 }

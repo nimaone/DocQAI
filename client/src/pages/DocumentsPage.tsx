@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { Upload, FileText, Trash2, Eye, Download, Search, Filter, Link2, Brain } from "lucide-react"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
@@ -8,7 +8,7 @@ import { Progress } from "@/components/ui/progress"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { DocumentUpload } from "@/components/documents/DocumentUpload"
 import { DocumentViewer } from "@/components/documents/DocumentViewer"
-import { getDocuments, deleteDocument, checkDocumentEmbedding, createDocumentEmbeddings } from "@/api/documents"
+import { getDocuments, deleteDocument, checkDocumentEmbedding, createDocumentEmbeddings, getDocumentDownloadUrl } from "@/api/documents"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
 
@@ -37,6 +37,15 @@ export function DocumentsPage() {
   useEffect(() => {
     loadDocuments()
   }, [])
+
+  // Keep progress bars live while any document is still processing
+  useEffect(() => {
+    if (!documents.some(doc => doc.status === "processing")) return
+    const interval = setInterval(() => {
+      loadDocuments()
+    }, 3000)
+    return () => clearInterval(interval)
+  }, [documents])
 
   const loadDocuments = async () => {
     try {
@@ -83,8 +92,9 @@ export function DocumentsPage() {
       })
       // Refresh the document list to show updated status
       await loadDocuments()
-    } catch (e: any) {
-      toast({ title: t('documents.embeddingCreateFailed'), description: e.message, variant: 'destructive' })
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      toast({ title: t('documents.embeddingCreateFailed'), description: msg, variant: 'destructive' })
     }
   }
 
@@ -236,10 +246,11 @@ export function DocumentsPage() {
                           const res = await checkDocumentEmbedding(document._id)
                           toast({
                             title: t('documents.embeddingUpdate'),
-                            description: res.message + ` • Chunks: ${res.embeddedCount}/${res.totalChunks} embedded • dim=${res.vectorDim}`
+                            description: `${res.message} • Chunks: ${res.embeddedCount}/${res.totalChunks} embedded • dim=${res.vectorDim}`
                           })
-                        } catch (e: any) {
-                          toast({ title: t('documents.embeddingCheckFailed'), description: e.message, variant: 'destructive' })
+                        } catch (e) {
+                          const msg = e instanceof Error ? e.message : String(e)
+                          toast({ title: t('documents.embeddingCheckFailed'), description: msg, variant: 'destructive' })
                         }
                       }}
                       className="hover:bg-purple-50 dark:hover:bg-purple-900/20"
@@ -259,6 +270,7 @@ export function DocumentsPage() {
                     <Button
                       variant="outline"
                       size="sm"
+                      onClick={() => window.open(getDocumentDownloadUrl(document._id), "_blank")}
                       className="hover:bg-green-50 dark:hover:bg-green-900/20"
                       title={t('documents.download')}
                     >

@@ -3,9 +3,8 @@ import { X, FileText, Download, Eye, Calendar, Database } from "lucide-react"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { Separator } from "@/components/ui/separator"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { getDocumentContent, getDocumentChunks } from "@/api/documents"
 import { useToast } from "@/hooks/useToast"
 
@@ -176,7 +175,7 @@ export function DocumentViewer({ document, onClose }: DocumentViewerProps) {
                 ) : (
                   <div className="space-y-3">
                     {chunks.length > 0 ? (
-                      chunks.map((chunk, index) => (
+                      chunks.map((chunk) => (
                         <Card key={chunk._id} className="bg-gray-50 dark:bg-gray-800/50">
                           <CardHeader className="pb-2">
                             <CardTitle className="text-sm flex items-center justify-between">
