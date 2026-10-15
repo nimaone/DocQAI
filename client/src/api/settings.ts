@@ -8,8 +8,8 @@ export const getSettings = async () => {
   try {
     const response = await api.get('/settings');
     return response.data;
-  } catch (error: any) {
-    throw new Error(error?.response?.data?.message || error.message);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
   }
 }
 
@@ -17,12 +17,27 @@ export const getSettings = async () => {
 // Endpoint: PUT /api/settings
 // Request: { settings: object }
 // Response: { success: boolean, message: string }
-export const updateSettings = async (settings: any) => {
+export interface SettingsPayload {
+  modelName?: string
+  llmProvider?: "auto" | "ollama" | "openai" | "anthropic"
+  embeddingModel?: string
+  chunkSize?: number
+  chunkOverlap?: number
+  maxRetrievalResults?: number
+  similarityThreshold?: number
+  responseMaxLength?: number
+  temperature?: number
+  enableStreaming?: boolean
+  enableCaching?: boolean
+  storageLocation?: string
+}
+
+export const updateSettings = async (settings: SettingsPayload) => {
   try {
     const response = await api.put('/settings', { settings });
     return response.data;
-  } catch (error: any) {
-    throw new Error(error?.response?.data?.message || error.message);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
   }
 }
 
@@ -34,7 +49,7 @@ export const getAvailableModels = async () => {
   try {
     const response = await api.get('/settings/models');
     return response.data;
-  } catch (error: any) {
-    throw new Error(error?.response?.data?.message || error.message);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
   }
 }

@@ -129,7 +129,9 @@
     "failedToLoadDocuments": "بارگذاری اسناد ناموفق",
     "failedToLoadChatHistory": "بارگذاری تاریخچه چت ناموفق",
     "failedToGetResponse": "دریافت پاسخ از هوش مصنوعی ناموفق",
-    "errorApology": "متأسفانه در هنگام پردازش سؤال شما خطایی رخ داد. لطفاً مجدداً تلاش کنید."
+    "errorApology": "متأسفانه در هنگام پردازش سؤال شما خطایی رخ داد. لطفاً مجدداً تلاش کنید.",
+    "fallbackWarningTitle": "حالت اضطراری",
+    "fallbackWarning": "مدل زبانی در دسترس نیست؛ به‌جای پاسخ تولیدشده، گزیده‌های بازیابی‌شده نمایش داده می‌شود."
   },
   "settings": {
     "title": "تنظیمات",
@@ -187,7 +189,14 @@
     "enableCaching": "فعال کردن Cache پاسخ‌ها",
     "enableCachingDescription": "پاسخ‌ها را cache کنید تا عملکرد را برای پرسش‌های تکراری بهبود بخشد",
     "exportSettings": "خروجی تنظیمات",
-    "importSettings": "ورودی تنظیمات"
+    "importSettings": "ورودی تنظیمات",
+    "llmProvider": "ارائه‌دهنده مدل زبانی",
+    "selectLlmProvider": "انتخاب ارائه‌دهنده",
+    "llmProviderDescription": "مشخص می‌کند کدام بک‌اند مدل زبانی را اجرا کند. حالت خودکار از روی نام مدل تشخیص می‌دهد.",
+    "settingsExported": "تنظیمات با موفقیت خروجی گرفته شد",
+    "settingsImported": "تنظیمات با موفقیت وارد شد",
+    "importFailed": "وارد کردن تنظیمات ناموفق بود",
+    "invalidSettingsFile": "فایل تنظیمات نامعتبر است"
   },
   "upload": {
     "title": "آپلود اسناد",

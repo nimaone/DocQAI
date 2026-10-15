@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { Save, Brain, Database, Sliders, Shield, Download, Upload } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -9,12 +9,13 @@ import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import { Separator } from "@/components/ui/separator"
 import { Badge } from "@/components/ui/badge"
-import { getSettings, updateSettings, getAvailableModels } from "@/api/settings"
+import { getSettings, updateSettings, getAvailableModels, type SettingsPayload } from "@/api/settings"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
 
 interface Settings {
   modelName: string
+  llmProvider: "auto" | "ollama" | "openai" | "anthropic"
   embeddingModel: string
   chunkSize: number
   chunkOverlap: number
@@ -41,6 +42,7 @@ export function SettingsPage() {
   const [availableModels, setAvailableModels] = useState<Model[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const importInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     loadSettings()
@@ -94,11 +96,56 @@ export function SettingsPage() {
       console.error("Error saving settings:", error)
       toast({
         title: t('common.error'),
-        description: t('settings.failedToSaveSettings'),
+        description: error instanceof Error ? error.message : t('settings.failedToSaveSettings'),
         variant: "destructive",
       })
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleExportSettings = () => {
+    if (!settings) return
+    const blob = new Blob([JSON.stringify({ settings }, null, 2)], { type: "application/json" })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement("a")
+    a.href = url
+    a.download = "docqai-settings.json"
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+    toast({
+      title: t('common.success'),
+      description: t('settings.settingsExported'),
+    })
+  }
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    // Reset so the same file can be picked again
+    e.target.value = ""
+    if (!file) return
+    try {
+      const text = await file.text()
+      const parsed = JSON.parse(text)
+      const incoming = parsed.settings ?? parsed
+      if (typeof incoming !== "object" || incoming === null || Array.isArray(incoming)) {
+        throw new Error(t('settings.invalidSettingsFile'))
+      }
+      await updateSettings(incoming as SettingsPayload)
+      await loadSettings()
+      toast({
+        title: t('common.success'),
+        description: t('settings.settingsImported'),
+      })
+    } catch (error) {
+      console.error("Error importing settings:", error)
+      toast({
+        title: t('common.error'),
+        description: error instanceof Error ? error.message : t('settings.importFailed'),
+        variant: "destructive",
+      })
     }
   }
 
@@ -230,6 +277,29 @@ export function SettingsPage() {
               </div>
             </div>
 
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="llmProvider">{t('settings.llmProvider')}</Label>
+                <Select
+                  value={settings.llmProvider || "auto"}
+                  onValueChange={(value) => updateSetting("llmProvider", value as Settings["llmProvider"])}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder={t('settings.selectLlmProvider')} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="auto">auto</SelectItem>
+                    <SelectItem value="ollama">ollama</SelectItem>
+                    <SelectItem value="openai">openai</SelectItem>
+                    <SelectItem value="anthropic">anthropic</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  {t('settings.llmProviderDescription')}
+                </p>
+              </div>
+            </div>
+
             <div className="space-y-4">
               <div className="space-y-2">
                 <Label>{t('settings.temperatureLabel')} {settings.temperature}</Label>
@@ -251,7 +321,7 @@ export function SettingsPage() {
                 <Slider
                   value={[settings.responseMaxLength]}
                   onValueChange={([value]) => updateSetting("responseMaxLength", value)}
-                  max={4000}
+                  max={16000}
                   min={100}
                   step={100}
                   className="w-full"
@@ -279,8 +349,8 @@ export function SettingsPage() {
                 <Slider
                   value={[settings.chunkSize]}
                   onValueChange={([value]) => updateSetting("chunkSize", value)}
-                  max={2000}
-                  min={200}
+                  max={8000}
+                  min={100}
                   step={100}
                   className="w-full"
                 />
@@ -294,7 +364,7 @@ export function SettingsPage() {
                 <Slider
                   value={[settings.chunkOverlap]}
                   onValueChange={([value]) => updateSetting("chunkOverlap", value)}
-                  max={500}
+                  max={2000}
                   min={0}
                   step={50}
                   className="w-full"
@@ -409,14 +479,21 @@ export function SettingsPage() {
             <Separator />
 
             <div className="flex gap-4">
-              <Button variant="outline" className="flex-1">
+              <Button variant="outline" className="flex-1" onClick={handleExportSettings}>
                 <Download className="h-4 w-4 mr-2" />
                 {t('settings.exportSettings')}
               </Button>
-              <Button variant="outline" className="flex-1">
+              <Button variant="outline" className="flex-1" onClick={() => importInputRef.current?.click()}>
                 <Upload className="h-4 w-4 mr-2" />
                 {t('settings.importSettings')}
               </Button>
+              <input
+                ref={importInputRef}
+                type="file"
+                accept="application/json,.json"
+                onChange={handleImportFile}
+                className="hidden"
+              />
             </div>
           </CardContent>
         </Card>

@@ -129,7 +129,9 @@
     "failedToLoadDocuments": "Failed to load documents",
     "failedToLoadChatHistory": "Failed to load chat history",
     "failedToGetResponse": "Failed to get response from AI",
-    "errorApology": "I apologize, but I encountered an error while processing your question. Please try again."
+    "errorApology": "I apologize, but I encountered an error while processing your question. Please try again.",
+    "fallbackWarningTitle": "Degraded mode",
+    "fallbackWarning": "The language model is unavailable, showing retrieved excerpts instead of a generated answer."
   },
   "settings": {
     "title": "Settings",
@@ -187,7 +189,14 @@
     "enableCaching": "Enable Response Caching",
     "enableCachingDescription": "Cache responses to improve performance for repeated queries",
     "exportSettings": "Export Settings",
-    "importSettings": "Import Settings"
+    "importSettings": "Import Settings",
+    "llmProvider": "LLM Provider",
+    "selectLlmProvider": "Select provider",
+    "llmProviderDescription": "Which backend serves the language model. Auto detects from the model name.",
+    "settingsExported": "Settings exported successfully",
+    "settingsImported": "Settings imported successfully",
+    "importFailed": "Failed to import settings",
+    "invalidSettingsFile": "Invalid settings file"
   },
   "upload": {
     "title": "Upload Documents",
