@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { FileText, MessageSquare, Brain, Upload, Zap, Shield, TrendingUp } from "lucide-react"
+import { FileText, MessageSquare, Brain, Upload, Shield, TrendingUp } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
