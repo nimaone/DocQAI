@@ -8,8 +8,8 @@ export const createChatSession = async (data: { name: string; documentIds: strin
   try {
     const response = await api.post('/chat-sessions', data);
     return response.data;
-  } catch (error: any) {
-    throw new Error(error?.response?.data?.message || error.message);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
   }
 }
 
@@ -21,8 +21,8 @@ export const getChatSessions = async () => {
   try {
     const response = await api.get('/chat-sessions');
     return response.data;
-  } catch (error: any) {
-    throw new Error(error?.response?.data?.message || error.message);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
   }
 }
 
@@ -34,8 +34,8 @@ export const deleteChatSession = async (sessionId: string) => {
   try {
     const response = await api.delete(`/chat-sessions/${sessionId}`);
     return response.data;
-  } catch (error: any) {
-    throw new Error(error?.response?.data?.message || error.message);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
   }
 }
 
@@ -47,8 +47,8 @@ export const getChatSessionMessages = async (sessionId: string) => {
   try {
     const response = await api.get(`/chat-sessions/${sessionId}/messages`);
     return response.data;
-  } catch (error: any) {
-    throw new Error(error?.response?.data?.message || error.message);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
   }
 }
 
@@ -60,8 +60,8 @@ export const sendMessageToSession = async (sessionId: string, data: { question: 
   try {
     const response = await api.post(`/chat-sessions/${sessionId}/messages`, data);
     return response.data;
-  } catch (error: any) {
-    throw new Error(error?.response?.data?.message || error.message);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
   }
 }
 
@@ -77,7 +77,7 @@ export const sendQuery = async (data: { question: string, documentIds?: string[]
     const response = await api.post('/chat-sessions/query', data);
     console.log('Received response from /chat-sessions/query:', response);
     return response.data;
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error in sendQuery:', error);
     console.error('Error config:', error.config);
     console.error('Error request:', error.request);
@@ -90,7 +90,21 @@ export const sendQuery = async (data: { question: string, documentIds?: string[]
 // Endpoint: GET /api/chat/history
 // Request: {}
 // Response: { messages: Array<{ _id: string, type: string, content: string, timestamp: string, sources?: Array, responseTime?: number }> }
-export const getChatHistory = async () => {
+export interface HistoryMessage {
+  _id: string
+  type: "user" | "assistant"
+  content: string
+  timestamp: string
+  sources?: Array<{
+    document: string
+    page?: number | null
+    chunk: string
+    relevance: number
+  }>
+  responseTime?: number
+}
+
+export const getChatHistory = async (): Promise<{ messages: HistoryMessage[] }> => {
   // For now, return empty history to avoid mismatch with backend sessions
-  return { messages: [] } as any;
+  return { messages: [] };
 }

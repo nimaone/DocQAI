@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react"
-import { Send, Bot, User, FileText, Clock, Zap, ChevronDown, ChevronUp, Brain, Database, ToggleLeft, ToggleRight } from "lucide-react"
+import { Send, Bot, User, FileText, Clock, Zap, ChevronDown, ChevronUp, Brain, Database, ToggleLeft, ToggleRight, AlertTriangle } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -32,25 +32,24 @@ interface ChatMessage {
   timestamp: string
   sources?: Array<{
     document: string
-    page?: number
+    page?: number | null
     chunk: string
     relevance: number
   }>
   responseTime?: number
+  fallback?: boolean
 }
 
-interface ChatMessage {
-  _id: string
-  type: "user" | "assistant"
-  content: string
-  timestamp: string
-  sources?: Array<{
+interface QueryResponse {
+  answer: string
+  sources: Array<{
     document: string
-    page?: number
+    page?: number | null
     chunk: string
     relevance: number
   }>
-  responseTime?: number
+  responseTime: number
+  fallback?: boolean
 }
 
 export function ChatPage() {
@@ -63,7 +62,7 @@ export function ChatPage() {
   const [documents, setDocuments] = useState<Document[]>([])
   const [selectedDocuments, setSelectedDocuments] = useState<string[]>([])
   const [expandedDocuments, setExpandedDocuments] = useState(false)
-  const [settings, setSettings] = useState<any>(null)
+  const [settings, setSettings] = useState<{ modelName?: string; embeddingModel?: string } | null>(null)
   const [useRag, setUseRag] = useState(true)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
@@ -71,15 +70,6 @@ export function ChatPage() {
     loadChatHistory()
     loadDocuments()
     loadSettings()
-  }, [])
-
-  useEffect(() => {
-    // Set up interval to refresh settings every 30 seconds
-    const interval = setInterval(() => {
-      loadSettings()
-    }, 30000)
-    
-    return () => clearInterval(interval)
   }, [])
 
   useEffect(() => {
@@ -154,19 +144,28 @@ export function ChatPage() {
       console.log("Using selected documents:", selectedDocuments)
       console.log("Using RAG mode:", useRag)
       
-      const response = await sendQuery({ 
+      const response: QueryResponse = await sendQuery({
         question: input.trim(),
         documentIds: selectedDocuments,
         useRag: useRag
       })
-      
+
       const assistantMessage: ChatMessage = {
         _id: (Date.now() + 1).toString(),
         type: "assistant",
-        content: (response as any).answer,
+        content: response.answer,
         timestamp: new Date().toISOString(),
-        sources: (response as any).sources,
-        responseTime: (response as any).responseTime,
+        sources: response.sources,
+        responseTime: response.responseTime,
+        fallback: !!response.fallback,
+      }
+
+      if (assistantMessage.fallback) {
+        toast({
+          title: t('chat.fallbackWarningTitle'),
+          description: t('chat.fallbackWarning'),
+          variant: "destructive",
+        })
       }
 
       setMessages(prev => [...prev, assistantMessage])
@@ -191,7 +190,7 @@ export function ChatPage() {
     }
   }
 
-  const handleKeyPress = (e: React.KeyboardEvent) => {
+  const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault()
       handleSendMessage()
@@ -371,6 +370,13 @@ export function ChatPage() {
                         >
                           <p className="whitespace-pre-wrap">{message.content}</p>
                         </div>
+
+                        {message.type === "assistant" && message.fallback && (
+                          <div className="mt-2 flex items-center gap-2 text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 border border-amber-200/60 dark:border-amber-700/50 rounded-lg px-3 py-2">
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                            <span>{t('chat.fallbackWarning')}</span>
+                          </div>
+                        )}
                         
                         {/* Message metadata */}
                         <div className={`flex items-center gap-2 mt-2 text-xs text-muted-foreground ${
@@ -454,7 +460,7 @@ export function ChatPage() {
               <Input
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                onKeyPress={handleKeyPress}
+                onKeyDown={handleKeyDown}
                 placeholder={t('chat.sendMessage')}
                 disabled={loading}
                 className="flex-1"

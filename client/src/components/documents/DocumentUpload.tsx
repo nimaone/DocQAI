@@ -119,21 +119,13 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
           ))
         })
 
-        // Mark as processing
-        setFiles(prev => prev.map(f => 
-          f.id === uploadFile.id 
+        // Mark as processing: the server continues chunking/embeddings
+        // in the background, the real state is visible in the documents list
+        setFiles(prev => prev.map(f =>
+          f.id === uploadFile.id
             ? { ...f, status: "processing", progress: 100 }
             : f
         ))
-
-        // Simulate processing time
-        setTimeout(() => {
-          setFiles(prev => prev.map(f => 
-            f.id === uploadFile.id 
-              ? { ...f, status: "completed" }
-              : f
-          ))
-        }, 2000)
 
       } catch (error) {
         console.error("Upload error:", error)
@@ -145,10 +137,11 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
       }
     }
 
-    // Refresh parent component
+    // Refresh parent component so the list (with live polling)
+    // shows the real server-side processing state
     setTimeout(() => {
       onUploadComplete()
-    }, 3000)
+    }, 1500)
   }
 
   const getStatusIcon = (status: string) => {
@@ -179,8 +172,8 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
   }
 
-  const allCompleted = files.length > 0 && files.every(f => f.status === "completed" || f.status === "error")
-  const hasUploading = files.some(f => f.status === "uploading" || f.status === "processing")
+  const allCompleted = files.length > 0 && files.every(f => f.status === "processing" || f.status === "completed" || f.status === "error")
+  const hasUploading = files.some(f => f.status === "uploading")
 
   return (
     <Dialog open onOpenChange={onClose}>
