@@ -95,10 +95,6 @@
   content: "→";
 }
 
-[dir="rtl"] [data-radix-popper-content-wrapper] {
-  --tw-translate-x: -100%;
-}
-
 [dir="rtl"] .persian-nums {
   font-feature-settings: "lnum";
 }

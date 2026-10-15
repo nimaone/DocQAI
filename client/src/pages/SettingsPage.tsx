@@ -190,7 +190,7 @@ export function SettingsPage() {
           onClick={handleSaveSettings}
           disabled={saving}
         >
-          <Save className="h-4 w-4 mr-2" />
+          <Save className="h-4 w-4 ms-2" />
           {saving ? t('settings.saving') : t('settings.saveSettings')}
         </Button>
       </div>
@@ -481,11 +481,11 @@ export function SettingsPage() {
 
             <div className="flex gap-4">
               <Button variant="outline" className="flex-1" onClick={handleExportSettings}>
-                <Download className="h-4 w-4 mr-2" />
+                <Download className="h-4 w-4 ms-2" />
                 {t('settings.exportSettings')}
               </Button>
               <Button variant="outline" className="flex-1" onClick={() => importInputRef.current?.click()}>
-                <Upload className="h-4 w-4 mr-2" />
+                <Upload className="h-4 w-4 ms-2" />
                 {t('settings.importSettings')}
               </Button>
               <input
