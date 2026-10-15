@@ -5,3 +5,8 @@ client/node_modules/
 client/package-lock.json
 node_modules/
 package-lock.json
+# Runtime artifacts: user uploads, local sqlite db, frontend build output
+server/uploads/*
+!server/uploads/.gitkeep
+server/data/*.sqlite3
+client/dist/
