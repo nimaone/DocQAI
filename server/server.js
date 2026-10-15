@@ -41,6 +41,7 @@ app.use((err, req, res, next) => {
 // Database connection (skip during tests)
 // Initialize SQLite schema and then start server
 initDb()
+  .then(() => settingsRoutes.initSettings())
   .then(() => {
     if (process.env.NODE_ENV !== 'test') {
       app.listen(port, () => {

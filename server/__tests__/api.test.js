@@ -25,10 +25,13 @@ jest.mock('../models/ChatSession', () => ({
 
 let app;
 
-beforeAll(() => {
+beforeAll(async () => {
   process.env.NODE_ENV = 'test';
   delete require.cache[require.resolve('../server')];
   app = require('../server');
+  const { initDb } = require('../db/sqlite');
+  await initDb();
+  await require('../routes/settingsRoutes').initSettings();
 });
 
 describe('Basic routes', () => {

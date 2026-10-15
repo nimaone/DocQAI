@@ -26,11 +26,6 @@ async function loadSettingsFromDb() {
     if (row && row.settings_json) {
       const parsed = JSON.parse(row.settings_json);
       settings = { ...DEFAULT_SETTINGS, ...parsed };
-    } else {
-      await run(
-        `INSERT INTO settings (id, settings_json, updatedAt) VALUES (1, ?, ?)`,
-        [JSON.stringify(DEFAULT_SETTINGS), new Date().toISOString()]
-      );
     }
   } catch (e) {
     console.warn('Failed to load settings from DB, using defaults:', e.message);
@@ -38,17 +33,18 @@ async function loadSettingsFromDb() {
 }
 
 async function saveSettingsToDb() {
-  try {
-    await run(
-      `UPDATE settings SET settings_json = ?, updatedAt = ? WHERE id = 1`,
-      [JSON.stringify(settings), new Date().toISOString()]
-    );
-  } catch (e) {
-    console.warn('Failed to save settings to DB:', e.message);
-  }
+  await run(
+    `INSERT INTO settings (id, settings_json, updatedAt) VALUES (1, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET settings_json = excluded.settings_json, updatedAt = excluded.updatedAt`,
+    [JSON.stringify(settings), new Date().toISOString()]
+  );
 }
 
-loadSettingsFromDb();
+// Must be called AFTER initDb() has created the settings table.
+async function initSettings() {
+  await loadSettingsFromDb();
+  await saveSettingsToDb();
+}
 
 function validateSetting(key, value) {
   switch (key) {
@@ -132,7 +128,12 @@ router.put('/', async (req, res) => {
       }
     }
     settings = { ...settings, ...incoming };
-    await saveSettingsToDb();
+    try {
+      await saveSettingsToDb();
+    } catch (e) {
+      console.error('Failed to persist settings:', e.message);
+      return res.status(500).json({ success: false, message: 'Failed to persist settings' });
+    }
     res.json({ success: true, message: 'Settings updated successfully' });
   } catch (e) {
     res.status(400).json({ success: false, message: 'Invalid settings payload' });
@@ -158,7 +159,12 @@ router.patch('/:key', async (req, res) => {
       return res.status(400).json({ success: false, message: err });
     }
     settings = { ...settings, [key]: value };
-    await saveSettingsToDb();
+    try {
+      await saveSettingsToDb();
+    } catch (e) {
+      console.error('Failed to persist setting:', e.message);
+      return res.status(500).json({ success: false, message: 'Failed to persist setting' });
+    }
     return res.json({ success: true, message: 'Setting updated', settings });
   } catch (e) {
     return res.status(400).json({ success: false, message: 'Invalid request' });
@@ -190,3 +196,4 @@ router.get('/models', async (req, res) => {
 
 module.exports = router;
 module.exports.getSettings = getSettings;
+module.exports.initSettings = initSettings;
