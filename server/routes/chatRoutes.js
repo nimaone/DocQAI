@@ -9,7 +9,7 @@ const router = express.Router();
 // POST /api/chat/query -> returns { answer, sources, responseTime }
 router.post('/query', async (req, res) => {
   try {
-    const { question, documentIds, useRag = true } = req.body;
+    const { question, documentIds, useRag = true, history = [] } = req.body;
     console.log('Received query request:', { question, documentIds, useRag });
     
     if (!question || typeof question !== 'string' || question.trim().length === 0) {
@@ -34,20 +34,26 @@ router.post('/query', async (req, res) => {
     
     console.log(`Found ${docs.length} documents for query`);
     
-    const aiResponse = await chatService.generateResponse(question.trim(), docs.map(d => d.id), useRag);
-    console.log('AI response generated:', aiResponse);
-    
+    const aiResponse = await chatService.generateResponse(
+      question.trim(),
+      docs.map(d => d.id),
+      useRag,
+      Array.isArray(history) ? history : []
+    );
+    console.log('AI response generated in', aiResponse.responseTime, 'ms, fallback =', aiResponse.fallback);
+
     // Validate the response before sending
     if (!aiResponse || typeof aiResponse.answer !== 'string') {
       console.error('Invalid AI response format:', aiResponse);
       return res.status(500).json({ success: false, message: 'Invalid AI response format' });
     }
-    
+
     // Prepare the response object
     const responseObject = {
       answer: aiResponse.answer,
       sources: aiResponse.sources,
-      responseTime: aiResponse.responseTime
+      responseTime: aiResponse.responseTime,
+      fallback: !!aiResponse.fallback
     };
     
     console.log('Response object prepared');
@@ -238,9 +244,18 @@ router.post('/:id/messages', async (req, res) => {
     // Create user message
     const userMessage = await ChatMessageRepo.create({ sessionId, type: 'user', content: question.trim() });
 
+    // Load recent conversation for follow-up context (last 6 messages before this one)
+    let history = [];
+    try {
+      const recent = await ChatMessageRepo.listBySessionId(sessionId);
+      history = recent.slice(-7, -1).map(m => ({ type: m.type, content: m.content }));
+    } catch (e) {
+      console.warn('Could not load chat history, continuing without it:', e.message);
+    }
+
     // Generate AI response
     const documentIds = session.documents.map(doc => doc.id);
-    const aiResponse = await chatService.generateResponse(question.trim(), documentIds, useRag);
+    const aiResponse = await chatService.generateResponse(question.trim(), documentIds, useRag, history);
 
     // Create assistant message
     const assistantMessage = await ChatMessageRepo.create({
@@ -262,6 +277,7 @@ router.post('/:id/messages', async (req, res) => {
 
     res.json({
       success: true,
+      fallback: !!aiResponse.fallback,
       userMessage: userMessage,
       assistantMessage: assistantMessage
     });
