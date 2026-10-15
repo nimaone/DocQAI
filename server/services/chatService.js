@@ -4,56 +4,89 @@ const EmbeddingService = require('./embeddingService');
 const { sendLLMRequest } = require('./llmService');
 const { getSettings } = require('../routes/settingsRoutes');
 
+// Retrieval tuning constants
+const RRF_K = 60; // Reciprocal Rank Fusion constant
+const MAX_HISTORY_MESSAGES = 6; // conversation turns passed to the LLM
+const MAX_CONTEXT_CHARS = 6000; // cap on context sent to the LLM
+const MIN_TOP_K = 1;
+const MAX_TOP_K = 20;
+
 class ChatService {
   constructor() {
     // Initialize any AI service connections here
   }
 
-  async generateResponse(question, documentIds, useRag = true) {
+  /**
+   * Generate an answer for a question over the given documents.
+   * @param {string} question user question
+   * @param {string[]} documentIds scope of documents
+   * @param {boolean} useRag whether to use retrieval augmentation
+   * @param {Array<{type:string,content:string}>} history recent conversation (oldest first)
+   */
+  async generateResponse(question, documentIds, useRag = true, history = []) {
     const startTime = Date.now();
-    
+
     try {
-      console.log(`Generating AI response for question: "${question}" with documents: ${documentIds}, RAG mode: ${useRag}`);
-      
+      const q = (question || '').trim();
+      if (!q) throw new Error('Question is required');
+
+      console.log(`Generating AI response for question: "${q}" with documents: ${documentIds}, RAG mode: ${useRag}`);
+
       let answer;
       let sources = [];
-      
+      let fallback = false;
+
       if (useRag) {
-        // Find relevant document chunks
-        sources = await this.findRelevantSources(question, documentIds);
-        
-        // Generate AI response based on sources
-        answer = await this.generateAIAnswerWithRAG(question, sources);
+        // Find relevant document chunks (honors maxRetrievalResults/similarityThreshold)
+        sources = await this.findRelevantSources(q, documentIds);
+
+        // Generate AI response based on sources + conversation history
+        const result = await this.generateAIAnswerWithRAG(q, sources, history);
+        answer = result.answer;
+        fallback = result.fallback;
       } else {
         // Generate AI response without RAG (direct LLM call)
-        answer = await this.generateAIAnswerWithoutRAG(question);
+        const result = await this.generateAIAnswerWithoutRAG(q, history);
+        answer = result.answer;
+        fallback = result.fallback;
       }
-      
+
       const responseTime = Date.now() - startTime;
-      
-      console.log(`AI response generated in ${responseTime}ms`);
-      
+
+      console.log(`AI response generated in ${responseTime}ms (fallback=${fallback})`);
+
       return {
         answer,
         sources: useRag ? sources.map(source => ({
           document: source.documentName,
-          page: source.page,
+          documentId: source.documentId,
+          chunkIndex: source.chunkIndex,
+          page: source.page ?? null, // page numbers are not extracted yet; null instead of undefined
           chunk: source.content.substring(0, 200) + '...',
-          relevance: source.relevance
+          relevance: round2(source.relevance)
         })) : [],
-        responseTime
+        responseTime,
+        fallback
       };
     } catch (error) {
       console.error('Error generating AI response:', error);
-      throw new Error('Failed to generate AI response');
+      throw new Error('Failed to generate AI response: ' + (error.message || error));
     }
   }
 
-  async findRelevantSources(question, documentIds) {
+  /**
+   * Hybrid retrieval: dense (cosine) + keyword overlap, fused with RRF.
+   * Honors settings.maxRetrievalResults and settings.similarityThreshold.
+   */
+  async findRelevantSources(question, documentIds, options = {}) {
+    const settings = safeSettings();
+    const topK = clampInt(options.topK ?? settings.maxRetrievalResults ?? 5, MIN_TOP_K, MAX_TOP_K);
+    const threshold = clampFloat(settings.similarityThreshold ?? 0, 0, 1);
+
     try {
       // Load chunks for the given documents
       let chunks = [];
-      for (const docId of documentIds) {
+      for (const docId of (documentIds || [])) {
         const docChunks = await DocumentChunkRepo.listByDocumentId(docId);
         const doc = await DocumentRepo.getById(docId);
         chunks.push(...docChunks.map(c => ({ ...c, documentName: doc?.name || 'Document' })));
@@ -65,140 +98,255 @@ class ChatService {
       }
 
       // Embed the question
-      let questionVector;
+      let questionVector = null;
       try {
         [questionVector] = await EmbeddingService.embedTexts([question]);
       } catch (e) {
-        console.warn('Embedding question failed, falling back to keyword matching');
-        return this.keywordFallback(question, chunks);
+        console.warn('Embedding question failed, using keyword search only:', e.message);
       }
 
       // Ensure all chunks have embeddings; batch-embed missing ones and persist
-      const missing = chunks
-        .map((c, idx) => ({ idx, c }))
-        .filter(({ c }) => !Array.isArray(c.embedding));
-      if (missing.length > 0) {
-        try {
-          const toEmbed = missing.map(({ c }) => c.content);
-          const vectors = await EmbeddingService.embedTexts(toEmbed);
-          for (let i = 0; i < missing.length; i++) {
-            const { c, idx } = missing[i];
-            const v = vectors[i];
-            if (Array.isArray(v)) {
-              chunks[idx].embedding = v;
-              // Persist for future queries
-              await DocumentChunkRepo.updateEmbeddingById(c.id, v);
+      if (questionVector) {
+        const missing = chunks
+          .map((c, idx) => ({ idx, c }))
+          .filter(({ c }) => !Array.isArray(c.embedding));
+        if (missing.length > 0) {
+          try {
+            const toEmbed = missing.map(({ c }) => c.content);
+            const vectors = await EmbeddingService.embedTexts(toEmbed);
+            for (let i = 0; i < missing.length; i++) {
+              const { c, idx } = missing[i];
+              const v = vectors[i];
+              if (Array.isArray(v)) {
+                chunks[idx].embedding = v;
+                // Persist for future queries
+                await DocumentChunkRepo.updateEmbeddingById(c.id, v);
+              }
             }
+          } catch (e) {
+            console.warn('Embedding chunks failed, some chunks lack vectors:', e.message);
           }
-        } catch (e) {
-          console.warn('Embedding chunks failed, falling back to keyword matching');
-          return this.keywordFallback(question, chunks);
         }
       }
 
-      // Rank by cosine similarity (vectors are L2-normalized by service)
-      const scored = chunks.map(c => ({
-        ...c,
-        relevance: cosineSimilarity(questionVector, c.embedding)
-      }));
+      // Dense ranking (only chunks that actually have a usable vector)
+      let denseRanked = [];
+      if (questionVector) {
+        denseRanked = chunks
+          .filter(c => Array.isArray(c.embedding) && c.embedding.length === questionVector.length)
+          .map(c => ({ ...c, relevance: cosineSimilarity(questionVector, c.embedding) }))
+          .filter(c => Number.isFinite(c.relevance) && c.relevance >= threshold)
+          .sort((a, b) => b.relevance - a.relevance);
+      }
 
-      return scored
-        .filter(c => Number.isFinite(c.relevance))
-        .sort((a, b) => b.relevance - a.relevance)
-        .slice(0, 3);
+      // Keyword ranking (deterministic TF-overlap, no randomness)
+      const keywordRanked = keywordSearch(question, chunks);
 
+      // Fuse with Reciprocal Rank Fusion; fall back to whichever signal exists
+      let fused;
+      if (denseRanked.length > 0 && keywordRanked.length > 0) {
+        fused = rrfFuse(denseRanked, keywordRanked);
+      } else if (denseRanked.length > 0) {
+        fused = denseRanked.map(c => ({ ...c, retrievalScore: c.relevance }));
+      } else {
+        fused = keywordRanked.map(c => ({ ...c, retrievalScore: c.relevance }));
+      }
+
+      return fused.slice(0, topK);
     } catch (error) {
       console.error('Error finding relevant sources:', error);
       return [];
     }
   }
 
-  async generateAIAnswerWithRAG(question, sources) {
-    // Get current settings to determine which model to use
-    const settings = getSettings();
-    
-    console.log('Current settings:', JSON.stringify(settings, null, 2));
-    
+  async generateAIAnswerWithRAG(question, sources, history = []) {
+    const settings = safeSettings();
+
     if (sources.length === 0) {
-      return "I couldn't find relevant information in your documents to answer this question. Please make sure your documents contain information related to your query.";
+      return {
+        answer: "I couldn't find relevant information in your documents to answer this question. Please make sure your documents contain information related to your query.",
+        fallback: false
+      };
     }
 
-    const contextText = sources.map(source => source.content).join('\n\n');
-    const prompt = `Use the following context from documents to answer the question. If the context doesn't contain relevant information, say so.
-    
+    const prompt = buildRagPrompt(question, sources, history);
+
+    try {
+      const { provider, model } = resolveProvider(settings);
+      console.log(`Sending RAG request to ${provider} with model: ${model}`);
+      const response = await sendLLMRequest(provider, model, prompt, {
+        temperature: settings.temperature,
+        maxTokens: settings.responseMaxLength,
+        ollamaUrl: process.env.OLLAMA_URL
+      });
+      return { answer: response, fallback: false };
+    } catch (error) {
+      console.error('Error generating AI response with RAG:', error.message);
+      // Honest degraded response: surface retrieved excerpts instead of inventing an answer
+      return { answer: buildDegradedRagAnswer(question, sources, error), fallback: true };
+    }
+  }
+
+  async generateAIAnswerWithoutRAG(question, history = []) {
+    const settings = safeSettings();
+    const prompt = buildPlainPrompt(question, history);
+
+    try {
+      const { provider, model } = resolveProvider(settings);
+      console.log(`Sending non-RAG request to ${provider} with model: ${model}`);
+      const response = await sendLLMRequest(provider, model, prompt, {
+        temperature: settings.temperature,
+        maxTokens: settings.responseMaxLength,
+        ollamaUrl: process.env.OLLAMA_URL
+      });
+      return { answer: response, fallback: false };
+    } catch (error) {
+      console.error('Error generating AI response without RAG:', error.message);
+      return {
+        answer: `The language model is currently unavailable (${error.message || 'connection failed'}), so I cannot generate an answer right now. Please check that the configured model is running and try again.`,
+        fallback: true
+      };
+    }
+  }
+
+  /**
+   * Back-compat alias kept for older callers/tests.
+   * Deterministic keyword search (no randomness).
+   */
+  keywordFallback(question, chunks, topK = 5) {
+    return keywordSearch(question, chunks).slice(0, clampInt(topK, MIN_TOP_K, MAX_TOP_K));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function safeSettings() {
+  try {
+    return getSettings() || {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Resolve { provider, model } from settings.
+ * Supports explicit `llmProvider` ('auto' | 'ollama' | 'openai' | 'anthropic')
+ * and the "provider:model" prefix syntax, e.g. "openai:gpt-4o-mini".
+ */
+function resolveProvider(settings) {
+  let raw = (settings.modelName || 'llama3.1').trim();
+  let provider = (settings.llmProvider || 'auto').toLowerCase();
+
+  const prefixMatch = raw.match(/^(ollama|openai|anthropic)\s*:\s*(.+)$/i);
+  if (prefixMatch) {
+    provider = prefixMatch[1].toLowerCase();
+    raw = prefixMatch[2].trim();
+  }
+
+  if (provider === 'auto') {
+    const m = raw.toLowerCase();
+    if (m.startsWith('gpt-') || m.startsWith('o1') || m.startsWith('o3') || m.includes('openai')) provider = 'openai';
+    else if (m.includes('claude')) provider = 'anthropic';
+    else provider = 'ollama';
+  }
+
+  return { provider, model: raw };
+}
+
+function buildRagPrompt(question, sources, history) {
+  const historyText = formatHistory(history);
+  const contextText = truncateContext(
+    sources.map((s, i) => `[Source ${i + 1} — ${s.documentName}]\n${s.content}`).join('\n\n')
+  );
+
+  return `You are a helpful assistant that answers questions using ONLY the provided document context.
+Rules:
+- Answer in the same language as the question.
+- Base your answer strictly on the Context below. If the context doesn't contain the answer, say so explicitly.
+- Cite the sources you used with markers like [Source 1], [Source 2].
+${historyText ? `\nConversation history (for follow-up context only, not as factual source):\n${historyText}\n` : ''}
 Context:
 ${contextText}
 
 Question: ${question}
 
 Answer:`;
-
-    try {
-      // Determine the provider based on the model name
-      const modelName = settings.modelName || 'llama2-7b';
-      let provider = 'ollama'; // Default to Ollama
-      
-      console.log('Determining provider for model: ' + modelName);
-      
-      // Check if it's an Ollama model
-      if (modelName.includes('llama') || modelName.includes('mistral') || modelName.includes('qwen') || modelName.includes('gemma') || modelName.includes('phi')) {
-        provider = 'ollama';
-        console.log('Detected Ollama model: ' + modelName);
-      }
-      
-      console.log('Sending request to ' + provider + ' with model: ' + modelName);
-      const response = await sendLLMRequest(provider, modelName, prompt);
-      console.log('Received response from ' + provider + ': ' + response);
-      return response;
-    } catch (error) {
-      console.error('Error generating AI response with RAG:', error);
-      // Fallback to mock response
-      return "Based on your uploaded documents, here's what I found regarding \"" + question + "\":\n\n" +
-             "The information from your documents indicates that this topic is covered across " + sources.length + " relevant sections. The key insights from your documents suggest comprehensive coverage of the subject matter.\n\n" +
-             "The documents provide detailed explanations and practical examples that directly address your question. This information appears to be particularly relevant based on the content analysis of your uploaded materials.\n\n" +
-             "The sources show strong relevance to your inquiry, with relevance scores ranging from " + 
-             Math.round(Math.min(...sources.map(s => s.relevance)) * 100) + "% to " + 
-             Math.round(Math.max(...sources.map(s => s.relevance)) * 100) + "%.";
-    }
-  }
-
-  async generateAIAnswerWithoutRAG(question) {
-    // Get current settings to determine which model to use
-    const settings = getSettings();
-    
-    console.log('Current settings:', JSON.stringify(settings, null, 2));
-    
-    const prompt = `Answer the following question to the best of your ability:
-    
-Question: ${question}
-
-Answer:`;
-
-    try {
-      // Determine the provider based on the model name
-      const modelName = settings.modelName || 'llama2-7b';
-      let provider = 'ollama'; // Default to Ollama
-      
-      console.log('Determining provider for model: ' + modelName);
-      
-      // Check if it's an Ollama model
-      if (modelName.includes('llama') || modelName.includes('mistral') || modelName.includes('qwen') || modelName.includes('gemma') || modelName.includes('phi')) {
-        provider = 'ollama';
-        console.log('Detected Ollama model: ' + modelName);
-      }
-      
-      console.log('Sending request to ' + provider + ' with model: ' + modelName);
-      const response = await sendLLMRequest(provider, modelName, prompt);
-      console.log('Received response from ' + provider + ': ' + response);
-      return response;
-    } catch (error) {
-      console.error('Error generating AI response without RAG:', error);
-      // Fallback to mock response
-      return "I've received your question: \"" + question + "\". As an AI assistant, I can help you with a wide range of topics. However, without access to your specific documents, my response is based on my general knowledge. If you have specific documents you'd like me to reference, please upload them and I can provide more targeted answers using those materials.";
-    }
-  }
 }
 
+function buildPlainPrompt(question, history) {
+  const historyText = formatHistory(history);
+  return `${historyText ? `Conversation history:\n${historyText}\n\n` : ''}Answer the following question to the best of your ability:\n\nQuestion: ${question}\n\nAnswer:`;
+}
+
+function formatHistory(history) {
+  if (!Array.isArray(history) || history.length === 0) return '';
+  return history
+    .slice(-MAX_HISTORY_MESSAGES)
+    .filter(m => m && typeof m.content === 'string' && m.content.trim())
+    .map(m => `${m.type === 'user' ? 'User' : 'Assistant'}: ${m.content.trim().slice(0, 1000)}`)
+    .join('\n');
+}
+
+function truncateContext(text) {
+  if (text.length <= MAX_CONTEXT_CHARS) return text;
+  return text.slice(0, MAX_CONTEXT_CHARS) + '\n... [context truncated]';
+}
+
+/** Honest degraded answer: no invented content, just the retrieved excerpts. */
+function buildDegradedRagAnswer(question, sources, error) {
+  const excerpts = sources
+    .slice(0, 3)
+    .map((s, i) => `[Source ${i + 1} — ${s.documentName}]: ${s.content.substring(0, 300)}...`)
+    .join('\n\n');
+  return `The language model is currently unavailable (${error.message || 'connection failed'}), so I cannot compose a full answer. ` +
+    `However, here are the most relevant excerpts from your documents regarding "${question}":\n\n${excerpts}`;
+}
+
+/** Deterministic keyword search: token overlap ratio, tie-broken by chunk order. */
+function keywordSearch(question, chunks) {
+  const qTerms = tokenize(question);
+  if (qTerms.length === 0 || chunks.length === 0) return [];
+  const qSet = new Set(qTerms);
+
+  return chunks
+    .map(chunk => {
+      const cTerms = tokenize(chunk.content);
+      if (cTerms.length === 0) return { ...chunk, relevance: 0 };
+      let hits = 0;
+      for (const t of qSet) {
+        if (cTerms.includes(t)) hits += 1;
+      }
+      return { ...chunk, relevance: hits / qSet.size };
+    })
+    .filter(c => c.relevance > 0)
+    .sort((a, b) => (b.relevance - a.relevance) || (a.chunkIndex - b.chunkIndex));
+}
+
+/** Reciprocal Rank Fusion of dense + keyword rankings. */
+function rrfFuse(denseRanked, keywordRanked, k = RRF_K) {
+  const fused = new Map();
+  const addList = (list) => {
+    list.forEach((c, rank) => {
+      const entry = fused.get(c.id) || { chunk: c, score: 0 };
+      entry.score += 1 / (k + rank + 1);
+      // keep dense relevance for display whenever available
+      if (Number.isFinite(c.relevance) && !Number.isFinite(entry.chunk.relevance)) {
+        entry.chunk = { ...entry.chunk, relevance: c.relevance };
+      }
+      fused.set(c.id, entry);
+    });
+  };
+  addList(denseRanked);
+  addList(keywordRanked);
+
+  return [...fused.values()]
+    .sort((a, b) => b.score - a.score)
+    .map(({ chunk, score }) => ({ ...chunk, retrievalScore: round4(score) }));
+}
+
+/** Dot product; embeddings from the service are L2-normalized so this is cosine. */
 function cosineSimilarity(a, b) {
   if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return NaN;
   let sum = 0;
@@ -206,20 +354,32 @@ function cosineSimilarity(a, b) {
   return sum;
 }
 
-ChatService.prototype.keywordFallback = function(question, chunks) {
-  const questionWords = question.toLowerCase().split(/\s+/);
-  const scored = chunks.map(chunk => {
-    const content = chunk.content.toLowerCase();
-    let relevance = 0;
-    questionWords.forEach(word => { if (content.includes(word)) relevance += 0.1; });
-    relevance += Math.random() * 0.3;
-    relevance = Math.min(relevance, 1.0);
-    return { ...chunk, relevance };
-  });
-  return scored
-    .filter(chunk => chunk.relevance > 0.2)
-    .sort((a, b) => b.relevance - a.relevance)
-    .slice(0, 3);
-};
+/** Unicode-aware tokenizer: keeps Persian/Arabic/Latin tokens, drops 1-char noise. */
+function tokenize(text) {
+  if (!text) return [];
+  const matches = text.toLowerCase().match(/[\p{L}\p{N}]+/gu);
+  if (!matches) return [];
+  return matches.filter(t => t.length > 1);
+}
+
+function clampInt(v, min, max) {
+  const n = parseInt(v, 10);
+  if (!Number.isFinite(n)) return min;
+  return Math.min(max, Math.max(min, n));
+}
+
+function clampFloat(v, min, max) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return min;
+  return Math.min(max, Math.max(min, n));
+}
+
+function round2(n) {
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+}
+
+function round4(n) {
+  return Number.isFinite(n) ? Math.round(n * 10000) / 10000 : 0;
+}
 
 module.exports = new ChatService();
