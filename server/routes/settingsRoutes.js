@@ -1,11 +1,11 @@
 const express = require('express');
 const router = express.Router();
 const ollamaService = require('../services/ollamaService');
+const { get, run } = require('../db/sqlite');
 
-// In-memory settings for now; could be persisted later
-let settings = {
+const DEFAULT_SETTINGS = {
   modelName: 'llama2-7b',
-  llmProvider: 'auto', // 'auto' | 'ollama' | 'openai' | 'anthropic'
+  llmProvider: 'auto',
   embeddingModel: 'sentence-transformers/all-MiniLM-L6-v2',
   chunkSize: 1000,
   chunkOverlap: 200,
@@ -18,7 +18,38 @@ let settings = {
   storageLocation: 'data'
 };
 
-// Range/type validation for known settings keys. Returns error message or null.
+let settings = { ...DEFAULT_SETTINGS };
+
+async function loadSettingsFromDb() {
+  try {
+    const row = await get(`SELECT settings_json FROM settings WHERE id = 1`);
+    if (row && row.settings_json) {
+      const parsed = JSON.parse(row.settings_json);
+      settings = { ...DEFAULT_SETTINGS, ...parsed };
+    } else {
+      await run(
+        `INSERT INTO settings (id, settings_json, updatedAt) VALUES (1, ?, ?)`,
+        [JSON.stringify(DEFAULT_SETTINGS), new Date().toISOString()]
+      );
+    }
+  } catch (e) {
+    console.warn('Failed to load settings from DB, using defaults:', e.message);
+  }
+}
+
+async function saveSettingsToDb() {
+  try {
+    await run(
+      `UPDATE settings SET settings_json = ?, updatedAt = ? WHERE id = 1`,
+      [JSON.stringify(settings), new Date().toISOString()]
+    );
+  } catch (e) {
+    console.warn('Failed to save settings to DB:', e.message);
+  }
+}
+
+loadSettingsFromDb();
+
 function validateSetting(key, value) {
   switch (key) {
     case 'temperature': {
@@ -74,14 +105,13 @@ function validateSetting(key, value) {
   }
 }
 
-// Export settings getter
 const getSettings = () => settings;
 
 router.get('/', (req, res) => {
   res.json({ settings });
 });
 
-router.put('/', (req, res) => {
+router.put('/', async (req, res) => {
   try {
     const body = req.body || {};
     const incoming = body.settings;
@@ -102,14 +132,14 @@ router.put('/', (req, res) => {
       }
     }
     settings = { ...settings, ...incoming };
+    await saveSettingsToDb();
     res.json({ success: true, message: 'Settings updated successfully' });
   } catch (e) {
     res.status(400).json({ success: false, message: 'Invalid settings payload' });
   }
 });
 
-// Update a single setting value by key
-router.patch('/:key', (req, res) => {
+router.patch('/:key', async (req, res) => {
   try {
     const key = req.params.key;
     if (!(key in settings)) {
@@ -119,7 +149,6 @@ router.patch('/:key', (req, res) => {
     if (value === undefined) {
       return res.status(400).json({ success: false, message: 'Missing value in request body' });
     }
-    // Optional: basic type check to avoid accidental type change
     const current = settings[key];
     if (current !== null && current !== undefined && typeof current !== typeof value) {
       return res.status(400).json({ success: false, message: `Invalid type for ${key}. Expected ${typeof current}` });
@@ -129,6 +158,7 @@ router.patch('/:key', (req, res) => {
       return res.status(400).json({ success: false, message: err });
     }
     settings = { ...settings, [key]: value };
+    await saveSettingsToDb();
     return res.json({ success: true, message: 'Setting updated', settings });
   } catch (e) {
     return res.status(400).json({ success: false, message: 'Invalid request' });
@@ -137,20 +167,15 @@ router.patch('/:key', (req, res) => {
 
 router.get('/models', async (req, res) => {
   try {
-    // Get models from Ollama service
     const models = await ollamaService.getAvailableModels();
-    
-    // If no models found, return empty array
+
     if (!models || models.length === 0) {
       return res.json({ models: [] });
     }
-    
-    // Return all models as they are, without filtering
-    // The frontend will handle the filtering
+
     res.json({ models });
   } catch (error) {
     console.error('Error fetching models:', error.message);
-    // Fallback to hardcoded models if Ollama is not accessible
     res.json({
       models: [
         { name: 'llama2-7b', size: '3.8GB', status: 'available', description: 'Llama 2 7B parameter model for general text generation' },
@@ -165,5 +190,3 @@ router.get('/models', async (req, res) => {
 
 module.exports = router;
 module.exports.getSettings = getSettings;
-
-

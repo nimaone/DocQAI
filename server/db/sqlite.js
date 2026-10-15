@@ -110,6 +110,12 @@ async function initDb() {
     updatedAt TEXT NOT NULL,
     FOREIGN KEY(sessionId) REFERENCES chat_sessions(id) ON DELETE CASCADE
   )`);
+
+  await run(`CREATE TABLE IF NOT EXISTS settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    settings_json TEXT NOT NULL,
+    updatedAt TEXT NOT NULL
+  )`);
 }
 
 function generateId(prefix = '') {
