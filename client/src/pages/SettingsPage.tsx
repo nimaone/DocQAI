@@ -230,9 +230,9 @@ export function SettingsPage() {
                       )
                       .map((model) => (
                         <SelectItem key={model.name} value={model.name}>
-                          <div className="flex items-center justify-between w-full">
-                            <span>{model.name}</span>
-                            <Badge className={`${getModelStatusColor(model.status)} text-white`}>
+                          <div className="flex items-center justify-between w-full gap-2">
+                            <span className="text-start rtl:order-2">{model.name}</span>
+                            <Badge className={`${getModelStatusColor(model.status)} text-white rtl:order-1`}>
                               {model.status}
                             </Badge>
                           </div>
@@ -262,9 +262,9 @@ export function SettingsPage() {
                       )
                       .map((model) => (
                         <SelectItem key={model.name} value={model.name}>
-                          <div className="flex items-center justify-between w-full">
-                            <span>{model.name}</span>
-                            <Badge className={`${getModelStatusColor(model.status)} text-white`}>
+                          <div className="flex items-center justify-between w-full gap-2">
+                            <span className="text-start rtl:order-2">{model.name}</span>
+                            <Badge className={`${getModelStatusColor(model.status)} text-white rtl:order-1`}>
                               {model.status}
                             </Badge>
                           </div>
