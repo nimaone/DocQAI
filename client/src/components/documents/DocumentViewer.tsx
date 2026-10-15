@@ -78,20 +78,20 @@ export function DocumentViewer({ document, onClose }: DocumentViewerProps) {
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case "processed": return "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300"
-      case "processing": return "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300"
+      case "processed": return "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300"
+      case "processing": return "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300"
       case "error": return "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300"
-      default: return "bg-gray-100 text-gray-800 dark:bg-gray-900/30 dark:text-gray-300"
+      default: return "bg-muted text-muted-foreground"
     }
   }
 
   return (
     <Dialog open onOpenChange={onClose}>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-hidden bg-white dark:bg-gray-900">
+      <DialogContent className="max-w-4xl max-h-[90vh] overflow-hidden bg-card">
         <DialogHeader>
           <DialogTitle className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <FileText className="h-5 w-5 text-blue-600" />
+              <FileText className="h-5 w-5 text-primary" />
               <span>{document.name}</span>
               <Badge className={getStatusColor(document.status)}>
                 {document.status}
@@ -104,8 +104,7 @@ export function DocumentViewer({ document, onClose }: DocumentViewerProps) {
         </DialogHeader>
 
         <div className="space-y-4">
-          {/* Document Info */}
-          <Card className="bg-gray-50 dark:bg-gray-800/50">
+          <Card className="bg-muted border-border">
             <CardContent className="pt-4">
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
                 <div className="flex items-center gap-2">
@@ -132,13 +131,11 @@ export function DocumentViewer({ document, onClose }: DocumentViewerProps) {
             </CardContent>
           </Card>
 
-          {/* Tabs */}
-          <div className="flex gap-2 border-b">
+          <div className="flex gap-2 border-b border-border">
             <Button
               variant={activeTab === "content" ? "default" : "ghost"}
               size="sm"
               onClick={() => setActiveTab("content")}
-              className={activeTab === "content" ? "bg-gradient-to-r from-blue-500 to-purple-600" : ""}
             >
               <FileText className="h-4 w-4 mr-2" />
               Content
@@ -147,23 +144,21 @@ export function DocumentViewer({ document, onClose }: DocumentViewerProps) {
               variant={activeTab === "chunks" ? "default" : "ghost"}
               size="sm"
               onClick={() => setActiveTab("chunks")}
-              className={activeTab === "chunks" ? "bg-gradient-to-r from-blue-500 to-purple-600" : ""}
             >
               <Database className="h-4 w-4 mr-2" />
               Chunks ({chunks.length})
             </Button>
           </div>
 
-          {/* Content */}
           <div className="h-96">
             {loading ? (
               <div className="flex items-center justify-center h-full">
-                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
               </div>
             ) : (
               <ScrollArea className="h-full">
                 {activeTab === "content" ? (
-                  <div className="p-4 bg-gray-50 dark:bg-gray-800/50 rounded-lg">
+                  <div className="p-4 bg-muted rounded-lg">
                     {content ? (
                       <pre className="whitespace-pre-wrap text-sm font-mono">{content}</pre>
                     ) : (
@@ -176,7 +171,7 @@ export function DocumentViewer({ document, onClose }: DocumentViewerProps) {
                   <div className="space-y-3">
                     {chunks.length > 0 ? (
                       chunks.map((chunk) => (
-                        <Card key={chunk._id} className="bg-gray-50 dark:bg-gray-800/50">
+                        <Card key={chunk._id} className="bg-muted border-border">
                           <CardHeader className="pb-2">
                             <CardTitle className="text-sm flex items-center justify-between">
                               <span>Chunk {chunk.chunkIndex + 1}</span>
@@ -212,8 +207,7 @@ export function DocumentViewer({ document, onClose }: DocumentViewerProps) {
             )}
           </div>
 
-          {/* Actions */}
-          <div className="flex justify-end gap-3 pt-4 border-t">
+          <div className="flex justify-end gap-3 pt-4 border-t border-border">
             <Button variant="outline">
               <Download className="h-4 w-4 mr-2" />
               Download

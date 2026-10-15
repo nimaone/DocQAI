@@ -8,8 +8,8 @@ export const getSystemStats = async () => {
   try {
     const response = await api.get('/dashboard/stats');
     return response.data;
-  } catch (error: any) {
-    throw new Error(error?.response?.data?.message || error.message);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
   }
 }
 
@@ -21,8 +21,8 @@ export const getRecentDocuments = async () => {
   try {
     const response = await api.get('/dashboard/recent-documents');
     return response.data;
-  } catch (error: any) {
-    throw new Error(error?.response?.data?.message || error.message);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
   }
 }
 
@@ -34,7 +34,7 @@ export const getRecentQueries = async () => {
   try {
     const response = await api.get('/dashboard/recent-queries');
     return response.data;
-  } catch (error: any) {
-    throw new Error(error?.response?.data?.message || error.message);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
   }
 }

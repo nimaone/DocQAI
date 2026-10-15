@@ -106,10 +106,10 @@ export function DocumentsPage() {
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case "processed": return "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300"
-      case "processing": return "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300"
-      case "error": return "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300"
-      default: return "bg-gray-100 text-gray-800 dark:bg-gray-900/30 dark:text-gray-300"
+      case "processed": return "bg-emerald-500"
+      case "processing": return "bg-amber-500"
+      case "error": return "bg-red-500"
+      default: return "bg-muted text-foreground"
     }
   }
 
@@ -124,10 +124,10 @@ export function DocumentsPage() {
   if (loading) {
     return (
       <div className="space-y-6 animate-pulse">
-        <div className="h-8 bg-gray-200 rounded w-1/3"></div>
+        <div className="h-8 bg-muted rounded w-1/3"></div>
         <div className="grid gap-4">
           {[...Array(5)].map((_, i) => (
-            <div key={i} className="h-24 bg-gray-200 rounded-lg"></div>
+            <div key={i} className="h-24 bg-muted rounded-lg"></div>
           ))}
         </div>
       </div>
@@ -139,7 +139,7 @@ export function DocumentsPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">
             {t('documents.title')}
           </h1>
           <p className="text-muted-foreground">
@@ -148,7 +148,7 @@ export function DocumentsPage() {
         </div>
         <Button
           onClick={() => setShowUpload(true)}
-          className="bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700"
+          variant="default"
         >
           <Upload className="h-4 w-4 mr-2" />
           {t('documents.uploadTitle')}
@@ -156,7 +156,7 @@ export function DocumentsPage() {
       </div>
 
       {/* Filters */}
-      <Card className="bg-white/70 dark:bg-gray-900/70 backdrop-blur-sm border-gray-200/50">
+      <Card className="bg-card border border-border rounded-lg">
         <CardContent className="pt-6">
           <div className="flex gap-4">
             <div className="flex-1">
@@ -190,12 +190,12 @@ export function DocumentsPage() {
       <div className="space-y-4">
         {filteredDocuments.length > 0 ? (
           filteredDocuments.map((document) => (
-            <Card key={document._id} className="bg-white/70 dark:bg-gray-900/70 backdrop-blur-sm border-gray-200/50 hover:shadow-lg transition-all duration-200">
+            <Card key={document._id} className="bg-card border border-border rounded-lg hover:bg-accent transition-colors">
               <CardContent className="pt-6">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-4 flex-1">
-                    <div className="p-3 bg-gradient-to-r from-blue-100 to-purple-100 dark:from-blue-900/30 dark:to-purple-900/30 rounded-lg">
-                      <FileText className="h-6 w-6 text-blue-600" />
+                    <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10">
+                      <FileText className="h-6 w-6 text-primary" />
                     </div>
                     <div className="flex-1">
                       <div className="flex items-center gap-3 mb-2">
@@ -222,7 +222,7 @@ export function DocumentsPage() {
                         </div>
                       )}
                       {document.status === "error" && document.errorMessage && (
-                        <div className="mt-2 p-2 bg-red-50 dark:bg-red-900/20 rounded text-sm text-red-700 dark:text-red-300">
+                        <div className="mt-2 p-2 bg-destructive/10 rounded text-sm text-destructive">
                           {t('documents.error')}: {document.errorMessage}
                         </div>
                       )}
@@ -233,7 +233,7 @@ export function DocumentsPage() {
                       variant="outline"
                       size="sm"
                       onClick={() => setSelectedDocument(document)}
-                      className="hover:bg-blue-50 dark:hover:bg-blue-900/20"
+                      className="hover:bg-accent"
                       title={t('documents.view')}
                     >
                       <Eye className="h-4 w-4" />
@@ -253,7 +253,7 @@ export function DocumentsPage() {
                           toast({ title: t('documents.embeddingCheckFailed'), description: msg, variant: 'destructive' })
                         }
                       }}
-                      className="hover:bg-purple-50 dark:hover:bg-purple-900/20"
+                      className="hover:bg-accent"
                       title={t('documents.checkEmbedding')}
                     >
                       <Link2 className="h-4 w-4" />
@@ -262,7 +262,7 @@ export function DocumentsPage() {
                       variant="outline"
                       size="sm"
                       onClick={() => handleCreateEmbeddings(document._id)}
-                      className="hover:bg-green-50 dark:hover:bg-green-900/20"
+                      className="hover:bg-accent"
                       title={t('documents.createEmbeddings')}
                     >
                       <Brain className="h-4 w-4" />
@@ -271,7 +271,7 @@ export function DocumentsPage() {
                       variant="outline"
                       size="sm"
                       onClick={() => window.open(getDocumentDownloadUrl(document._id), "_blank")}
-                      className="hover:bg-green-50 dark:hover:bg-green-900/20"
+                      className="hover:bg-accent"
                       title={t('documents.download')}
                     >
                       <Download className="h-4 w-4" />
@@ -280,7 +280,7 @@ export function DocumentsPage() {
                       variant="outline"
                       size="sm"
                       onClick={() => handleDeleteDocument(document._id)}
-                      className="hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600 hover:text-red-700"
+                      className="hover:bg-destructive/10 text-destructive hover:text-destructive"
                       title={t('documents.delete')}
                     >
                       <Trash2 className="h-4 w-4" />
@@ -291,7 +291,7 @@ export function DocumentsPage() {
             </Card>
           ))
         ) : (
-          <Card className="bg-white/70 dark:bg-gray-900/70 backdrop-blur-sm border-gray-200/50">
+          <Card className="bg-card border border-border rounded-lg">
             <CardContent className="pt-6">
               <div className="text-center py-12">
                 <FileText className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
@@ -305,7 +305,7 @@ export function DocumentsPage() {
                 {!searchTerm && statusFilter === "all" && (
                   <Button
                     onClick={() => setShowUpload(true)}
-                    className="bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700"
+                    variant="default"
                   >
                     <Upload className="h-4 w-4 mr-2" />
                     {t('documents.uploadTitle')}

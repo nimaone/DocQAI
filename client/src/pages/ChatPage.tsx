@@ -81,7 +81,6 @@ export function ChatPage() {
       console.log("Loading documents...")
       const response = await getDocuments()
       setDocuments(response.documents)
-      // Initially select all documents
       setSelectedDocuments(response.documents.map((doc: Document) => doc._id))
     } catch (error) {
       console.error("Error loading documents:", error)
@@ -100,7 +99,6 @@ export function ChatPage() {
       setSettings(response.settings)
     } catch (error) {
       console.error("Error loading settings:", error)
-      // Don't show toast error for settings as it's not critical
     }
   }
 
@@ -143,7 +141,7 @@ export function ChatPage() {
       console.log("Sending query:", input.trim())
       console.log("Using selected documents:", selectedDocuments)
       console.log("Using RAG mode:", useRag)
-      
+
       const response: QueryResponse = await sendQuery({
         question: input.trim(),
         documentIds: selectedDocuments,
@@ -176,14 +174,14 @@ export function ChatPage() {
         description: t('chat.failedToGetResponse'),
         variant: "destructive",
       })
-      
+
       const errorMessage: ChatMessage = {
         _id: (Date.now() + 1).toString(),
         type: "assistant",
         content: t('chat.errorApology'),
         timestamp: new Date().toISOString(),
       }
-      
+
       setMessages(prev => [...prev, errorMessage])
     } finally {
       setLoading(false)
@@ -200,19 +198,18 @@ export function ChatPage() {
   if (initialLoading) {
     return (
       <div className="space-y-6 animate-pulse">
-        <div className="h-8 bg-gray-200 rounded w-1/3"></div>
-        <div className="h-96 bg-gray-200 rounded-lg"></div>
+        <div className="h-8 bg-muted rounded w-1/3"></div>
+        <div className="h-96 bg-muted rounded-lg"></div>
       </div>
     )
   }
 
   return (
     <div className="space-y-6 h-full flex flex-col">
-      {/* Header */}
       <div>
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">
               {t('chat.aiChatAssistant')}
             </h1>
             <p className="text-muted-foreground">
@@ -230,7 +227,7 @@ export function ChatPage() {
             </Button>
           </div>
         </div>
-        <div className="flex items-center justify-between mt-2">
+        <div className="flex items-center justify-between mt-2 pb-4 border-b border-border">
           <div className="flex flex-wrap gap-2">
             {settings && (
               <>
@@ -253,22 +250,23 @@ export function ChatPage() {
               onClick={() => setUseRag(!useRag)}
               className="flex items-center gap-2"
             >
-              {useRag ? <ToggleLeft className="h-4 w-4" /> : <ToggleRight className="h-4 w-4" />}
+              {useRag ? <ToggleLeft className="h-4 w-4 text-primary" /> : <ToggleRight className="h-4 w-4 text-muted-foreground" />}
               {useRag ? "ON" : "OFF"}
             </Button>
           </div>
         </div>
       </div>
 
-      {/* Document Selection */}
-      <Card className="bg-white/70 dark:bg-gray-900/70 backdrop-blur-sm border-gray-200/50">
+      <Card className="bg-card border border-border rounded-lg">
         <CardHeader className="p-4">
-          <CardTitle 
+          <CardTitle
             className="flex items-center justify-between cursor-pointer"
             onClick={() => setExpandedDocuments(!expandedDocuments)}
           >
             <div className="flex items-center gap-2">
-              <FileText className="h-5 w-5 text-blue-600" />
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
+                <FileText className="h-4 w-4 text-primary" />
+              </div>
               <span>{t('chat.selectedDocuments')}</span>
               <Badge variant="secondary">{selectedDocuments.length} {t('chat.selected')}</Badge>
             </div>
@@ -310,16 +308,14 @@ export function ChatPage() {
             ) : (
               <p className="text-sm text-muted-foreground">{t('chat.noDocumentsUploaded')}</p>
             )}
-            <div className="mt-3 pt-3 border-t border-gray-200 dark:border-gray-800">
+            <div className="mt-3 pt-3 border-t border-border">
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => {
                   if (selectedDocuments.length === documents.length) {
-                    // If all are selected, deselect all
                     setSelectedDocuments([])
                   } else {
-                    // Otherwise, select all
                     setSelectedDocuments(documents.map(doc => doc._id))
                   }
                 }}
@@ -331,22 +327,24 @@ export function ChatPage() {
         )}
       </Card>
 
-      {/* Chat Container */}
-      <Card className="flex-1 bg-white/70 dark:bg-gray-900/70 backdrop-blur-sm border-gray-200/50 flex flex-col">
+      <Card className="flex-1 bg-card border border-border rounded-lg flex flex-col">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Bot className="h-5 w-5 text-blue-600" />
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
+              <Bot className="h-4 w-4 text-primary" />
+            </div>
             {t('chat.chatWithDocuments')}
           </CardTitle>
         </CardHeader>
         <CardContent className="flex-1 flex flex-col p-0">
-          {/* Messages */}
           <ScrollArea className="flex-1 p-6">
             <div className="space-y-6">
               {messages.length === 0 ? (
                 <div className="text-center py-12">
-                  <Bot className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                  <h3 className="text-lg font-semibold mb-2">{t('chat.startConversation')}</h3>
+                  <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10 mx-auto mb-4">
+                    <Bot className="h-6 w-6 text-primary" />
+                  </div>
+                  <h3 className="text-lg font-semibold mb-2 text-foreground">{t('chat.startConversation')}</h3>
                   <p className="text-muted-foreground">
                     {t('chat.askMeAnything')}
                   </p>
@@ -356,16 +354,16 @@ export function ChatPage() {
                   <div key={message._id} className="space-y-3">
                     <div className={`flex gap-3 ${message.type === "user" ? "justify-end" : "justify-start"}`}>
                       {message.type === "assistant" && (
-                        <div className="p-2 bg-gradient-to-r from-blue-500 to-purple-600 rounded-full">
-                          <Bot className="h-4 w-4 text-white" />
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted">
+                          <Bot className="h-4 w-4 text-primary" />
                         </div>
                       )}
                       <div className={`max-w-3xl ${message.type === "user" ? "order-first" : ""}`}>
                         <div
                           className={`p-4 rounded-lg ${
                             message.type === "user"
-                              ? "bg-gradient-to-r from-blue-500 to-purple-600 text-white ml-auto"
-                              : "bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-gray-100"
+                              ? "bg-primary text-primary-foreground ml-auto"
+                              : "bg-muted text-foreground"
                           }`}
                         >
                           <p className="whitespace-pre-wrap">{message.content}</p>
@@ -377,8 +375,7 @@ export function ChatPage() {
                             <span>{t('chat.fallbackWarning')}</span>
                           </div>
                         )}
-                        
-                        {/* Message metadata */}
+
                         <div className={`flex items-center gap-2 mt-2 text-xs text-muted-foreground ${
                           message.type === "user" ? "justify-end" : "justify-start"
                         }`}>
@@ -393,7 +390,6 @@ export function ChatPage() {
                           )}
                         </div>
 
-                        {/* Sources */}
                         {message.sources && message.sources.length > 0 && (
                           <div className="mt-3 space-y-2">
                             <p className="text-sm font-medium text-muted-foreground">{t('chat.sources')}:</p>
@@ -401,12 +397,12 @@ export function ChatPage() {
                               {message.sources.map((source, index) => (
                                 <div
                                   key={index}
-                                  className="p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg border border-blue-200/50 dark:border-blue-700/50"
+                                  className="p-3 bg-primary/5 rounded-lg border border-border"
                                 >
                                   <div className="flex items-center justify-between mb-2">
                                     <div className="flex items-center gap-2">
-                                      <FileText className="h-4 w-4 text-blue-600" />
-                                      <span className="text-sm font-medium">{source.document}</span>
+                                      <FileText className="h-4 w-4 text-primary" />
+                                      <span className="text-sm font-medium text-foreground">{source.document}</span>
                                       {source.page && (
                                         <Badge variant="outline" className="text-xs">
                                           {t('chat.page')} {source.page}
@@ -427,35 +423,34 @@ export function ChatPage() {
                         )}
                       </div>
                       {message.type === "user" && (
-                        <div className="p-2 bg-gradient-to-r from-blue-500 to-purple-600 rounded-full">
-                          <User className="h-4 w-4 text-white" />
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary">
+                          <User className="h-4 w-4 text-primary-foreground" />
                         </div>
                       )}
                     </div>
                   </div>
                 ))
               )}
-              
+
               {loading && (
                 <div className="flex gap-3 justify-start">
-                  <div className="p-2 bg-gradient-to-r from-blue-500 to-purple-600 rounded-full">
-                    <Bot className="h-4 w-4 text-white" />
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted">
+                    <Bot className="h-4 w-4 text-primary" />
                   </div>
-                  <div className="bg-gray-100 dark:bg-gray-800 p-4 rounded-lg">
+                  <div className="bg-muted p-4 rounded-lg">
                     <div className="flex items-center gap-2">
-                      <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600"></div>
+                      <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-primary"></div>
                       <span className="text-sm text-muted-foreground">{t('chat.thinking')}</span>
                     </div>
                   </div>
                 </div>
               )}
-              
+
               <div ref={messagesEndRef} />
             </div>
           </ScrollArea>
 
-          {/* Input */}
-          <div className="p-6 border-t bg-white/50 dark:bg-gray-900/50">
+          <div className="p-6 border-t border-border bg-muted/30">
             <div className="flex gap-3">
               <Input
                 value={input}
@@ -468,7 +463,6 @@ export function ChatPage() {
               <Button
                 onClick={handleSendMessage}
                 disabled={!input.trim() || loading}
-                className="bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700"
               >
                 <Send className="h-4 w-4" />
               </Button>

@@ -18,7 +18,7 @@ export function LanguageSwitcher({ className }: LanguageSwitcherProps) {
   const { i18n } = useTranslation();
   const [currentLang, setCurrentLang] = useState(i18n.language);
   const [isOpen, setIsOpen] = useState(false);
-  
+
   const languages = [
     { code: 'en', name: 'English', nativeName: 'English', flag: '🇺🇸' },
     { code: 'fa', name: 'Persian', nativeName: 'فارسی', flag: '🇮🇷' },
@@ -28,24 +28,19 @@ export function LanguageSwitcher({ className }: LanguageSwitcherProps) {
     await i18n.changeLanguage(lng);
     setCurrentLang(lng);
     setIsOpen(false);
-    
-    // Update document direction and class
+
     const isRtl = lng === 'fa';
     document.documentElement.dir = isRtl ? 'rtl' : 'ltr';
     document.documentElement.lang = lng;
-    
-    // Remove all direction classes
+
     document.documentElement.classList.remove('ltr', 'rtl');
-    // Add current direction class
     document.documentElement.classList.add(isRtl ? 'rtl' : 'ltr');
-    
-    // Save to localStorage
+
     localStorage.setItem('i18nextLng', lng);
   };
 
   const currentLanguage = languages.find(lang => lang.code === currentLang) || languages[0];
 
-  // Initialize direction on mount
   useEffect(() => {
     const isRtl = currentLang === 'fa';
     document.documentElement.dir = isRtl ? 'rtl' : 'ltr';
@@ -60,7 +55,7 @@ export function LanguageSwitcher({ className }: LanguageSwitcherProps) {
           variant="ghost"
           size="sm"
           className={cn(
-            "hover:bg-blue-50 dark:hover:bg-blue-900/20 gap-2",
+            "hover:bg-accent gap-2",
             className
           )}
         >
@@ -80,7 +75,7 @@ export function LanguageSwitcher({ className }: LanguageSwitcherProps) {
             onClick={() => changeLanguage(language.code)}
             className={cn(
               "cursor-pointer gap-2",
-              currentLang === language.code && "bg-blue-50 dark:bg-blue-900/20"
+              currentLang === language.code && "bg-accent"
             )}
           >
             <span className="text-base">{language.flag}</span>

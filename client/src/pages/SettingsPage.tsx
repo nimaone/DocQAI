@@ -123,7 +123,6 @@ export function SettingsPage() {
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
-    // Reset so the same file can be picked again
     e.target.value = ""
     if (!file) return
     try {
@@ -156,20 +155,20 @@ export function SettingsPage() {
 
   const getModelStatusColor = (status: string) => {
     switch (status) {
-      case "available": return "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300"
-      case "downloading": return "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300"
-      case "not_downloaded": return "bg-gray-100 text-gray-800 dark:bg-gray-900/30 dark:text-gray-300"
-      default: return "bg-gray-100 text-gray-800 dark:bg-gray-900/30 dark:text-gray-300"
+      case "available": return "bg-emerald-500"
+      case "downloading": return "bg-amber-500"
+      case "not_downloaded": return "bg-muted"
+      default: return "bg-muted"
     }
   }
 
   if (loading || !settings) {
     return (
       <div className="space-y-6 animate-pulse">
-        <div className="h-8 bg-gray-200 rounded w-1/3"></div>
+        <div className="h-8 bg-muted rounded w-1/3"></div>
         <div className="grid gap-6">
           {[...Array(4)].map((_, i) => (
-            <div key={i} className="h-48 bg-gray-200 rounded-lg"></div>
+            <div key={i} className="h-48 bg-muted rounded-lg"></div>
           ))}
         </div>
       </div>
@@ -178,10 +177,9 @@ export function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">
             {t('settings.title')}
           </h1>
           <p className="text-muted-foreground">
@@ -191,7 +189,6 @@ export function SettingsPage() {
         <Button
           onClick={handleSaveSettings}
           disabled={saving}
-          className="bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700"
         >
           <Save className="h-4 w-4 mr-2" />
           {saving ? t('settings.saving') : t('settings.saveSettings')}
@@ -199,11 +196,12 @@ export function SettingsPage() {
       </div>
 
       <div className="grid gap-6">
-        {/* AI Models */}
-        <Card className="bg-white/70 dark:bg-gray-900/70 backdrop-blur-sm border-gray-200/50">
+        <Card className="bg-card border border-border rounded-lg">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Brain className="h-5 w-5 text-blue-600" />
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
+                <Brain className="h-4 w-4 text-primary" />
+              </div>
               {t('settings.ollamaModels')}
             </CardTitle>
             <CardDescription>
@@ -223,8 +221,8 @@ export function SettingsPage() {
                   </SelectTrigger>
                   <SelectContent>
                     {availableModels
-                      .filter(model => 
-                        !model.name.includes("embedding") && 
+                      .filter(model =>
+                        !model.name.includes("embedding") &&
                         !model.name.includes("sentence-transformers") &&
                         !model.name.includes("nomic-embed") &&
                         !model.name.includes("bge-") &&
@@ -234,7 +232,7 @@ export function SettingsPage() {
                         <SelectItem key={model.name} value={model.name}>
                           <div className="flex items-center justify-between w-full">
                             <span>{model.name}</span>
-                            <Badge className={getModelStatusColor(model.status)}>
+                            <Badge className={`${getModelStatusColor(model.status)} text-white`}>
                               {model.status}
                             </Badge>
                           </div>
@@ -255,8 +253,8 @@ export function SettingsPage() {
                   </SelectTrigger>
                   <SelectContent>
                     {availableModels
-                      .filter(model => 
-                        model.name.includes("embedding") || 
+                      .filter(model =>
+                        model.name.includes("embedding") ||
                         model.name.includes("sentence-transformers") ||
                         model.name.includes("nomic-embed") ||
                         model.name.includes("bge-") ||
@@ -266,7 +264,7 @@ export function SettingsPage() {
                         <SelectItem key={model.name} value={model.name}>
                           <div className="flex items-center justify-between w-full">
                             <span>{model.name}</span>
-                            <Badge className={getModelStatusColor(model.status)}>
+                            <Badge className={`${getModelStatusColor(model.status)} text-white`}>
                               {model.status}
                             </Badge>
                           </div>
@@ -331,11 +329,12 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
-        {/* Document Processing */}
-        <Card className="bg-white/70 dark:bg-gray-900/70 backdrop-blur-sm border-gray-200/50">
+        <Card className="bg-card border border-border rounded-lg">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Database className="h-5 w-5 text-purple-600" />
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
+                <Database className="h-4 w-4 text-primary" />
+              </div>
               {t('settings.documentProcessing')}
             </CardTitle>
             <CardDescription>
@@ -390,11 +389,12 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
-        {/* Retrieval Settings */}
-        <Card className="bg-white/70 dark:bg-gray-900/70 backdrop-blur-sm border-gray-200/50">
+        <Card className="bg-card border border-border rounded-lg">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Sliders className="h-5 w-5 text-green-600" />
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
+                <Sliders className="h-4 w-4 text-primary" />
+              </div>
               {t('settings.retrievalSettings')}
             </CardTitle>
             <CardDescription>
@@ -436,11 +436,12 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
-        {/* System Settings */}
-        <Card className="bg-white/70 dark:bg-gray-900/70 backdrop-blur-sm border-gray-200/50">
+        <Card className="bg-card border border-border rounded-lg">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Shield className="h-5 w-5 text-orange-600" />
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
+                <Shield className="h-4 w-4 text-primary" />
+              </div>
               {t('settings.systemSettings')}
             </CardTitle>
             <CardDescription>

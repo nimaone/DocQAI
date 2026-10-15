@@ -94,33 +94,28 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
 
   const uploadFiles = async () => {
     const pendingFiles = files.filter(f => f.status === "pending")
-    
+
     for (const uploadFile of pendingFiles) {
       try {
         console.log("Uploading file:", uploadFile.file.name)
-        
-        // Update status to uploading
-        setFiles(prev => prev.map(f => 
-          f.id === uploadFile.id 
+
+        setFiles(prev => prev.map(f =>
+          f.id === uploadFile.id
             ? { ...f, status: "uploading", progress: 0 }
             : f
         ))
 
-        // Create FormData
         const formData = new FormData()
         formData.append('document', uploadFile.file)
 
-        // Upload with progress tracking
         await uploadDocument(formData, (progress) => {
-          setFiles(prev => prev.map(f => 
-            f.id === uploadFile.id 
+          setFiles(prev => prev.map(f =>
+            f.id === uploadFile.id
               ? { ...f, progress }
               : f
           ))
         })
 
-        // Mark as processing: the server continues chunking/embeddings
-        // in the background, the real state is visible in the documents list
         setFiles(prev => prev.map(f =>
           f.id === uploadFile.id
             ? { ...f, status: "processing", progress: 100 }
@@ -137,8 +132,6 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
       }
     }
 
-    // Refresh parent component so the list (with live polling)
-    // shows the real server-side processing state
     setTimeout(() => {
       onUploadComplete()
     }, 1500)
@@ -146,21 +139,21 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
 
   const getStatusIcon = (status: string) => {
     switch (status) {
-      case "completed": return <CheckCircle className="h-4 w-4 text-green-600" />
-      case "error": return <AlertCircle className="h-4 w-4 text-red-600" />
+      case "completed": return <CheckCircle className="h-4 w-4 text-emerald-600" />
+      case "error": return <AlertCircle className="h-4 w-4 text-destructive" />
       case "uploading":
-      case "processing": return <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600"></div>
-      default: return <FileText className="h-4 w-4 text-gray-600" />
+      case "processing": return <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-primary"></div>
+      default: return <FileText className="h-4 w-4 text-muted-foreground" />
     }
   }
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case "completed": return "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300"
+      case "completed": return "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300"
       case "error": return "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300"
-      case "uploading": return "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300"
-      case "processing": return "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300"
-      default: return "bg-gray-100 text-gray-800 dark:bg-gray-900/30 dark:text-gray-300"
+      case "uploading": return "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300"
+      case "processing": return "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300"
+      default: return "bg-muted text-muted-foreground"
     }
   }
 
@@ -177,10 +170,10 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
 
   return (
     <Dialog open onOpenChange={onClose}>
-      <DialogContent className="max-w-2xl max-h-[80vh] overflow-hidden bg-white dark:bg-gray-900">
+      <DialogContent className="max-w-2xl max-h-[80vh] overflow-hidden bg-card">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Upload className="h-5 w-5 text-blue-600" />
+            <Upload className="h-5 w-5 text-primary" />
             {t('upload.title')}
           </DialogTitle>
           <DialogDescription>
@@ -189,19 +182,18 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
         </DialogHeader>
 
         <div className="space-y-4">
-          {/* Drop Zone */}
           <div
             className={`border-2 border-dashed rounded-lg p-8 text-center transition-colors ${
               dragActive
-                ? "border-blue-500 bg-blue-50 dark:bg-blue-900/20"
-                : "border-gray-300 dark:border-gray-600 hover:border-gray-400 dark:hover:border-gray-500"
+                ? "border-primary bg-primary/5"
+                : "border-border hover:border-primary/50"
             }`}
             onDragEnter={handleDrag}
             onDragLeave={handleDrag}
             onDragOver={handleDrag}
             onDrop={handleDrop}
           >
-            <Upload className="h-12 w-12 text-gray-400 mx-auto mb-4" />
+            <Upload className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
             <p className="text-lg font-medium mb-2">{t('upload.dropFiles')}</p>
             <p className="text-sm text-muted-foreground mb-4">
               {t('upload.fileSupport')}
@@ -221,11 +213,10 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
             </Button>
           </div>
 
-          {/* File List */}
           {files.length > 0 && (
             <div className="space-y-3 max-h-60 overflow-y-auto">
               {files.map((uploadFile) => (
-                <div key={uploadFile.id} className="flex items-center gap-3 p-3 bg-gray-50 dark:bg-gray-800/50 rounded-lg">
+                <div key={uploadFile.id} className="flex items-center gap-3 p-3 bg-muted rounded-lg">
                   <div className="flex-shrink-0">
                     {getStatusIcon(uploadFile.status)}
                   </div>
@@ -257,7 +248,7 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
                       <Progress value={uploadFile.progress} className="h-1 mt-2" />
                     )}
                     {uploadFile.error && (
-                      <p className="text-xs text-red-600 mt-1">{uploadFile.error}</p>
+                      <p className="text-xs text-destructive mt-1">{uploadFile.error}</p>
                     )}
                   </div>
                 </div>
@@ -265,8 +256,7 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
             </div>
           )}
 
-          {/* Actions */}
-          <div className="flex justify-end gap-3 pt-4 border-t">
+          <div className="flex justify-end gap-3 pt-4 border-t border-border">
             <Button variant="outline" onClick={onClose} disabled={hasUploading}>
               {allCompleted ? t('upload.close') : t('upload.cancel')}
             </Button>
@@ -274,7 +264,6 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
               <Button
                 onClick={uploadFiles}
                 disabled={hasUploading || files.filter(f => f.status === "pending").length === 0}
-                className="bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700"
               >
                 <Upload className="h-4 w-4 mr-2" />
                 {t('upload.uploadFiles')}
