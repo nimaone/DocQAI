@@ -8,7 +8,7 @@ class ChatMessageRepo {
       'INSERT INTO chat_messages (id,sessionId,user_id,type,content,sources,responseTime,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?,?,?)',
       [id, sessionId, userId || '', type, content, sources ? JSON.stringify(sources) : null, responseTime || null, now, now]
     );
-    return { id, sessionId, type, content, sources, responseTime, createdAt: now };
+    return { id, sessionId, type, content, sources, responseTime, createdAt: now, timestamp: now };
   }
 
   static async listBySessionId(sessionId, userId) {

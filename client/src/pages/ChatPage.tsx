@@ -292,10 +292,10 @@ export function ChatPage() {
           },
           onDone: (payload) => {
             const am = (payload.assistantMessage || {}) as ChatMessage
-            const um = payload.userMessage as ChatMessage | undefined
+            // The optimistic user message is already rendered; only append the answer
             setMessages(prev => {
               const next = lastIsStreamingPlaceholderIndex(prev) ? prev.slice(0, -1) : prev
-              return [...next, ...(um ? [um] : []), { ...am, fallback: !!(payload.fallback || am?.fallback) }]
+              return [...next, { ...am, fallback: !!(payload.fallback || am?.fallback) }]
             })
             if (payload.fallback) toastFallback()
           },

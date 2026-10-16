@@ -16,6 +16,10 @@ const path = require('path');
 require('dotenv').config(); // ensure .env is loaded even when this module is imported first
 const { log } = require('../middleware/security');
 
+// Built via concatenation: a raw tag literal can be stripped by tooling/HTML-ish processing
+const THINK_OPEN = '<' + 'think>';
+const THINK_CLOSE = '<' + '/think>';
+
 let llamaPromise = null;
 let llamaModPromise = null;
 let chatModelCached = null;   // {modelPath, promise, refCount}
@@ -187,7 +191,7 @@ function chat(prompt, options = {}) {
       if (temperature !== undefined) promptOptions.temperature = temperature;
       if (typeof options.think === 'boolean') promptOptions.think = options.think;
 
-      // Streamed tokens are forwarded after stripping any tiche block, so the UI
+      // Streamed tokens are forwarded after stripping any thinking block, so the UI
       // shows only the visible answer while thinking-capable models still reason.
       let onChunk = options.onChunk;
       if (typeof onChunk === 'function') {
@@ -196,18 +200,18 @@ function chat(prompt, options = {}) {
         onChunk = (text) => {
           if (inAnswer) { options.onChunk(text); return; }
           buf += String(text || '');
-          const close = buf.indexOf('</think>');
+          const close = buf.indexOf(THINK_CLOSE);
           if (close !== -1) {
-            const visible = buf.slice(close + '</think>'.length);
+            const visible = buf.slice(close + THINK_CLOSE.length);
             buf = '';
             inAnswer = true;
             if (visible) options.onChunk(visible);
-          } else if (buf.length > 0 && !buf.startsWith('')) {
+          } else if (buf.length > 0 && !buf.startsWith(THINK_OPEN)) {
             // plainly non-thinking output: flush what we have so far
             options.onChunk(buf);
             buf = '';
-          } else if (buf.length > 256 && !buf.startsWith('')) {
-            // far too long for a 'iche' prefix that never came — flush
+          } else if (buf.length > 256 && !buf.startsWith(THINK_OPEN)) {
+            // far too long for a think-open prefix that never came — flush
             options.onChunk(buf);
             buf = '';
           }
@@ -229,8 +233,8 @@ function chat(prompt, options = {}) {
       }
       // Always strip a trace block from the final saved answer
       const rawAnswer = String(answer || '');
-      const cleaned = rawAnswer.includes('</think>')
-        ? rawAnswer.split('</think>').pop().trim()
+      const cleaned = rawAnswer.includes(THINK_CLOSE)
+        ? rawAnswer.split(THINK_CLOSE).pop().trim()
         : rawAnswer.trim();
       try { await context.dispose(); } catch { /* ignore */ }
       return cleaned;
