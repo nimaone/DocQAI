@@ -107,10 +107,12 @@ router.get('/:id/messages', async (req, res) => {
 });
 
 // POST /api/chat-sessions/:id/messages
+// body: { question, useRag?=true, stream?=false, think? }
+// stream=true -> NDJSON event lines: user/sources/delta/done
 router.post('/:id/messages', async (req, res) => {
   try {
     const sessionId = req.params.id;
-    const { question, useRag = true } = req.body;
+    const { question, useRag = true, stream = false, think } = req.body;
     if (!question || typeof question !== 'string' || question.trim().length === 0) {
       return res.status(400).json({ success: false, message: 'Question is required' });
     }
@@ -125,7 +127,59 @@ router.post('/:id/messages', async (req, res) => {
       history = recent.slice(-7, -1).map(m => ({ type: m.type, content: m.content }));
     } catch (e) { log.warn('Could not load chat history'); }
     const documentIds = session.documents.map(doc => doc.id);
-    const aiResponse = await chatService.generateResponse(question.trim(), documentIds, useRag, history);
+
+    if (stream) {
+      const startedAt = Date.now();
+      // Header only: client may keep the connection open while the model thinks
+      res.writeHead(200, {
+        'Content-Type': 'application/x-ndjson; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        'X-Accel-Buffering': 'no'
+      });
+      const send = (obj) => { try { res.write(JSON.stringify(obj) + '\n'); } catch { /* client gone */ } };
+      send({ type: 'user', userMessage });
+
+      // Two-phase generation: retrieval first (emitted as sources), then streamed tokens
+      let sourcesEmitted = false;
+      if (useRag) {
+        send({ type: 'retrieving' });
+      }
+      const onChunk = (text) => {
+        if (!useRag || sourcesEmitted !== true) {
+          sourcesEmitted = true;
+          // (sources arrive via done; deltas start as soon as the engine speaks)
+        }
+        send({ type: 'delta', text });
+      };
+      try {
+        const aiResponse = await chatService.generateResponse(question.trim(), documentIds, useRag, history, {
+          onChunk,
+          think: typeof think === 'boolean' ? think : undefined
+        });
+        if (aiResponse.fallback) {
+          // Degraded text never got streamed chunk-by-chunk as deltas; send once
+          send({ type: 'delta', text: aiResponse.answer });
+        }
+        const assistantMessage = await ChatMessageRepo.create({
+          sessionId, userId: req.user.id, type: 'assistant', content: aiResponse.answer,
+          sources: aiResponse.sources, responseTime: Date.now() - startedAt
+        });
+        await ChatSessionRepo.update(sessionId, {
+          lastMessage: question.trim(),
+          lastMessageAt: new Date().toISOString(),
+          messageCount: (session.messageCount || 0) + 2
+        }, req.user.id);
+        send({ type: 'done', assistantMessage, fallback: !!aiResponse.fallback });
+      } catch (err) {
+        log.error({ err: err.message }, 'Streaming message failed');
+        send({ type: 'error', message: 'Failed to send message' });
+      }
+      return res.end();
+    }
+
+    const aiResponse = await chatService.generateResponse(question.trim(), documentIds, useRag, history, {
+      think: typeof think === 'boolean' ? think : undefined
+    });
     const assistantMessage = await ChatMessageRepo.create({
       sessionId, userId: req.user.id, type: 'assistant', content: aiResponse.answer,
       sources: aiResponse.sources, responseTime: aiResponse.responseTime
@@ -138,6 +192,10 @@ router.post('/:id/messages', async (req, res) => {
     res.json({ success: true, fallback: !!aiResponse.fallback, userMessage, assistantMessage });
   } catch (error) {
     log.error({ err: error.message }, 'Error sending message');
+    if (res.headersSent) {
+      try { res.write(JSON.stringify({ type: 'error', message: 'Failed to send message' }) + '\n'); res.end(); } catch { /* ignore */ }
+      return;
+    }
     res.status(500).json({ success: false, message: 'Failed to send message' });
   }
 });

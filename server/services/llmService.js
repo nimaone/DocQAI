@@ -153,6 +153,8 @@ async function sendRequestToLocal(message, options = {}) {
     temperature: options.temperature,
     maxTokens: options.maxTokens,
     modelPath: options.modelLocalPath || undefined, // per-request model switch
+    onChunk: options.onChunk,   // streaming chunks (local engine only)
+    think: options.think,       // explicit on/off for thinking-capable models
   });
   if (answer === null) {
     throw new Error('No local chat model configured (set LOCAL_MODEL_CHAT_PATH)');
@@ -203,10 +205,8 @@ async function sendLLMRequest(provider, model, message, options = {}) {
     throw err;
   }
 }
-
 module.exports = {
   sendLLMRequest
 };
-
 
 

@@ -185,11 +185,53 @@ function chat(prompt, options = {}) {
 
       const promptOptions = { maxTokens };
       if (temperature !== undefined) promptOptions.temperature = temperature;
+      if (typeof options.think === 'boolean') promptOptions.think = options.think;
 
-      const answer = await session.prompt(prompt, promptOptions);
-      const cleaned = options.trimThink && String(answer).includes('</think>')
-        ? String(answer).split('</think>').pop().trim()
-        : String(answer || '').trim();
+      // Streamed tokens are forwarded after stripping any tiche block, so the UI
+      // shows only the visible answer while thinking-capable models still reason.
+      let onChunk = options.onChunk;
+      if (typeof onChunk === 'function') {
+        let buf = '';
+        let inAnswer = false;
+        onChunk = (text) => {
+          if (inAnswer) { options.onChunk(text); return; }
+          buf += String(text || '');
+          const close = buf.indexOf('</think>');
+          if (close !== -1) {
+            const visible = buf.slice(close + '</think>'.length);
+            buf = '';
+            inAnswer = true;
+            if (visible) options.onChunk(visible);
+          } else if (buf.length > 0 && !buf.startsWith('')) {
+            // plainly non-thinking output: flush what we have so far
+            options.onChunk(buf);
+            buf = '';
+          } else if (buf.length > 256 && !buf.startsWith('')) {
+            // far too long for a 'iche' prefix that never came — flush
+            options.onChunk(buf);
+            buf = '';
+          }
+        };
+      }
+      if (typeof onChunk === 'function') promptOptions.onTextChunk = onChunk;
+
+      let answer;
+      try {
+        answer = await session.prompt(prompt, promptOptions);
+      } catch (e) {
+        if (typeof options.think === 'boolean') {
+          // Model/template may not support the think flag — retry without it
+          delete promptOptions.think;
+          answer = await session.prompt(prompt, promptOptions);
+        } else {
+          throw e;
+        }
+      }
+      // Always strip a trace block from the final saved answer
+      const rawAnswer = String(answer || '');
+      const cleaned = rawAnswer.includes('</think>')
+        ? rawAnswer.split('</think>').pop().trim()
+        : rawAnswer.trim();
       try { await context.dispose(); } catch { /* ignore */ }
       return cleaned;
     } finally {

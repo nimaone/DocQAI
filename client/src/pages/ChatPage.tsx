@@ -1,18 +1,21 @@
 import { useState, useEffect, useRef } from "react"
-import { Send, Bot, User, FileText, Clock, Zap, ChevronDown, ChevronUp, Brain, Database, ToggleLeft, ToggleRight, AlertTriangle } from "lucide-react"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Send, Bot, User, FileText, Clock, Zap, Brain, Database, AlertTriangle, Paperclip } from "lucide-react"
+import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import { Checkbox } from "@/components/ui/checkbox"
-import { getChatSessionMessages, sendMessageToSession } from "@/api/chat"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { getChatSessionMessages, sendMessageToSession, sendMessageStream } from "@/api/chat"
 import { getDocuments } from "@/api/documents"
-import { getSettings } from "@/api/settings"
+import { getSettings, getAvailableModels, updateSetting } from "@/api/settings"
 import { useSessions } from "@/context/SessionContext"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
+import { cn } from "@/lib/utils"
 
 interface Document {
   _id: string
@@ -40,6 +43,18 @@ interface ChatMessage {
   }>
   responseTime?: number
   fallback?: boolean
+  streaming?: boolean
+}
+
+interface LocalModel {
+  name: string
+  provider: string
+  size?: string
+  status?: string
+}
+
+function basename(path: string) {
+  return path.split(/[\\/]/).pop() || path
 }
 
 export function ChatPage() {
@@ -52,16 +67,23 @@ export function ChatPage() {
   const [initialLoading, setInitialLoading] = useState(false)
   const [documents, setDocuments] = useState<Document[]>([])
   const [selectedDocuments, setSelectedDocuments] = useState<string[]>([])
-  const [expandedDocuments, setExpandedDocuments] = useState(false)
   const [settings, setSettings] = useState<{ modelName?: string; embeddingModel?: string } | null>(null)
+  const [localModels, setLocalModels] = useState<LocalModel[]>([])
   const [useRag, setUseRag] = useState(true)
+  const [thinkMode, setThinkMode] = useState(false)
+  const [streamMode, setStreamMode] = useState(true)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const selectedDocumentsRef = useRef(selectedDocuments)
   selectedDocumentsRef.current = selectedDocuments
+  const streamModeRef = useRef(streamMode)
+  streamModeRef.current = streamMode
+  const thinkModeRef = useRef(thinkMode)
+  thinkModeRef.current = thinkMode
 
   useEffect(() => {
     loadDocuments()
     loadSettings()
+    loadModelList()
   }, [])
 
   useEffect(() => {
@@ -85,7 +107,6 @@ export function ChatPage() {
 
   const loadDocuments = async () => {
     try {
-      console.log("Loading documents...")
       const response = await getDocuments()
       setDocuments(response.documents)
       setSelectedDocuments(response.documents.map((doc: Document) => doc._id))
@@ -101,11 +122,20 @@ export function ChatPage() {
 
   const loadSettings = async () => {
     try {
-      console.log("Loading settings...")
       const response = await getSettings()
       setSettings(response.settings)
     } catch (error) {
       console.error("Error loading settings:", error)
+    }
+  }
+
+  const loadModelList = async () => {
+    try {
+      const res = await getAvailableModels()
+      const models = (res.models || []).filter((m: LocalModel) => m.provider === 'local')
+      setLocalModels(models)
+    } catch (error) {
+      console.error("Error loading model list:", error)
     }
   }
 
@@ -153,12 +183,29 @@ export function ChatPage() {
     return registerNewSessionHandler(handleNewSession)
   }, [])
 
+  const applyModel = async (name: string) => {
+    try {
+      await updateSetting('modelName', name)
+      await updateSetting('llmProvider', 'local')
+      setSettings(prev => prev ? { ...prev, modelName: name } : prev)
+      toast({ title: t('chat.modelChanged'), description: basename(name) })
+    } catch (error) {
+      console.error("Error switching model:", error)
+      toast({
+        title: t('common.error'),
+        description: t('chat.failedToSwitchModel'),
+        variant: "destructive",
+      })
+    }
+  }
+
   const handleSendMessage = async () => {
     if (!input.trim() || loading) return
 
     const question = input.trim()
     setInput("")
     setLoading(true)
+    const think = thinkModeRef.current
 
     try {
       let sessId = activeSessionId
@@ -176,28 +223,67 @@ export function ChatPage() {
         if (!sessId) throw new Error("Could not create session")
       }
 
-      const optimistic: ChatMessage = {
-        id: Date.now().toString(),
+      setMessages(prev => [...prev, {
+        id: `u_${Date.now()}`,
         type: "user",
         content: question,
         timestamp: new Date().toISOString(),
-      }
-      setMessages(prev => [...prev, optimistic])
+      }])
 
-      const response = await sendMessageToSession(sessId, {
-        question,
-        useRag: useRag,
-      })
-
-      // Replace optimistic message with server-confirmed pair
-      setMessages(prev => [...prev.slice(0, -1), response.userMessage, response.assistantMessage])
-
-      if (response.assistantMessage?.fallback) {
-        toast({
-          title: t('chat.fallbackWarningTitle'),
-          description: t('chat.fallbackWarning'),
-          variant: "destructive",
+      if (streamModeRef.current) {
+        setMessages(prev => [...prev, {
+          id: `s_${Date.now()}`,
+          type: "assistant",
+          content: "",
+          timestamp: new Date().toISOString(),
+          streaming: true,
+        }])
+        let streamed = false
+        await sendMessageStream(sessId, { question, useRag, think: think || undefined }, {
+          onDelta: (text) => {
+            streamed = true
+            setMessages(prev => {
+              const next = [...prev]
+              const last = next[next.length - 1]
+              if (last && last.streaming) {
+                next[next.length - 1] = { ...last, content: last.content + text }
+              }
+              return next
+            })
+          },
+          onDone: (payload) => {
+            const um = payload.userMessage as ChatMessage
+            const am = payload.assistantMessage as ChatMessage
+            setMessages(prev => {
+              const next = lastIsStreamingPlaceholderIndex(prev) ? prev.slice(0, -1) : prev
+              return [...next, um, { ...am, fallback: !!(payload.fallback || am?.fallback) }]
+            })
+            if (payload.fallback) toastFallback()
+          },
+          onError: (msg) => {
+            if (!streamed) {
+              // miss the stream: fall back to plain round-trip
+              void sendNonStream(sessId!, question, useRag, think)
+              return
+            }
+            setMessages(prev => {
+              const next = prev.filter((m, i) => i !== prev.length - 1 || !m.streaming)
+              return [...next, {
+                id: `e_${Date.now()}`,
+                type: "assistant",
+                content: t('chat.errorApology'),
+                timestamp: new Date().toISOString(),
+              }]
+            })
+            toast({
+              title: t('common.error'),
+              description: msg,
+              variant: "destructive",
+            })
+          },
         })
+      } else {
+        await sendNonStream(sessId, question, useRag, think)
       }
     } catch {
       toast({
@@ -219,6 +305,31 @@ export function ChatPage() {
     }
   }
 
+  function toastFallback() {
+    toast({
+      title: t('chat.fallbackWarningTitle'),
+      description: t('chat.fallbackWarning'),
+      variant: "destructive",
+    })
+  }
+
+  function lastIsStreamingPlaceholderIndex(arr: ChatMessage[]) {
+    const last = arr[arr.length - 1]
+    return !!last && last.streaming === true
+  }
+
+  const sendNonStream = async (sessId: string, question: string, useRag: boolean, think: boolean) => {
+    const response = await sendMessageToSession(sessId, { question, useRag, think: think || undefined })
+
+    // Replace optimistic messages with server-confirmed pair
+    setMessages(prev => {
+      const next = lastIsStreamingPlaceholderIndex(prev) ? prev.slice(0, -1) : prev
+      return [...next, response.userMessage, response.assistantMessage]
+    })
+
+    if (response.assistantMessage?.fallback) toastFallback()
+  }
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault()
@@ -235,139 +346,44 @@ export function ChatPage() {
     )
   }
 
+  const togglePill = (on: boolean, onClick: () => void, label: string, title?: string) => (
+    <button
+      onClick={onClick}
+      title={title}
+      className={cn(
+        "px-2.5 py-1 rounded-full text-xs font-medium border transition-colors",
+        on
+          ? "bg-primary/10 text-primary border-primary/30 hover:bg-primary/20"
+          : "bg-transparent text-muted-foreground border-border hover:bg-accent"
+      )}
+    >
+      {label} {on ? "ON" : "OFF"}
+    </button>
+  )
+
   return (
-    <div className="space-y-6 h-full flex flex-col">
-      <div>
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">
-              {t('chat.aiChatAssistant')}
-            </h1>
-            <p className="text-muted-foreground">
-              {t('chat.askQuestionsAboutDocuments')}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={loadSettings}
-              className="text-xs"
-            >
-              {t('common.refresh')} {t('chat.settings')}
-            </Button>
-          </div>
+    <div className="space-y-4 h-full flex flex-col">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">
+            {t('chat.aiChatAssistant')}
+          </h1>
+          <p className="text-muted-foreground">
+            {t('chat.askQuestionsAboutDocuments')}
+          </p>
         </div>
-        <div className="flex items-center justify-between mt-2 pb-4 border-b border-border">
-          <div className="flex flex-wrap gap-2">
-            {settings && (
-              <>
-                <Badge variant="secondary" className="flex items-center gap-1">
-                  <Brain className="h-3 w-3" />
-                  {settings.modelName}
-                </Badge>
-                <Badge variant="secondary" className="flex items-center gap-1">
-                  <Database className="h-3 w-3" />
-                  {settings.embeddingModel}
-                </Badge>
-              </>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-muted-foreground">{t('chat.ragMode')}:</span>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setUseRag(!useRag)}
-              className="flex items-center gap-2"
-            >
-              {useRag ? <ToggleLeft className="h-4 w-4 text-primary" /> : <ToggleRight className="h-4 w-4 text-muted-foreground" />}
-              {useRag ? "ON" : "OFF"}
-            </Button>
-          </div>
-        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => { loadSettings(); loadModelList() }}
+          className="text-xs"
+        >
+          {t('common.refresh')}
+        </Button>
       </div>
 
-      <Card className="bg-card border border-border rounded-lg">
-        <CardHeader className="p-4">
-          <CardTitle
-            className="flex items-center justify-between cursor-pointer"
-            onClick={() => setExpandedDocuments(!expandedDocuments)}
-          >
-            <div className="flex items-center gap-2">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
-                <FileText className="h-4 w-4 text-primary" />
-              </div>
-              <span>{t('chat.selectedDocuments')}</span>
-              <Badge variant="secondary">{selectedDocuments.length} {t('chat.selected')}</Badge>
-            </div>
-            {expandedDocuments ?
-              <ChevronUp className="h-5 w-5 text-muted-foreground" /> :
-              <ChevronDown className="h-5 w-5 text-muted-foreground" />
-            }
-          </CardTitle>
-        </CardHeader>
-        {expandedDocuments && (
-          <CardContent className="p-4 pt-0">
-            {documents.length > 0 ? (
-              <div className="space-y-3 max-h-40 overflow-y-auto">
-                {documents.map((document) => (
-                  <div key={document._id} className="flex items-center gap-2">
-                    <Checkbox
-                      id={`doc-${document._id}`}
-                      checked={selectedDocuments.includes(document._id)}
-                      onCheckedChange={(checked) => {
-                        if (checked) {
-                          setSelectedDocuments(prev => [...prev, document._id])
-                        } else {
-                          setSelectedDocuments(prev => prev.filter(id => id !== document._id))
-                        }
-                      }}
-                    />
-                    <label
-                      htmlFor={`doc-${document._id}`}
-                      className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer flex-1"
-                    >
-                      {document.name}
-                    </label>
-                    <Badge variant="outline" className="text-xs">
-                      {document.type}
-                    </Badge>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">{t('chat.noDocumentsUploaded')}</p>
-            )}
-            <div className="mt-3 pt-3 border-t border-border">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  if (selectedDocuments.length === documents.length) {
-                    setSelectedDocuments([])
-                  } else {
-                    setSelectedDocuments(documents.map(doc => doc._id))
-                  }
-                }}
-              >
-                {selectedDocuments.length === documents.length ? t('chat.deselectAll') : t('chat.selectAll')}
-              </Button>
-            </div>
-          </CardContent>
-        )}
-      </Card>
-
-      <Card className="flex-1 bg-card border border-border rounded-lg flex flex-col">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
-              <Bot className="h-4 w-4 text-primary" />
-            </div>
-            {t('chat.chatWithDocuments')}
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="flex-1 flex flex-col p-0">
+      <Card className="flex-1 bg-card border border-border rounded-lg flex flex-col min-h-0">
+        <CardContent className="flex-1 flex flex-col p-0 min-h-0">
           <ScrollArea className="flex-1 p-6">
             <div className="space-y-6">
               {messages.length === 0 ? (
@@ -381,8 +397,8 @@ export function ChatPage() {
                   </p>
                 </div>
               ) : (
-                messages.map((message) => (
-                  <div key={message.id || message._id} className="space-y-3">
+                messages.map((message, idx) => (
+                  <div key={message.id || message._id || idx} className="space-y-3">
                     <div className={`flex gap-3 ${message.type === "user" ? "justify-end" : "justify-start"}`}>
                       {message.type === "assistant" && (
                         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted">
@@ -390,71 +406,10 @@ export function ChatPage() {
                         </div>
                       )}
                       <div className={`max-w-3xl ${message.type === "user" ? "order-first" : ""}`}>
-                        <div
-                          className={`p-4 rounded-lg ${
-                            message.type === "user"
-                              ? "bg-primary text-primary-foreground ml-auto"
-                              : "bg-muted text-foreground"
-                          }`}
-                        >
-                          <p className="whitespace-pre-wrap">{message.content}</p>
-                        </div>
-
-                        {message.type === "assistant" && message.fallback && (
-                          <div className="mt-2 flex items-center gap-2 text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 border border-amber-200/60 dark:border-amber-700/50 rounded-lg px-3 py-2">
-                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                            <span>{t('chat.fallbackWarning')}</span>
-                          </div>
-                        )}
-
-                        <div className={`flex items-center gap-2 mt-2 text-xs text-muted-foreground ${
-                          message.type === "user" ? "justify-end" : "justify-start"
-                        }`}>
-                          <Clock className="h-3 w-3" />
-                          <span>{new Date(message.timestamp).toLocaleTimeString()}</span>
-                          {message.responseTime && (
-                            <>
-                              <Separator orientation="vertical" className="h-3" />
-                              <Zap className="h-3 w-3" />
-                              <span>{message.responseTime}ms</span>
-                            </>
-                          )}
-                        </div>
-
-                        {message.sources && message.sources.length > 0 && (
-                          <div className="mt-3 space-y-2">
-                            <p className="text-sm font-medium text-muted-foreground">{t('chat.sources')}:</p>
-                            <div className="space-y-2">
-                              {message.sources.map((source, index) => (
-                                <div
-                                  key={index}
-                                  className="p-3 bg-primary/5 rounded-lg border border-border"
-                                >
-                                  <div className="flex items-center justify-between mb-2">
-                                    <div className="flex items-center gap-2">
-                                      <FileText className="h-4 w-4 text-primary" />
-                                      <span className="text-sm font-medium text-foreground">{source.document}</span>
-                                      {source.page && (
-                                        <Badge variant="outline" className="text-xs">
-                                          {t('chat.page')} {source.page}
-                                        </Badge>
-                                      )}
-                                    </div>
-                                    <Badge variant="secondary" className="text-xs">
-                                      {Math.round(source.relevance * 100)}% {t('chat.match')}
-                                    </Badge>
-                                  </div>
-                                  <p className="text-sm text-muted-foreground line-clamp-2">
-                                    {source.chunk}
-                                  </p>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
+                        {contentRich(message)}
                       </div>
                       {message.type === "user" && (
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary">
+                        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary">
                           <User className="h-4 w-4 text-primary-foreground" />
                         </div>
                       )}
@@ -463,25 +418,125 @@ export function ChatPage() {
                 ))
               )}
 
-              {loading && (
-                <div className="flex gap-3 justify-start">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted">
-                    <Bot className="h-4 w-4 text-primary" />
-                  </div>
-                  <div className="bg-muted p-4 rounded-lg">
-                    <div className="flex items-center gap-2">
-                      <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-primary"></div>
-                      <span className="text-sm text-muted-foreground">{t('chat.thinking')}</span>
-                    </div>
-                  </div>
-                </div>
-              )}
-
               <div ref={messagesEndRef} />
             </div>
           </ScrollArea>
 
-          <div className="p-6 border-t border-border bg-muted/30">
+          {/* Composer: everything lives down here */}
+          <div className="border-t border-border bg-muted/30 p-3 space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {/* Documents picker */}
+              <Popover>
+                <PopoverTrigger asChild>
+                  <button
+                    title={t('chat.selectedDocuments')}
+                    className={cn(
+                      "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors",
+                      selectedDocuments.length > 0
+                        ? "bg-primary/10 text-primary border-primary/30 hover:bg-primary/20"
+                        : "bg-transparent text-muted-foreground border-border hover:bg-accent"
+                    )}
+                  >
+                    <Paperclip className="h-3.5 w-3.5" />
+                    {t('chat.selectedDocuments')}: {selectedDocuments.length}
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent align="start" className="w-80 max-h-72 overflow-y-auto">
+                  {documents.length > 0 ? (
+                    <div className="space-y-2.5">
+                      {documents.map((document) => (
+                        <div key={document._id} className="flex items-center gap-2">
+                          <Checkbox
+                            id={`doc-${document._id}`}
+                            checked={selectedDocuments.includes(document._id)}
+                            onCheckedChange={(checked) => {
+                              if (checked) {
+                                setSelectedDocuments(prev => [...prev, document._id])
+                              } else {
+                                setSelectedDocuments(prev => prev.filter(id => id !== document._id))
+                              }
+                            }}
+                          />
+                          <label
+                            htmlFor={`doc-${document._id}`}
+                            className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer flex-1 truncate"
+                            title={document.name}
+                          >
+                            {document.name}
+                          </label>
+                          <Badge variant="outline" className="text-xs shrink-0">
+                            {document.type}
+                          </Badge>
+                        </div>
+                      ))}
+                      <div className="pt-2 border-t border-border flex justify-between items-center">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-xs"
+                          onClick={() => {
+                            if (selectedDocuments.length === documents.length) {
+                              setSelectedDocuments([])
+                            } else {
+                              setSelectedDocuments(documents.map(doc => doc._id))
+                            }
+                          }}
+                        >
+                          {selectedDocuments.length === documents.length ? t('chat.deselectAll') : t('chat.selectAll')}
+                        </Button>
+                        <span className="text-xs text-muted-foreground">{selectedDocuments.length} {t('chat.selected')}</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">{t('chat.noDocumentsUploaded')}</p>
+                  )}
+                </PopoverContent>
+              </Popover>
+
+              {/* Model dropdown (local GGUF models only) */}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    title={t('chat.chatModel')}
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border border-border bg-transparent text-muted-foreground hover:bg-accent transition-colors max-w-52"
+                  >
+                    <Brain className="h-3.5 w-3.5 text-primary shrink-0" />
+                    <span className="truncate">{settings?.modelName ? basename(settings.modelName) : t('chat.selectModel')}</span>
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-80 max-h-80 overflow-y-auto">
+                  {localModels.length > 0 ? (
+                    localModels.map((m) => (
+                      <DropdownMenuItem
+                        key={m.name}
+                        onClick={() => applyModel(m.name)}
+                        className={cn(settings?.modelName === m.name && "bg-accent")}
+                      >
+                        <span className="truncate">{basename(m.name)}</span>
+                        {m.size && <span className="ms-auto text-xs text-muted-foreground">{m.size}</span>}
+                      </DropdownMenuItem>
+                    ))
+                  ) : (
+                    <div className="px-2 py-1.5 text-sm text-muted-foreground">{t('chat.noLocalModels')}</div>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              {togglePill(useRag, () => setUseRag(!useRag), "RAG", t('chat.ragMode'))}
+              {togglePill(thinkMode, () => setThinkMode(!thinkMode), t('chat.think'), t('chat.thinkMode'))}
+              {togglePill(streamMode, () => setStreamMode(!streamMode), t('chat.stream'), t('chat.streamMode'))}
+
+              {settings?.embeddingModel && (
+                <span
+                  title={settings.embeddingModel}
+                  className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border border-border bg-transparent text-muted-foreground max-w-52"
+                >
+                  <Database className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{basename(settings.embeddingModel)}</span>
+                </span>
+              )}
+            </div>
+
             <div className="flex gap-3">
               <Input
                 value={input}
@@ -503,4 +558,78 @@ export function ChatPage() {
       </Card>
     </div>
   )
+
+  function contentRich(message: ChatMessage) {
+    return (
+      <>
+        <div
+          className={`p-4 rounded-lg ${
+            message.type === "user"
+              ? "bg-primary text-primary-foreground ml-auto"
+              : "bg-muted text-foreground"
+          }`}
+        >
+          <p className="whitespace-pre-wrap">
+            {message.content}
+            {message.streaming && (
+              <span className="inline-block animate-pulse w-2 h-4 bg-primary/50 ml-0.5 align-middle rounded-sm" />
+            )}
+          </p>
+        </div>
+
+        {message.type === "assistant" && message.fallback && (
+          <div className="mt-2 flex items-center gap-2 text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 border border-amber-200/60 dark:border-amber-700/50 rounded-lg px-3 py-2">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            <span>{t('chat.fallbackWarning')}</span>
+          </div>
+        )}
+
+        <div className={`flex items-center gap-2 mt-2 text-xs text-muted-foreground ${
+          message.type === "user" ? "justify-end" : "justify-start"
+        }`}>
+          <Clock className="h-3 w-3" />
+          <span>{new Date(message.timestamp).toLocaleTimeString()}</span>
+          {message.responseTime && (
+            <>
+              <Separator orientation="vertical" className="h-3" />
+              <Zap className="h-3 w-3" />
+              <span>{message.responseTime}ms</span>
+            </>
+          )}
+        </div>
+
+        {message.sources && message.sources.length > 0 && (
+          <div className="mt-3 space-y-2">
+            <p className="text-sm font-medium text-muted-foreground">{t('chat.sources')}:</p>
+            <div className="space-y-2">
+              {message.sources.map((source, index) => (
+                <div
+                  key={index}
+                  className="p-3 bg-primary/5 rounded-lg border border-border"
+                >
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-2">
+                      <FileText className="h-4 w-4 text-primary" />
+                      <span className="text-sm font-medium text-foreground">{source.document}</span>
+                      {source.page && (
+                        <Badge variant="outline" className="text-xs">
+                          {t('chat.page')} {source.page}
+                        </Badge>
+                      )}
+                    </div>
+                    <Badge variant="secondary" className="text-xs">
+                      {Math.round(source.relevance * 100)}% {t('chat.match')}
+                    </Badge>
+                  </div>
+                  <p className="text-sm text-muted-foreground line-clamp-2">
+                    {source.chunk}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </>
+    )
+  }
 }

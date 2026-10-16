@@ -137,7 +137,16 @@
     "failedToDeleteSession": "Failed to delete chat session",
     "sessions": "Sessions",
     "newSession": "New Session",
-    "noSessions": "No sessions yet. Create one to start chatting."
+    "noSessions": "No sessions yet. Create one to start chatting.",
+    "failedToSwitchModel": "Failed to switch model",
+    "chatModel": "Chat model",
+    "selectModel": "Select model",
+    "noLocalModels": "No local model found",
+    "modelChanged": "Chat model changed",
+    "thinkMode": "Explicit thinking mode for capable models (e.g. Qwen3); off shows the final answer only",
+    "think": "Think",
+    "streamMode": "Stream the answer token by token",
+    "stream": "Stream"
   },
   "settings": {
     "title": "Settings",

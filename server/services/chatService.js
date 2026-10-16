@@ -23,15 +23,16 @@ class ChatService {
    * @param {string[]} documentIds scope of documents
    * @param {boolean} useRag whether to use retrieval augmentation
    * @param {Array<{type:string,content:string}>} history recent conversation (oldest first)
+   * @param {{onChunk?:(t:string)=>void, think?:boolean}} opts streaming + thinking controls
    */
-  async generateResponse(question, documentIds, useRag = true, history = []) {
+  async generateResponse(question, documentIds, useRag = true, history = [], opts = {}) {
     const startTime = Date.now();
 
     try {
       const q = (question || '').trim();
       if (!q) throw new Error('Question is required');
 
-      log.info({ docs: (documentIds || []).length, useRag }, 'Generating AI response');
+      log.info({ docs: (documentIds || []).length, useRag, think: !!opts.think }, 'Generating AI response');
 
       let answer;
       let sources = [];
@@ -42,12 +43,12 @@ class ChatService {
         sources = await this.findRelevantSources(q, documentIds);
 
         // Generate AI response based on sources + conversation history
-        const result = await this.generateAIAnswerWithRAG(q, sources, history);
+        const result = await this.generateAIAnswerWithRAG(q, sources, history, opts);
         answer = result.answer;
         fallback = result.fallback;
       } else {
         // Generate AI response without RAG (direct LLM call)
-        const result = await this.generateAIAnswerWithoutRAG(q, history);
+        const result = await this.generateAIAnswerWithoutRAG(q, history, opts);
         answer = result.answer;
         fallback = result.fallback;
       }
@@ -154,7 +155,7 @@ class ChatService {
     }
   }
 
-  async generateAIAnswerWithRAG(question, sources, history = []) {
+  async generateAIAnswerWithRAG(question, sources, history = [], opts = {}) {
     const settings = safeSettings();
 
     if (sources.length === 0) {
@@ -168,11 +169,13 @@ class ChatService {
 
     try {
       const { provider, model } = resolveProvider(settings);
-      log.info({ provider, model }, 'Sending RAG request');
+      log.info({ provider, model, stream: typeof opts.onChunk === 'function' }, 'Sending RAG request');
       const response = await sendLLMRequest(provider, model, prompt, {
         temperature: settings.temperature,
         maxTokens: settings.responseMaxLength,
-        ollamaUrl: process.env.OLLAMA_URL
+        ollamaUrl: process.env.OLLAMA_URL,
+        onChunk: opts.onChunk,
+        think: opts.think
       });
       return { answer: response, fallback: false };
     } catch (error) {
@@ -182,7 +185,7 @@ class ChatService {
     }
   }
 
-  async generateAIAnswerWithoutRAG(question, history = []) {
+  async generateAIAnswerWithoutRAG(question, history = [], opts = {}) {
     const settings = safeSettings();
     const prompt = buildPlainPrompt(question, history);
 
@@ -192,7 +195,9 @@ class ChatService {
       const response = await sendLLMRequest(provider, model, prompt, {
         temperature: settings.temperature,
         maxTokens: settings.responseMaxLength,
-        ollamaUrl: process.env.OLLAMA_URL
+        ollamaUrl: process.env.OLLAMA_URL,
+        onChunk: opts.onChunk,
+        think: opts.think
       });
       return { answer: response, fallback: false };
     } catch (error) {

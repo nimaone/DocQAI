@@ -1,5 +1,7 @@
 import api from './api';
 
+const BASE = (api as { defaults?: { baseURL?: string } }).defaults?.baseURL || '';
+
 // Description: Create a new chat session
 // Endpoint: POST /api/chat-sessions
 // Request: { name: string, documentIds: string[] }
@@ -52,16 +54,75 @@ export const getChatSessionMessages = async (sessionId: string) => {
   }
 }
 
-// Description: Send a message in a chat session
-// Endpoint: POST /api/chat-sessions/:id/messages
-// Request: { question: string, useRag?: boolean }
-// Response: { success: boolean, userMessage: object, assistantMessage: object }
-export const sendMessageToSession = async (sessionId: string, data: { question: string, useRag?: boolean }) => {
+// Non-streaming send (existing behaviour, used when the Stream toggle is off)
+export const sendMessageToSession = async (sessionId: string, data: { question: string; useRag?: boolean; think?: boolean }) => {
   try {
     const response = await api.post(`/chat-sessions/${sessionId}/messages`, data);
     return response.data;
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
+  }
+}
+
+// Description: Send a message with streaming response (NDJSON events)
+// Events: {type:'user'|'delta'|'done'|'error'}
+export interface StreamCallbacks {
+  onDelta?: (text: string) => void
+  onDone?: (payload: { assistantMessage: unknown; fallback?: boolean; userMessage: unknown }) => void
+  onError?: (message: string) => void
+}
+
+export async function sendMessageStream(
+  sessionId: string,
+  data: { question: string; useRag?: boolean; think?: boolean },
+  cb: StreamCallbacks
+): Promise<void> {
+  const token = localStorage.getItem('docqai_token')
+  let res: Response
+  try {
+    res = await fetch(`${BASE}/chat-sessions/${sessionId}/messages`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ ...data, stream: true }),
+    })
+  } catch (e) {
+    cb.onError?.(e instanceof Error ? e.message : 'Network error')
+    return
+  }
+
+  if (!res.ok || !res.body) {
+    cb.onError?.(`HTTP ${res.status}`)
+    return
+  }
+
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buf = ''
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buf += decoder.decode(value, { stream: true })
+      let idx: number
+      while ((idx = buf.indexOf('\n')) !== -1) {
+        const line = buf.slice(0, idx).trim()
+        buf = buf.slice(idx + 1)
+        if (!line) continue
+        try {
+          const evt = JSON.parse(line)
+          if (evt.type === 'delta' && evt.text) cb.onDelta?.(evt.text)
+          else if (evt.type === 'done') cb.onDone?.(evt)
+          else if (evt.type === 'error') cb.onError?.(evt.message || 'Stream error')
+        } catch {
+          // skip malformed line
+        }
+      }
+    }
+  } finally {
+    reader.releaseLock()
   }
 }
 
