@@ -252,11 +252,11 @@ export function ChatPage() {
             })
           },
           onDone: (payload) => {
-            const um = payload.userMessage as ChatMessage
-            const am = payload.assistantMessage as ChatMessage
+            const am = (payload.assistantMessage || {}) as ChatMessage
+            const um = payload.userMessage as ChatMessage | undefined
             setMessages(prev => {
               const next = lastIsStreamingPlaceholderIndex(prev) ? prev.slice(0, -1) : prev
-              return [...next, um, { ...am, fallback: !!(payload.fallback || am?.fallback) }]
+              return [...next, ...(um ? [um] : []), { ...am, fallback: !!(payload.fallback || am?.fallback) }]
             })
             if (payload.fallback) toastFallback()
           },
@@ -397,7 +397,7 @@ export function ChatPage() {
                   </p>
                 </div>
               ) : (
-                messages.map((message, idx) => (
+                messages.filter(m => !!m).map((message, idx) => (
                   <div key={message.id || message._id || idx} className="space-y-3">
                     <div className={`flex gap-3 ${message.type === "user" ? "justify-end" : "justify-start"}`}>
                       {message.type === "assistant" && (

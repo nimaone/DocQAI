@@ -169,7 +169,7 @@ router.post('/:id/messages', async (req, res) => {
           lastMessageAt: new Date().toISOString(),
           messageCount: (session.messageCount || 0) + 2
         }, req.user.id);
-        send({ type: 'done', assistantMessage, fallback: !!aiResponse.fallback });
+        send({ type: 'done', userMessage, assistantMessage, fallback: !!aiResponse.fallback });
       } catch (err) {
         log.error({ err: err.message }, 'Streaming message failed');
         send({ type: 'error', message: 'Failed to send message' });
