@@ -1,19 +1,20 @@
 const { run, all, generateId } = require('../db/sqlite');
 
 class ChatMessageRepo {
-  static async create({ sessionId, type, content, sources, responseTime }) {
+  static async create({ sessionId, userId, type, content, sources, responseTime }) {
     const id = generateId('msg_');
     const now = new Date().toISOString();
     await run(
-      `INSERT INTO chat_messages (id,sessionId,type,content,sources,responseTime,createdAt,updatedAt)
-       VALUES (?,?,?,?,?,?,?,?)`,
-      [id, sessionId, type, content, sources ? JSON.stringify(sources) : null, responseTime || null, now, now]
+      'INSERT INTO chat_messages (id,sessionId,user_id,type,content,sources,responseTime,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?,?,?)',
+      [id, sessionId, userId || '', type, content, sources ? JSON.stringify(sources) : null, responseTime || null, now, now]
     );
     return { id, sessionId, type, content, sources, responseTime, createdAt: now };
   }
 
-  static async listBySessionId(sessionId) {
-    const rows = await all(`SELECT * FROM chat_messages WHERE sessionId = ? ORDER BY datetime(createdAt) ASC`, [sessionId]);
+  static async listBySessionId(sessionId, userId) {
+    const rows = userId
+      ? await all('SELECT * FROM chat_messages WHERE sessionId = ? AND user_id = ? ORDER BY datetime(createdAt) ASC', [sessionId, userId])
+      : await all('SELECT * FROM chat_messages WHERE sessionId = ? ORDER BY datetime(createdAt) ASC', [sessionId]);
     return rows.map(r => ({
       id: r.id,
       sessionId: r.sessionId,
@@ -25,11 +26,21 @@ class ChatMessageRepo {
     }));
   }
 
+  static async countByUser(userId, type) {
+    const rows = await all('SELECT COUNT(*) as cnt FROM chat_messages WHERE user_id = ? AND type = ?', [userId, type]);
+    return (rows && rows[0] && rows[0].cnt) || 0;
+  }
+
+  static async recentByUser(userId, type, limit) {
+    return all(
+      'SELECT id, content, createdAt FROM chat_messages WHERE user_id = ? AND type = ? ORDER BY datetime(createdAt) DESC LIMIT ?',
+      [userId, type, limit]
+    );
+  }
+
   static async deleteBySessionId(sessionId) {
-    await run(`DELETE FROM chat_messages WHERE sessionId = ?`, [sessionId]);
+    await run('DELETE FROM chat_messages WHERE sessionId = ?', [sessionId]);
   }
 }
 
 module.exports = { ChatMessageRepo };
-
-

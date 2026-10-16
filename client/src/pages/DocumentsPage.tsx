@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Upload, FileText, Trash2, Eye, Download, Search, Filter, Link2, Brain } from "lucide-react"
+import { Upload, FileText, Trash2, Eye, Download, Search, Filter, Link2, Brain, RotateCcw } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -8,7 +8,7 @@ import { Progress } from "@/components/ui/progress"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { DocumentUpload } from "@/components/documents/DocumentUpload"
 import { DocumentViewer } from "@/components/documents/DocumentViewer"
-import { getDocuments, deleteDocument, checkDocumentEmbedding, createDocumentEmbeddings, getDocumentDownloadUrl } from "@/api/documents"
+import { getDocuments, deleteDocument, checkDocumentEmbedding, createDocumentEmbeddings, downloadDocument, reprocessDocument } from "@/api/documents"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
 
@@ -95,6 +95,27 @@ export function DocumentsPage() {
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
       toast({ title: t('documents.embeddingCreateFailed'), description: msg, variant: 'destructive' })
+    }
+  }
+
+  // Authenticated download: window.open() cannot send the JWT, so we fetch a blob instead
+  const handleDownload = async (document: Document) => {
+    try {
+      await downloadDocument(document._id, document.name)
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      toast({ title: t('common.error'), description: msg, variant: 'destructive' })
+    }
+  }
+
+  const handleReprocess = async (documentId: string) => {
+    try {
+      await reprocessDocument(documentId)
+      toast({ title: t('common.success'), description: t('documents.processing') })
+      await loadDocuments()
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      toast({ title: t('documents.error'), description: msg, variant: 'destructive' })
     }
   }
 
@@ -270,12 +291,23 @@ export function DocumentsPage() {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => window.open(getDocumentDownloadUrl(document._id), "_blank")}
+                      onClick={() => handleDownload(document)}
                       className="hover:bg-accent"
                       title={t('documents.download')}
                     >
                       <Download className="h-4 w-4" />
                     </Button>
+                    {document.status === "error" && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleReprocess(document._id)}
+                        className="hover:bg-accent"
+                        title={t('documents.processing')}
+                      >
+                        <RotateCcw className="h-4 w-4" />
+                      </Button>
+                    )}
                     <Button
                       variant="outline"
                       size="sm"

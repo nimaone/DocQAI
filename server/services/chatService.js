@@ -1,3 +1,4 @@
+const { log } = require('../middleware/security');
 const { DocumentChunkRepo } = require('../sqlite_repos/documentChunks');
 const { DocumentRepo } = require('../sqlite_repos/documents');
 const EmbeddingService = require('./embeddingService');
@@ -30,7 +31,7 @@ class ChatService {
       const q = (question || '').trim();
       if (!q) throw new Error('Question is required');
 
-      console.log(`Generating AI response for question: "${q}" with documents: ${documentIds}, RAG mode: ${useRag}`);
+      log.info({ docs: (documentIds || []).length, useRag }, 'Generating AI response');
 
       let answer;
       let sources = [];
@@ -53,7 +54,7 @@ class ChatService {
 
       const responseTime = Date.now() - startTime;
 
-      console.log(`AI response generated in ${responseTime}ms (fallback=${fallback})`);
+      log.info({ responseTime, fallback }, 'AI response generated');
 
       return {
         answer,
@@ -69,7 +70,7 @@ class ChatService {
         fallback
       };
     } catch (error) {
-      console.error('Error generating AI response:', error);
+      log.error({ err: error.message }, 'Error generating AI response');
       throw new Error('Failed to generate AI response: ' + (error.message || error));
     }
   }
@@ -84,16 +85,10 @@ class ChatService {
     const threshold = clampFloat(settings.similarityThreshold ?? 0, 0, 1);
 
     try {
-      // Load chunks for the given documents
-      let chunks = [];
-      for (const docId of (documentIds || [])) {
-        const docChunks = await DocumentChunkRepo.listByDocumentId(docId);
-        const doc = await DocumentRepo.getById(docId);
-        chunks.push(...docChunks.map(c => ({ ...c, documentName: doc?.name || 'Document' })));
-      }
+      // Load chunks for the given documents in ONE query (no N+1 loop)
+      const chunks = await DocumentChunkRepo.listByDocumentIds(documentIds || []);
 
       if (chunks.length === 0) {
-        console.log('No chunks found for the specified documents');
         return [];
       }
 
@@ -102,7 +97,7 @@ class ChatService {
       try {
         [questionVector] = await EmbeddingService.embedTexts([question]);
       } catch (e) {
-        console.warn('Embedding question failed, using keyword search only:', e.message);
+        log.warn({ err: e.message }, 'Embedding question failed, using keyword search only');
       }
 
       // Ensure all chunks have embeddings; batch-embed missing ones and persist
@@ -124,7 +119,7 @@ class ChatService {
               }
             }
           } catch (e) {
-            console.warn('Embedding chunks failed, some chunks lack vectors:', e.message);
+            log.warn({ err: e.message }, 'Embedding chunks failed, some chunks lack vectors');
           }
         }
       }
@@ -154,7 +149,7 @@ class ChatService {
 
       return fused.slice(0, topK);
     } catch (error) {
-      console.error('Error finding relevant sources:', error);
+      log.error({ err: error.message }, 'Error finding relevant sources');
       return [];
     }
   }
@@ -173,7 +168,7 @@ class ChatService {
 
     try {
       const { provider, model } = resolveProvider(settings);
-      console.log(`Sending RAG request to ${provider} with model: ${model}`);
+      log.info({ provider, model }, 'Sending RAG request');
       const response = await sendLLMRequest(provider, model, prompt, {
         temperature: settings.temperature,
         maxTokens: settings.responseMaxLength,
@@ -181,7 +176,7 @@ class ChatService {
       });
       return { answer: response, fallback: false };
     } catch (error) {
-      console.error('Error generating AI response with RAG:', error.message);
+      log.error({ err: error.message }, 'Error generating AI response with RAG');
       // Honest degraded response: surface retrieved excerpts instead of inventing an answer
       return { answer: buildDegradedRagAnswer(question, sources, error), fallback: true };
     }
@@ -193,7 +188,7 @@ class ChatService {
 
     try {
       const { provider, model } = resolveProvider(settings);
-      console.log(`Sending non-RAG request to ${provider} with model: ${model}`);
+      log.info({ provider, model }, 'Sending non-RAG request');
       const response = await sendLLMRequest(provider, model, prompt, {
         temperature: settings.temperature,
         maxTokens: settings.responseMaxLength,
@@ -201,7 +196,7 @@ class ChatService {
       });
       return { answer: response, fallback: false };
     } catch (error) {
-      console.error('Error generating AI response without RAG:', error.message);
+      log.error({ err: error.message }, 'Error generating AI response without RAG');
       return {
         answer: `The language model is currently unavailable (${error.message || 'connection failed'}), so I cannot generate an answer right now. Please check that the configured model is running and try again.`,
         fallback: true
@@ -383,3 +378,6 @@ function round4(n) {
 }
 
 module.exports = new ChatService();
+
+
+

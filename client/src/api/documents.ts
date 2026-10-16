@@ -73,6 +73,41 @@ export const getDocumentDownloadUrl = (documentId: string) => {
   return `/api/documents/${documentId}/download`;
 }
 
+// Description: Download the original file with the JWT attached and save it via the browser.
+// window.open() cannot send the Authorization header, so the server would reject it with 401.
+export const downloadDocument = async (documentId: string, filename: string) => {
+  try {
+    const response = await api.get(`/documents/${documentId}/download`, { responseType: 'blob' });
+    const disposition = (response.headers['content-disposition'] || '') as string;
+    const match = /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(disposition);
+    const name = match ? decodeURIComponent(match[1]) : filename;
+    const url = URL.createObjectURL(response.data);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (error: unknown) {
+    throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message
+      || (error instanceof Error ? error.message : 'Download failed'));
+  }
+}
+
+// Description: Queue a document for re-processing (extract → chunk → embed)
+// Endpoint: POST /api/documents/:id/reprocess
+// Response: { success: boolean, message: string, document: { _id: string, status: string } }
+export const reprocessDocument = async (documentId: string) => {
+  try {
+    const response = await api.post(`/documents/${documentId}/reprocess`);
+    return response.data;
+  } catch (error: unknown) {
+    throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message
+      || (error instanceof Error ? error.message : 'Reprocess failed'));
+  }
+}
+
 // Description: Get document content
 // Endpoint: GET /api/documents/:id/content
 // Request: {}
