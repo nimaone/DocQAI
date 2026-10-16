@@ -7,9 +7,10 @@ import { Badge } from "@/components/ui/badge"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import { Checkbox } from "@/components/ui/checkbox"
-import { sendQuery, getChatHistory } from "@/api/chat"
+import { getChatSessionMessages, sendMessageToSession } from "@/api/chat"
 import { getDocuments } from "@/api/documents"
 import { getSettings } from "@/api/settings"
+import { useSessions } from "@/context/SessionContext"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
 
@@ -26,7 +27,8 @@ interface Document {
 }
 
 interface ChatMessage {
-  _id: string
+  id?: string
+  _id?: string
   type: "user" | "assistant"
   content: string
   timestamp: string
@@ -40,25 +42,14 @@ interface ChatMessage {
   fallback?: boolean
 }
 
-interface QueryResponse {
-  answer: string
-  sources: Array<{
-    document: string
-    page?: number | null
-    chunk: string
-    relevance: number
-  }>
-  responseTime: number
-  fallback?: boolean
-}
-
 export function ChatPage() {
   const { toast } = useToast()
   const { t } = useTranslation()
+  const { sessions, activeSessionId, setActiveSessionId, newSession } = useSessions()
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState("")
   const [loading, setLoading] = useState(false)
-  const [initialLoading, setInitialLoading] = useState(true)
+  const [initialLoading, setInitialLoading] = useState(false)
   const [documents, setDocuments] = useState<Document[]>([])
   const [selectedDocuments, setSelectedDocuments] = useState<string[]>([])
   const [expandedDocuments, setExpandedDocuments] = useState(false)
@@ -67,10 +58,20 @@ export function ChatPage() {
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    loadChatHistory()
     loadDocuments()
     loadSettings()
   }, [])
+
+  useEffect(() => {
+    if (sessions.length > 0 && !activeSessionId) {
+      const firstId = sessions[0]._id || sessions[0].id
+      if (firstId) setActiveSessionId(firstId)
+    }
+  }, [sessions])
+
+  useEffect(() => {
+    if (activeSessionId) loadSessionMessages(activeSessionId)
+  }, [activeSessionId])
 
   useEffect(() => {
     scrollToBottom()
@@ -102,16 +103,15 @@ export function ChatPage() {
     }
   }
 
-  const loadChatHistory = async () => {
+  const loadSessionMessages = async (sessionId: string) => {
+    setInitialLoading(true)
     try {
-      console.log("Loading chat history...")
-      const response = await getChatHistory()
-      setMessages(response.messages)
-    } catch (error) {
-      console.error("Error loading chat history:", error)
+      const response = await getChatSessionMessages(sessionId)
+      setMessages(response.messages || [])
+    } catch {
       toast({
         title: t('common.error'),
-        description: t('chat.failedToLoadChatHistory'),
+        description: t('chat.failedToLoadHistory'),
         variant: "destructive",
       })
     } finally {
@@ -126,49 +126,50 @@ export function ChatPage() {
   const handleSendMessage = async () => {
     if (!input.trim() || loading) return
 
-    const userMessage: ChatMessage = {
-      _id: Date.now().toString(),
-      type: "user",
-      content: input.trim(),
-      timestamp: new Date().toISOString(),
-    }
-
-    setMessages(prev => [...prev, userMessage])
+    const question = input.trim()
     setInput("")
     setLoading(true)
 
     try {
-      console.log("Sending query:", input.trim())
-      console.log("Using selected documents:", selectedDocuments)
-      console.log("Using RAG mode:", useRag)
-
-      const response: QueryResponse = await sendQuery({
-        question: input.trim(),
-        documentIds: selectedDocuments,
-        useRag: useRag
-      })
-
-      const assistantMessage: ChatMessage = {
-        _id: (Date.now() + 1).toString(),
-        type: "assistant",
-        content: response.answer,
-        timestamp: new Date().toISOString(),
-        sources: response.sources,
-        responseTime: response.responseTime,
-        fallback: !!response.fallback,
+      let sessId = activeSessionId
+      if (!sessId) {
+        if (selectedDocuments.length === 0) {
+          toast({
+            title: t('common.error'),
+            description: t('chat.selectAtLeastOneDocument'),
+            variant: "destructive",
+          })
+          setLoading(false)
+          return
+        }
+        sessId = await newSession(selectedDocuments)
+        if (!sessId) throw new Error("Could not create session")
       }
 
-      if (assistantMessage.fallback) {
+      const optimistic: ChatMessage = {
+        id: Date.now().toString(),
+        type: "user",
+        content: question,
+        timestamp: new Date().toISOString(),
+      }
+      setMessages(prev => [...prev, optimistic])
+
+      const response = await sendMessageToSession(sessId, {
+        question,
+        useRag: useRag,
+      })
+
+      // Replace optimistic message with server-confirmed pair
+      setMessages(prev => [...prev.slice(0, -1), response.userMessage, response.assistantMessage])
+
+      if (response.assistantMessage?.fallback) {
         toast({
           title: t('chat.fallbackWarningTitle'),
           description: t('chat.fallbackWarning'),
           variant: "destructive",
         })
       }
-
-      setMessages(prev => [...prev, assistantMessage])
-    } catch (error) {
-      console.error("Error sending message:", error)
+    } catch {
       toast({
         title: t('common.error'),
         description: t('chat.failedToGetResponse'),
@@ -176,7 +177,7 @@ export function ChatPage() {
       })
 
       const errorMessage: ChatMessage = {
-        _id: (Date.now() + 1).toString(),
+        id: (Date.now() + 1).toString(),
         type: "assistant",
         content: t('chat.errorApology'),
         timestamp: new Date().toISOString(),
@@ -351,7 +352,7 @@ export function ChatPage() {
                 </div>
               ) : (
                 messages.map((message) => (
-                  <div key={message._id} className="space-y-3">
+                  <div key={message.id || message._id} className="space-y-3">
                     <div className={`flex gap-3 ${message.type === "user" ? "justify-end" : "justify-start"}`}>
                       {message.type === "assistant" && (
                         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted">

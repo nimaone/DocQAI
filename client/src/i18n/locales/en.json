@@ -129,9 +129,15 @@
     "failedToLoadDocuments": "Failed to load documents",
     "failedToLoadChatHistory": "Failed to load chat history",
     "failedToGetResponse": "Failed to get response from AI",
-    "errorApology": "I apologize, but I encountered an error while processing your question. Please try again.",
     "fallbackWarningTitle": "Degraded mode",
-    "fallbackWarning": "The language model is unavailable, showing retrieved excerpts instead of a generated answer."
+    "fallbackWarning": "The language model is unavailable, showing retrieved excerpts instead of a generated answer.",
+    "failedToLoadHistory": "Failed to load chat history",
+    "selectAtLeastOneDocument": "Select at least one document",
+    "failedToCreateSession": "Failed to create chat session",
+    "failedToDeleteSession": "Failed to delete chat session",
+    "sessions": "Sessions",
+    "newSession": "New Session",
+    "noSessions": "No sessions yet. Create one to start chatting."
   },
   "settings": {
     "title": "Settings",
