@@ -1,0 +1,347 @@
+/**
+ * In-process GGUF inference engine (node-llama-cpp).
+ * Loads chat and embedding models from disk into THIS process —
+ * no Ollama, no sidecar service, nothing external needs to run.
+ *
+ * Model resolution:
+ *  - NODE_ENV !== 'test' is required to actually load GGUFs.
+ *  - chat():  LOCAL_MODEL_CHAT_PATH, or explicit path when the client selects one.
+ *  - embed(): LOCAL_MODEL_EMBED_PATH; hash-vector fallback when unavailable.
+ *  - scan():  MODEL_SEARCH_DIRS (folders + HF cache model-* snapshots) for the
+ *             settings model picker.
+ */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+require('dotenv').config(); // ensure .env is loaded even when this module is imported first
+const { log } = require('../middleware/security');
+
+let llamaPromise = null;
+let llamaModPromise = null;
+let chatModelCached = null;   // {modelPath, promise, refCount}
+let embedModelCached = null;  // {modelPath, promise, refCount}
+
+// Read lazily so .env values are honoured regardless of import order
+function chatModelPath() { return process.env.LOCAL_MODEL_CHAT_PATH || ''; }
+
+/**
+ * Embedding model resolution:
+ *  1. LOCAL_MODEL_EMBED_PATH (explicit)
+ *  2. settings.embeddingModel when it points to a real GGUF file (settings picker)
+ */
+function embedModelPath() {
+  if (process.env.LOCAL_MODEL_EMBED_PATH) return process.env.LOCAL_MODEL_EMBED_PATH;
+  try {
+    const { getSettings } = require('../routes/settingsRoutes');
+    const s = getSettings && getSettings();
+    const em = s && s.embeddingModel;
+    if (em && /\.gguf$/i.test(em) && fileExists(em)) return em;
+  } catch { /* settings not loaded yet */ }
+  return '';
+}
+// Leave a couple of cores for the HTTP event loop
+const THREADS = Math.max(2, os.cpus().length - 2);
+const CONTEXT_SIZE = parseInt(process.env.LOCAL_CONTEXT_SIZE || '4096', 10);
+const CLOUD_QUANT = /q4|q8|q6|q5/i;
+function searchDirs() {
+  return (process.env.MODEL_SEARCH_DIRS || '')
+    .split(/[;,]/)
+    .map(s => s.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+}
+
+function fileExists(p) {
+  try { return !!p && fs.existsSync(p); } catch { return false; }
+}
+
+function getLlama() {
+  if (!llamaPromise) {
+    llamaPromise = import('node-llama-cpp')
+      .then(mod => mod.getLlama({ build: 'never' }))
+      .catch(err => {
+        llamaPromise = null;
+        throw err;
+      });
+  }
+  return llamaPromise;
+}
+
+/** Loaded model types from node-llama-cpp (LlamaChatSession etc). */
+function getMod() {
+  if (!llamaModPromise) {
+    llamaModPromise = import('node-llama-cpp')
+      .catch(err => { llamaModPromise = null; throw err; });
+  }
+  return llamaModPromise;
+}
+
+/** Selectively dispose cache entries that are no longer in use. */
+function disposeModel(cached, kind) {
+  if (!cached || cached.refCount > 0) return; // busy → keep in memory
+  cached.promise
+    .then(model => model && model.dispose().catch(() => {}))
+    .catch(() => {});
+  if (kind === 'chat') chatModelCached = null;
+  else embedModelCached = null;
+}
+
+/** Shared chat model (loaded once, reused for all requests). */
+async function getChatModel(modelPathOverride) {
+  const modelPath = modelPathOverride || chatModelPath();
+  if (!fileExists(modelPath)) return null;
+  if (chatModelCached) {
+    if (chatModelCached.modelPath === modelPath) return chatModelCached.promise;
+    disposeModel(chatModelCached, 'chat');
+  }
+  const promise = (async () => {
+    try {
+      const llama = await getLlama();
+      const t0 = Date.now();
+      const model = await llama.loadModel({ modelPath });
+      log.info({ modelPath, loadMs: Date.now() - t0, size: model.size }, 'Local chat model loaded in-process');
+      return model;
+    } catch (err) {
+      log.error({ err: err.message, modelPath }, 'Failed to load local chat model');
+      chatModelCached = null;
+      return null;
+    }
+  })();
+  chatModelCached = { modelPath, promise, refCount: 0 };
+  try { return await promise; } finally {
+    if (chatModelCached && chatModelCachedPromiseNoop(promise)) chatModelCached = null;
+  }
+}
+
+function chatModelCachedPromiseNoop() {
+  // Never drop a successfully cached model (only lazily dispose via disposeModel)
+  return false;
+}
+
+/** Shared embedding model. */
+async function getEmbedModel(modelPathOverride) {
+  const modelPath = modelPathOverride || embedModelPath();
+  if (!fileExists(modelPath)) return null;
+  if (embedModelCached) {
+    if (embedModelCached.modelPath === modelPath) return embedModelCached.promise;
+    disposeModel(embedModelCached, 'embed');
+  }
+  const promise = (async () => {
+    try {
+      const llama = await getLlama();
+      const t0 = Date.now();
+      const model = await llama.loadModel({ modelPath });
+      log.info({ modelPath, loadMs: Date.now() - t0, size: model.size }, 'Local embedding model loaded in-process');
+      return model;
+    } catch (err) {
+      log.error({ err: err.message, modelPath }, 'Failed to load local embedding model');
+      embedModelCached = null;
+      return null;
+    }
+  })();
+  embedModelCached = { modelPath, promise, refCount: 0 };
+  return promise;
+}
+
+// Serialise generation on CPU models to avoid RAM/context blowups
+let chatLock = Promise.resolve();
+let embedLock = Promise.resolve();
+
+function enqueueChat(fn) {
+  const run = chatLock.then(fn, fn);
+  chatLock = run.then(() => {}, () => {});
+  return run;
+}
+
+function enqueueEmbed(fn) {
+  const run = embedLock.then(fn, fn);
+  embedLock = run.then(() => {}, () => {});
+  return run;
+}
+
+/**
+ * Chat completion with the in-process model.
+ * @param {string} prompt full prompt text
+ * @param {{temperature?:number, maxTokens?:number, modelPath?:string, systemPrompt?:string}} options
+ * @returns {Promise<string|null>} null when no local chat model is available
+ */
+function chat(prompt, options = {}) {
+  return enqueueChat(async () => {
+    const model = await getChatModel(options.modelPath);
+    if (!model) return null;
+    chatModelCached.refCount += 1;
+    try {
+      const contextSize = Math.min(CONTEXT_SIZE, model.trainContextSize);
+      const context = await model.createContext({ contextSize, threads: THREADS });
+      const { LlamaChatSession } = await getMod();
+      const systemPrompt = options.systemPrompt !== undefined
+        ? options.systemPrompt
+        : 'You are a helpful assistant. Always answer in the same language as the user question.';
+      const session = new LlamaChatSession({ contextSequence: context.getSequence(), systemPrompt });
+
+      const temperature = clampTemp(options.temperature);
+      const maxTokens = clampInt(options.maxTokens, 1, 4096) || 1024;
+
+      const promptOptions = { maxTokens };
+      if (temperature !== undefined) promptOptions.temperature = temperature;
+
+      const answer = await session.prompt(prompt, promptOptions);
+      const cleaned = options.trimThink && String(answer).includes('</think>')
+        ? String(answer).split('</think>').pop().trim()
+        : String(answer || '').trim();
+      try { await context.dispose(); } catch { /* ignore */ }
+      return cleaned;
+    } finally {
+      chatModelCached.refCount -= 1;
+      disposeModel(chatModelCached, 'chat');
+    }
+  });
+}
+
+/**
+ * Embeddings with the in-process model. Returns null when no embed model is
+ * available so callers can fall back to the hash-based vector.
+ */
+function embed(text) {
+  return enqueueEmbed(async () => {
+    const model = await getEmbedModel();
+    if (!model) return null;
+    embedModelCached.refCount += 1;
+    try {
+      const context = await model.createEmbeddingContext();
+      const embedding = await context.getEmbeddingFor(String(text || ''));
+      const raw = embedding && (Array.isArray(embedding) ? embedding : embedding.vector);
+      if (!Array.isArray(raw) || raw.length === 0) return null;
+      const v = Array.from(raw); // plain number[]
+      // llama.cpp returns raw pooled vectors — L2 normalize so the dot product equals cosine similarity
+      let norm = 0;
+      for (const x of v) norm += x * x;
+      norm = Math.sqrt(norm) || 1;
+      return v.map(x => x / norm);
+    } finally {
+      embedModelCached.refCount -= 1;
+      disposeModel(embedModelCached, 'embed');
+    }
+  });
+}
+
+/** Deterministic hashed vector (no external model). Stable across restarts. */
+function hashEmbedding(text, dim = 256) {
+  const vec = new Array(dim).fill(0);
+  const tokens = String(text || '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  for (const tok of tokens) {
+    let h = 2166136261;
+    for (let i = 0; i < tok.length; i++) {
+      h ^= tok.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    const idx = Math.abs(h) % dim;
+    vec[idx] += 1;
+    vec[Math.abs(Math.imul(h, 31)) % dim] += 0.5;
+  }
+  let norm = 0;
+  for (const v of vec) norm += v * v;
+  norm = Math.sqrt(norm) || 1;
+  return vec.map(v => v / norm);
+}
+
+async function embedOrFallback(text) {
+  const v = await embed(text);
+  if (Array.isArray(v) && v.length > 0) return v;
+  return hashEmbedding(text);
+}
+
+async function embedTexts(texts) {
+  const out = [];
+  for (const t of texts) {
+    out.push(await embedOrFallback(t));
+  }
+  return out;
+}
+
+function finalizeEmbeddingCache() {
+  if (embedModelCached) disposeModel(embedModelCached, 'embed');
+}
+
+function clampTemp(t) {
+  const n = Number(t);
+  if (!Number.isFinite(n)) return undefined;
+  return Math.min(2, Math.max(0, n));
+}
+
+function clampInt(n, min, max) {
+  const v = parseInt(n, 10);
+  if (!Number.isFinite(v)) return min;
+  return Math.min(max, Math.max(min, v));
+}
+
+function getStatus() {
+  return {
+    chatModel: fileExists(chatModelPath()) ? chatModelPath() : null,
+    embedModel: fileExists(embedModelPath()) ? embedModelPath() : null,
+    searchDirs: searchDirs(),
+  };
+}
+
+/** fs.existsSync that never throws (used by callers to validate paths). */
+function fileExistsSafe(p) {
+  return fileExists(p);
+}
+
+/** Recursively list *.gguf under a single directory (skips deep huge trees). */
+function scanDir(dir) {
+  if (!fileExists(dir)) return [];
+  const out = [];
+  const walk = (d, depth) => {
+    if (depth > 5) return;
+    let entries;
+    try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const full = path.join(d, e.name);
+      if (e.isDirectory()) {
+        if (['.locks', 'blobs', 'refs', '.no_exist'].includes(e.name)) continue;
+        walk(full, depth + 1);
+      } else if (/\.gguf$/i.test(e.name) && !/mmproj|proj-|-f16/i.test(e.name)) {
+        try {
+          const stat = fs.statSync(full);
+          out.push({ path: full, name: e.name, dir, size: stat.size });
+        } catch { /* skip unreadable */ }
+      }
+    }
+  };
+  walk(dir, 0);
+  return out;
+}
+
+/** All local GGUF models found in MODEL_SEARCH_DIRS. */
+function scan() {
+  const found = [];
+  const seen = new Set();
+  for (const dir of searchDirs()) {
+    for (const m of scanDir(dir)) {
+      if (seen.has(m.path)) continue;
+      seen.add(m.path);
+      found.push({
+        path: m.path,
+        name: m.name,
+        provider: 'local',
+        kind: CLOUD_QUANT.test(m.name) || /embed/i.test(m.name) ? 'gguf' : 'gguf',
+        size: m.size,
+      });
+    }
+  }
+  return found;
+}
+
+module.exports = {
+  getChatModel,
+  getEmbedModel,
+  chat,
+  embed,
+  embedTexts,
+  hashEmbedding,
+  getStatus,
+  scan,
+  chatModelPath,
+  embedModelPath,
+  fileExistsSafe,
+};

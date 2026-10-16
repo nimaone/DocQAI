@@ -2,6 +2,9 @@ const express = require('express');
 const router = express.Router();
 const ollamaService = require('../services/ollamaService');
 const { get, run } = require('../db/sqlite');
+const localModelService = require('../services/localModelService');
+const { authenticate } = require('../middleware/auth');
+const { log } = require('../middleware/security');
 
 const DEFAULT_SETTINGS = {
   modelName: 'llama2-7b',
@@ -28,7 +31,7 @@ async function loadSettingsFromDb() {
       settings = { ...DEFAULT_SETTINGS, ...parsed };
     }
   } catch (e) {
-    console.warn('Failed to load settings from DB, using defaults:', e.message);
+    log.warn({ err: e.message }, 'Failed to load settings from DB, using defaults');
   }
 }
 
@@ -85,8 +88,8 @@ function validateSetting(key, value) {
       return null;
     }
     case 'llmProvider': {
-      if (typeof value !== 'string' || !['auto', 'ollama', 'openai', 'anthropic'].includes(value.toLowerCase())) {
-        return "llmProvider must be one of 'auto', 'ollama', 'openai', 'anthropic'";
+      if (typeof value !== 'string' || !['auto', 'local', 'ollama', 'openai', 'anthropic'].includes(value.toLowerCase())) {
+        return "llmProvider must be one of 'auto', 'local', 'ollama', 'openai', 'anthropic'";
       }
       return null;
     }
@@ -103,11 +106,12 @@ function validateSetting(key, value) {
 
 const getSettings = () => settings;
 
-router.get('/', (req, res) => {
+// Settings are user-scoped reads; writes require auth to prevent tampering.
+router.get('/', authenticate, (req, res) => {
   res.json({ settings });
 });
 
-router.put('/', async (req, res) => {
+router.put('/', authenticate, async (req, res) => {
   try {
     const body = req.body || {};
     const incoming = body.settings;
@@ -131,7 +135,7 @@ router.put('/', async (req, res) => {
     try {
       await saveSettingsToDb();
     } catch (e) {
-      console.error('Failed to persist settings:', e.message);
+      log.error({ err: e.message }, 'Failed to persist settings');
       return res.status(500).json({ success: false, message: 'Failed to persist settings' });
     }
     res.json({ success: true, message: 'Settings updated successfully' });
@@ -140,7 +144,7 @@ router.put('/', async (req, res) => {
   }
 });
 
-router.patch('/:key', async (req, res) => {
+router.patch('/:key', authenticate, async (req, res) => {
   try {
     const key = req.params.key;
     if (!(key in settings)) {
@@ -162,7 +166,7 @@ router.patch('/:key', async (req, res) => {
     try {
       await saveSettingsToDb();
     } catch (e) {
-      console.error('Failed to persist setting:', e.message);
+      log.error({ err: e.message }, 'Failed to persist setting');
       return res.status(500).json({ success: false, message: 'Failed to persist setting' });
     }
     return res.json({ success: true, message: 'Setting updated', settings });
@@ -171,28 +175,45 @@ router.patch('/:key', async (req, res) => {
   }
 });
 
-router.get('/models', async (req, res) => {
+router.get('/models', authenticate, async (req, res) => {
   try {
-    const models = await ollamaService.getAvailableModels();
+    // 1) In-process local GGUF models (preferred — nothing external runs)
+    const localModels = localModelService.scan().map(m => ({
+      name: m.path,
+      provider: 'local',
+      size: formatBytes(m.size),
+      status: 'available',
+      description: 'In-process GGUF model (no external service)',
+    }));
 
-    if (!models || models.length === 0) {
-      return res.json({ models: [] });
+    // 2) Ollama-hosted models (only if Ollama is running)
+    let ollamaModels = [];
+    try {
+      ollamaModels = (await ollamaService.getAvailableModels()).map(m => ({ ...m, provider: 'ollama' }));
+    } catch (error) {
+      log.warn({ err: error.message }, 'Ollama not reachable, listing local models only');
     }
 
-    res.json({ models });
+    if (localModels.length === 0 && ollamaModels.length === 0) {
+      return res.json({ models: FALLBACK_MODELS.map(m => ({ ...m, provider: 'none' })) });
+    }
+    res.json({ models: [...localModels, ...ollamaModels] });
   } catch (error) {
-    console.error('Error fetching models:', error.message);
-    res.json({
-      models: [
-        { name: 'llama2-7b', size: '3.8GB', status: 'available', description: 'Llama 2 7B parameter model for general text generation' },
-        { name: 'llama2-13b', size: '7.3GB', status: 'not_downloaded', description: 'Llama 2 13B parameter model with improved performance' },
-        { name: 'mistral-7b', size: '4.1GB', status: 'available', description: 'Mistral 7B model optimized for instruction following' },
-        { name: 'sentence-transformers/all-MiniLM-L6-v2', size: '90MB', status: 'available', description: 'Lightweight sentence embedding model' },
-        { name: 'sentence-transformers/all-mpnet-base-v2', size: '420MB', status: 'downloading', description: 'High-quality sentence embedding model' }
-      ]
-    });
+    log.error({ err: error.message }, 'Error fetching models');
+    res.json({ models: FALLBACK_MODELS.map(m => ({ ...m, provider: 'none' })) });
   }
 });
+
+const FALLBACK_MODELS = [
+  { name: 'local:lfm-1.2b', size: '1GB', status: 'not_installed', description: 'Set MODEL_SEARCH_DIRS to list local GGUF models' },
+];
+
+function formatBytes(bytes) {
+  if (!bytes) return 'unknown';
+  const k = 1024; const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+}
 
 module.exports = router;
 module.exports.getSettings = getSettings;

@@ -1,3 +1,4 @@
+const { log } = require('../middleware/security');
 const axios = require('axios');
 
 const DEFAULT_OLLAMA_URL = 'http://localhost:11434';
@@ -13,7 +14,7 @@ class OllamaService {
    */
   async getAvailableModels() {
     try {
-      console.log(`OllamaService: Fetching available models from ${this.ollamaUrl}`);
+      log.info(`OllamaService: Fetching available models from ${this.ollamaUrl}`);
       
       // Get list of models from Ollama
       const response = await axios.get(`${this.ollamaUrl}/api/tags`, { 
@@ -23,7 +24,7 @@ class OllamaService {
         }
       });
       
-      console.log('OllamaService: Successfully fetched models list');
+      log.info('OllamaService: Successfully fetched models list');
       
       // Transform the response to match the expected format
       const models = (response.data?.models || []).map(model => ({
@@ -35,7 +36,7 @@ class OllamaService {
       
       return models;
     } catch (error) {
-      console.error('OllamaService error:', error.message);
+      log.error({ err: error.message }, 'OllamaService error');
       throw new Error(`Failed to fetch models from Ollama: ${error.message}`);
     }
   }
@@ -96,3 +97,5 @@ class OllamaService {
 }
 
 module.exports = new OllamaService();
+
+

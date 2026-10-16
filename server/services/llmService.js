@@ -1,10 +1,13 @@
+const { log } = require('../middleware/security');
 const axios = require('axios');
 const dotenv = require('dotenv');
+const localModelService = require('./localModelService');
 
 dotenv.config();
 
 const DEFAULT_OLLAMA_URL = 'http://localhost:11434';
-
+const LOCAL_LLM_PROVIDER = (process.env.LLM_PROVIDER || 'auto').toLowerCase();
+const LOCAL_FALLBACK = true;
 const MAX_RETRIES = 3;
 const RETRY_DELAY = 1000;
 
@@ -68,7 +71,7 @@ async function sendRequestToOpenAI(model, message, options = {}) {
       const response = await openai.chat.completions.create(params);
       return response.choices[0].message.content;
     } catch (error) {
-      console.error(`Error sending request to OpenAI (attempt ${i + 1}):`, error.message);
+      log.error({ attempt: i + 1, err: error.message }, 'Error sending request to OpenAI');
       if (i === MAX_RETRIES - 1) throw error;
       await sleep(RETRY_DELAY);
     }
@@ -92,11 +95,11 @@ async function sendRequestToAnthropic(model, message, options = {}) {
 
   for (let i = 0; i < MAX_RETRIES; i++) {
     try {
-      console.log(`Sending request to Anthropic with model: ${model} (prompt ${message.length} chars)`);
+      log.info({ model, promptChars: message.length }, 'Sending request to Anthropic');
       const response = await anthropic.messages.create(params);
       return response.content[0].text;
     } catch (error) {
-      console.error(`Error sending request to Anthropic (attempt ${i + 1}):`, error.message);
+      log.error({ attempt: i + 1, err: error.message }, 'Error sending request to Anthropic');
       if (i === MAX_RETRIES - 1) throw error;
       await sleep(RETRY_DELAY);
     }
@@ -118,7 +121,7 @@ async function sendRequestToOllama(model, message, ollamaUrl = DEFAULT_OLLAMA_UR
 
   for (let i = 0; i < MAX_RETRIES; i++) {
     try {
-      console.log(`Sending request to Ollama with model: ${model} (prompt ${message.length} chars)`);
+      log.info({ model, promptChars: message.length }, 'Sending request to Ollama');
 
       const response = await axios.post(`${ollamaUrl}/api/generate`, body, {
         timeout: 60000, // 60 second timeout
@@ -130,27 +133,80 @@ async function sendRequestToOllama(model, message, ollamaUrl = DEFAULT_OLLAMA_UR
 
       return response.data.response;
     } catch (error) {
-      console.error(`Error sending request to Ollama (attempt ${i + 1}):`, error.message);
+      log.error({ attempt: i + 1, err: error.message }, 'Error sending request to Ollama');
       if (i === MAX_RETRIES - 1) throw error;
       await sleep(RETRY_DELAY);
     }
   }
 }
 
+/**
+ * In-process GGUF fallback: runs the model inside this Node process.
+ * Used when LLM_PROVIDER=local, when provider==='auto' resolves to local,
+ * or when a remote provider fails (LOCAL_FALLBACK).
+ */
+async function sendRequestToLocal(message, options = {}) {
+  if (options.modelLocalPath && !localModelService.fileExistsSafe(options.modelLocalPath)) {
+    throw new Error(`Local model file not found: ${options.modelLocalPath}`);
+  }
+  const answer = await localModelService.chat(message, {
+    temperature: options.temperature,
+    maxTokens: options.maxTokens,
+    modelPath: options.modelLocalPath || undefined, // per-request model switch
+  });
+  if (answer === null) {
+    throw new Error('No local chat model configured (set LOCAL_MODEL_CHAT_PATH)');
+  }
+  return answer;
+}
+
+/**
+ * Resolve the effective provider.
+ * - modelName selects an existing GGUF file -> always local
+ * - LLM_PROVIDER=local  -> always local
+ * - LLM_PROVIDER=auto   -> local when a chat model path is configured, else remote
+ * - other values        -> remote (openai/anthropic/ollama), with local fallback on failure
+ */
+function resolveProviderRequested(provider, model) {
+  const p = (provider || '').toLowerCase();
+  if (p === 'local') return 'local';
+  if (model && /\.(gguf)$/i.test(model)) return 'local'; // explicit GGUF path in settings
+  if (LOCAL_LLM_PROVIDER === 'local') return 'local';
+  if (LOCAL_LLM_PROVIDER === 'auto' && process.env.LOCAL_MODEL_CHAT_PATH) return 'local';
+  return p || 'ollama';
+}
+
 async function sendLLMRequest(provider, model, message, options = {}) {
+  const requested = resolveProviderRequested(provider, model);
   const ollamaUrl = options.ollamaUrl || process.env.OLLAMA_URL || DEFAULT_OLLAMA_URL;
-  switch (provider.toLowerCase()) {
-    case 'openai':
-      return sendRequestToOpenAI(model, message, options);
-    case 'anthropic':
-      return sendRequestToAnthropic(model, message, options);
-    case 'ollama':
-      return sendRequestToOllama(model, message, ollamaUrl, options);
-    default:
-      throw new Error(`Unsupported LLM provider: ${provider}`);
+
+  if (requested === 'local') {
+    return sendRequestToLocal(message, { ...options, modelLocalPath: model });
+  }
+
+  try {
+    switch (requested) {
+      case 'openai':
+        return await sendRequestToOpenAI(model, message, options);
+      case 'anthropic':
+        return await sendRequestToAnthropic(model, message, options);
+      case 'ollama':
+        return await sendRequestToOllama(model, message, ollamaUrl, options);
+      default:
+        throw new Error(`Unsupported LLM provider: ${provider}`);
+    }
+  } catch (err) {
+    if (LOCAL_FALLBACK) {
+      log.warn({ err: err.message, requested }, 'Remote provider failed; falling back to in-process local model');
+      return sendRequestToLocal(message, { ...options, modelLocalPath: model });
+    }
+    throw err;
   }
 }
 
 module.exports = {
   sendLLMRequest
 };
+
+
+
