@@ -15,7 +15,7 @@ import { useTranslation } from "react-i18next"
 
 interface Settings {
   modelName: string
-  llmProvider: "auto" | "ollama" | "openai" | "anthropic"
+  llmProvider: "auto" | "local" | "ollama" | "openai" | "anthropic"
   embeddingModel: string
   chunkSize: number
   chunkOverlap: number
@@ -286,6 +286,7 @@ export function SettingsPage() {
                     <SelectValue placeholder={t('settings.selectLlmProvider')} />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="local">local (in-process)</SelectItem>
                     <SelectItem value="auto">auto</SelectItem>
                     <SelectItem value="ollama">ollama</SelectItem>
                     <SelectItem value="openai">openai</SelectItem>
