@@ -24,14 +24,23 @@ jest.mock('../models/ChatSession', () => ({
 }));
 
 let app;
+let authHeader = {};
 
 beforeAll(async () => {
   process.env.NODE_ENV = 'test';
+  process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret';
   delete require.cache[require.resolve('../server')];
   app = require('../server');
   const { initDb } = require('../db/sqlite');
   await initDb();
   await require('../routes/settingsRoutes').initSettings();
+  // Register a test user and grab a JWT for all protected routes
+  const unique = 'tester_' + Date.now();
+  const reg = await request(app).post('/api/auth/register').send({ username: unique, password: 'testpass123' });
+  const token = reg.body.token;
+  authHeader = { Authorization: 'Bearer ' + token };
+  // Seed the default admin (server startup does this too; ensure it here for determinism)
+  await require('../routes/auth').ensureDefaultAdmin();
 });
 
 describe('Basic routes', () => {
@@ -42,9 +51,28 @@ describe('Basic routes', () => {
   });
 });
 
+describe('Auth', () => {
+  const adminUser = process.env.ADMIN_USERNAME || 'admin';
+  const adminPass = process.env.ADMIN_PASSWORD || 'admin';
+
+  test('default admin can log in', async () => {
+    const res = await request(app).post('/api/auth/login').send({ username: adminUser, password: adminPass });
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.token).toBeDefined();
+    expect(res.body.user.role).toBe('admin');
+  });
+
+  test('wrong password is rejected with 401', async () => {
+    const res = await request(app).post('/api/auth/login').send({ username: adminUser, password: 'wrong-password' });
+    expect(res.status).toBe(401);
+    expect(res.body.success).toBe(false);
+  });
+});
+
 describe('Settings API', () => {
   test('GET /api/settings returns defaults', async () => {
-    const res = await request(app).get('/api/settings');
+    const res = await request(app).get('/api/settings').set(authHeader);
     expect(res.status).toBe(200);
     expect(res.body.settings).toBeDefined();
     expect(res.body.settings.modelName).toBeDefined();
@@ -53,15 +81,16 @@ describe('Settings API', () => {
   test('PUT /api/settings updates values', async () => {
     const res = await request(app)
       .put('/api/settings')
+      .set(authHeader)
       .send({ settings: { temperature: 0.3 } })
       .set('Content-Type', 'application/json');
     expect(res.status).toBe(200);
-    const getRes = await request(app).get('/api/settings');
+    const getRes = await request(app).get('/api/settings').set(authHeader);
     expect(getRes.body.settings.temperature).toBe(0.3);
   });
 
   test('GET /api/settings/models returns available models', async () => {
-    const res = await request(app).get('/api/settings/models');
+    const res = await request(app).get('/api/settings/models').set(authHeader);
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body.models)).toBe(true);
     expect(res.body.models.length).toBeGreaterThan(0);
@@ -71,6 +100,7 @@ describe('Settings API', () => {
   test('PUT /api/settings with invalid payload returns 400', async () => {
     const res = await request(app)
       .put('/api/settings')
+      .set(authHeader)
       .send({ settings: 123 })
       .set('Content-Type', 'application/json');
     expect(res.status).toBe(400);
@@ -80,17 +110,19 @@ describe('Settings API', () => {
   test('PATCH /api/settings/:key updates a single setting value', async () => {
     const res = await request(app)
       .patch('/api/settings/temperature')
+      .set(authHeader)
       .send({ value: 0.25 })
       .set('Content-Type', 'application/json');
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
-    const getRes = await request(app).get('/api/settings');
+    const getRes = await request(app).get('/api/settings').set(authHeader);
     expect(getRes.body.settings.temperature).toBe(0.25);
   });
 
   test('PATCH /api/settings/:key validates type', async () => {
     const res = await request(app)
       .patch('/api/settings/enableStreaming')
+      .set(authHeader)
       .send({ value: 'not-a-boolean' })
       .set('Content-Type', 'application/json');
     expect(res.status).toBe(400);
@@ -100,7 +132,7 @@ describe('Settings API', () => {
 
 describe('Document API', () => {
   test('GET /api/documents returns empty list initially', async () => {
-    const res = await request(app).get('/api/documents');
+    const res = await request(app).get('/api/documents').set(authHeader);
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body.documents)).toBe(true);
     expect(res.body.documents.length).toBe(0);
@@ -130,29 +162,30 @@ describe('Document Management (EPIC 3)', () => {
     // Upload a small TXT document
     const uploadRes = await request(app)
       .post('/api/documents/upload')
+      .set(authHeader)
       .attach('document', Buffer.from('Hello world. This is a test document for chunking.'), 'sample.txt');
-    expect(uploadRes.status).toBe(200);
+    expect(uploadRes.status).toBe(202);
     expect(uploadRes.body.success).toBe(true);
     expect(uploadRes.body.document?._id).toBeDefined();
     const documentId = uploadRes.body.document._id;
 
     // Wait for processing to complete (status becomes processed)
     await waitFor(async () => {
-      const res = await request(app).get('/api/documents');
+      const res = await request(app).get('/api/documents').set(authHeader);
       expect(res.status).toBe(200);
       const doc = res.body.documents.find((d) => d._id === documentId);
       return doc && (doc.status === 'processed' || doc.status === 'error') ? doc : undefined;
     });
 
     // Get document content
-    const contentRes = await request(app).get(`/api/documents/${documentId}/content`);
+    const contentRes = await request(app).get(`/api/documents/${documentId}/content`).set(authHeader);
     expect(contentRes.status).toBe(200);
     expect(contentRes.body.success).toBe(true);
     expect(typeof contentRes.body.content).toBe('string');
     expect(contentRes.body.content.length).toBeGreaterThan(0);
 
     // Get document chunks
-    const chunksRes = await request(app).get(`/api/documents/${documentId}/chunks`);
+    const chunksRes = await request(app).get(`/api/documents/${documentId}/chunks`).set(authHeader);
     expect(chunksRes.status).toBe(200);
     expect(chunksRes.body.success).toBe(true);
     expect(Array.isArray(chunksRes.body.chunks)).toBe(true);
@@ -162,12 +195,12 @@ describe('Document Management (EPIC 3)', () => {
     expect(chunksRes.body.chunks[0]).toHaveProperty('chunkIndex');
 
     // Delete document
-    const delRes = await request(app).delete(`/api/documents/${documentId}`);
+    const delRes = await request(app).delete(`/api/documents/${documentId}`).set(authHeader);
     expect(delRes.status).toBe(200);
     expect(delRes.body.success).toBe(true);
 
     // Verify it is gone
-    const listAfter = await request(app).get('/api/documents');
+    const listAfter = await request(app).get('/api/documents').set(authHeader);
     expect(listAfter.status).toBe(200);
     expect(listAfter.body.documents.find((d) => d._id === documentId)).toBeUndefined();
   });
@@ -175,28 +208,28 @@ describe('Document Management (EPIC 3)', () => {
 
 describe('Dashboard API', () => {
   test('GET /api/dashboard/stats returns stats', async () => {
-    const res = await request(app).get('/api/dashboard/stats');
+    const res = await request(app).get('/api/dashboard/stats').set(authHeader);
     expect(res.status).toBe(200);
     expect(res.body.stats).toBeDefined();
   });
 
   test('GET /api/dashboard/recent-documents returns last 5 docs', async () => {
     // Upload two docs to ensure there is data
-    await request(app).post('/api/documents/upload').attach('document', Buffer.from('Doc A content.'), 'a.txt');
-    await request(app).post('/api/documents/upload').attach('document', Buffer.from('Doc B content.'), 'b.txt');
-    const res = await request(app).get('/api/dashboard/recent-documents');
+    await request(app).post('/api/documents/upload').set(authHeader).attach('document', Buffer.from('Doc A content.'), 'a.txt');
+    await request(app).post('/api/documents/upload').set(authHeader).attach('document', Buffer.from('Doc B content.'), 'b.txt');
+    const res = await request(app).get('/api/dashboard/recent-documents').set(authHeader);
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body.documents)).toBe(true);
   });
 
   test('GET /api/dashboard/recent-queries returns last 5 queries', async () => {
     // Create a session and send a question to generate a user message
-    const up = await request(app).post('/api/documents/upload').attach('document', Buffer.from('Q doc.'), 'q.txt');
+    const up = await request(app).post('/api/documents/upload').set(authHeader).attach('document', Buffer.from('Q doc.'), 'q.txt');
     const docId = up.body.document._id;
-    const createRes = await request(app).post('/api/chat-sessions').send({ name: 'Dash Test', documentIds: [docId] }).set('Content-Type', 'application/json');
+    const createRes = await request(app).post('/api/chat-sessions').set(authHeader).send({ name: 'Dash Test', documentIds: [docId] }).set('Content-Type', 'application/json');
     const sessionId = createRes.body.session.id || createRes.body.session._id || createRes.body.session?.id;
-    await request(app).post(`/api/chat-sessions/${sessionId}/messages`).send({ question: 'Recent query check?' }).set('Content-Type', 'application/json');
-    const res = await request(app).get('/api/dashboard/recent-queries');
+    await request(app).post(`/api/chat-sessions/${sessionId}/messages`).set(authHeader).send({ question: 'Recent query check?' }).set('Content-Type', 'application/json');
+    const res = await request(app).get('/api/dashboard/recent-queries').set(authHeader);
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body.queries)).toBe(true);
   });
@@ -207,13 +240,15 @@ describe('Chat & Query System (EPIC 4)', () => {
     // First, upload a tiny TXT doc to ensure there is context
     const uploadRes = await request(app)
       .post('/api/documents/upload')
+      .set(authHeader)
       .attach('document', Buffer.from('Chat test document. It mentions Orca model and GPT-4.'), 'chat.txt');
-    expect(uploadRes.status).toBe(200);
+    expect(uploadRes.status).toBe(202);
     const docId = uploadRes.body.document._id;
 
     // Create session with that document
     const createRes = await request(app)
       .post('/api/chat-sessions')
+      .set(authHeader)
       .send({ name: 'Test Session', documentIds: [docId] })
       .set('Content-Type', 'application/json');
     expect(createRes.status).toBe(200);
@@ -224,6 +259,7 @@ describe('Chat & Query System (EPIC 4)', () => {
     // Ask a question
     const askRes = await request(app)
       .post(`/api/chat-sessions/${sessionId}/messages`)
+      .set(authHeader)
       .send({ question: 'What does the document say about Orca?' })
       .set('Content-Type', 'application/json');
     expect(askRes.status).toBe(200);
@@ -231,13 +267,13 @@ describe('Chat & Query System (EPIC 4)', () => {
     expect(askRes.body.assistantMessage?.content).toBeDefined();
 
     // List messages
-    const listMsgs = await request(app).get(`/api/chat-sessions/${sessionId}/messages`);
+    const listMsgs = await request(app).get(`/api/chat-sessions/${sessionId}/messages`).set(authHeader);
     expect(listMsgs.status).toBe(200);
     expect(Array.isArray(listMsgs.body.messages)).toBe(true);
     expect(listMsgs.body.messages.length).toBeGreaterThanOrEqual(2); // user + assistant
 
     // Delete session
-    const delRes = await request(app).delete(`/api/chat-sessions/${sessionId}`);
+    const delRes = await request(app).delete(`/api/chat-sessions/${sessionId}`).set(authHeader);
     expect(delRes.status).toBe(200);
     expect(delRes.body.success).toBe(true);
   });

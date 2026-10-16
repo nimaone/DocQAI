@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const sqlite3 = require('sqlite3').verbose();
 
 const dataDir = path.join(__dirname, '..', 'data');
@@ -13,6 +14,13 @@ if (!fs.existsSync(dataDir)) {
 const db = process.env.NODE_ENV === 'test'
   ? new sqlite3.Database(':memory:')
   : new sqlite3.Database(dbPath);
+
+// Enable foreign key enforcement (OFF by default in SQLite)
+function enableForeignKeys() {
+  return new Promise((resolve, reject) => {
+    db.run('PRAGMA foreign_keys = ON', (err) => (err ? reject(err) : resolve()));
+  });
+}
 
 function run(sql, params = []) {
   return new Promise((resolve, reject) => {
@@ -41,9 +49,47 @@ function all(sql, params = []) {
   });
 }
 
+/**
+ * Run multiple statements inside a single transaction.
+ * Rolls back automatically if any step throws.
+ */
+async function transaction(steps) {
+  await run('BEGIN TRANSACTION');
+  try {
+    const results = [];
+    for (const step of steps) {
+      results.push(await step());
+    }
+    await run('COMMIT');
+    return results;
+  } catch (err) {
+    await run('ROLLBACK').catch(() => {});
+    throw err;
+  }
+}
+
+async function ensureColumn(table, column, definition) {
+  const cols = await all(`PRAGMA table_info(${table})`);
+  if (!cols.some((c) => c.name === column)) {
+    await run(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
 async function initDb() {
+  await enableForeignKeys();
+
+  await run(`CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    username TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'user',
+    created_at TEXT NOT NULL
+  )`);
+  await run(`CREATE INDEX IF NOT EXISTS idx_users_username ON users(username)`);
+
   await run(`CREATE TABLE IF NOT EXISTS documents (
     id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL DEFAULT '',
     name TEXT NOT NULL,
     originalName TEXT NOT NULL,
     type TEXT NOT NULL,
@@ -55,8 +101,13 @@ async function initDb() {
     errorMessage TEXT,
     content TEXT,
     createdAt TEXT NOT NULL,
-    updatedAt TEXT NOT NULL
+    updatedAt TEXT NOT NULL,
+    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
   )`);
+  await ensureColumn('documents', 'user_id', "TEXT NOT NULL DEFAULT ''");
+  await run(`CREATE INDEX IF NOT EXISTS idx_documents_user_id ON documents(user_id)`);
+  await run(`CREATE INDEX IF NOT EXISTS idx_documents_status ON documents(status)`);
+  await run(`CREATE INDEX IF NOT EXISTS idx_documents_createdAt ON documents(createdAt)`);
 
   await run(`CREATE TABLE IF NOT EXISTS document_chunks (
     id TEXT PRIMARY KEY,
@@ -64,18 +115,20 @@ async function initDb() {
     content TEXT NOT NULL,
     chunkIndex INTEGER NOT NULL,
     metadata TEXT,
-    embedding TEXT,
+    embedding BLOB,
     createdAt TEXT NOT NULL,
     updatedAt TEXT NOT NULL,
     FOREIGN KEY(documentId) REFERENCES documents(id) ON DELETE CASCADE
   )`);
+  await run(`CREATE INDEX IF NOT EXISTS idx_document_chunks_documentId ON document_chunks(documentId)`);
+  await run(`CREATE INDEX IF NOT EXISTS idx_document_chunks_chunkIndex ON document_chunks(documentId, chunkIndex)`);
 
-  // Try to add missing column if the table already existed without it
+  // Migration: add embedding column if missing (older schema)
   try {
     const cols = await all(`PRAGMA table_info(document_chunks)`);
-    const hasEmbedding = cols?.some(c => c.name === 'embedding');
+    const hasEmbedding = cols?.some((c) => c.name === 'embedding');
     if (!hasEmbedding) {
-      await run(`ALTER TABLE document_chunks ADD COLUMN embedding TEXT`);
+      await run(`ALTER TABLE document_chunks ADD COLUMN embedding BLOB`);
     }
   } catch (e) {
     // Ignore migration errors
@@ -83,13 +136,17 @@ async function initDb() {
 
   await run(`CREATE TABLE IF NOT EXISTS chat_sessions (
     id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL DEFAULT '',
     name TEXT NOT NULL,
     lastMessage TEXT DEFAULT '',
     lastMessageAt TEXT,
     messageCount INTEGER NOT NULL DEFAULT 0,
     createdAt TEXT NOT NULL,
-    updatedAt TEXT NOT NULL
+    updatedAt TEXT NOT NULL,
+    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
   )`);
+  await ensureColumn('chat_sessions', 'user_id', "TEXT NOT NULL DEFAULT ''");
+  await run(`CREATE INDEX IF NOT EXISTS idx_chat_sessions_user_id ON chat_sessions(user_id)`);
 
   await run(`CREATE TABLE IF NOT EXISTS chat_session_documents (
     sessionId TEXT NOT NULL,
@@ -102,24 +159,32 @@ async function initDb() {
   await run(`CREATE TABLE IF NOT EXISTS chat_messages (
     id TEXT PRIMARY KEY,
     sessionId TEXT NOT NULL,
+    user_id TEXT NOT NULL DEFAULT '',
     type TEXT NOT NULL,
     content TEXT NOT NULL,
     sources TEXT,
     responseTime INTEGER,
     createdAt TEXT NOT NULL,
     updatedAt TEXT NOT NULL,
-    FOREIGN KEY(sessionId) REFERENCES chat_sessions(id) ON DELETE CASCADE
+    FOREIGN KEY(sessionId) REFERENCES chat_sessions(id) ON DELETE CASCADE,
+    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
   )`);
+  await run(`CREATE INDEX IF NOT EXISTS idx_chat_messages_sessionId ON chat_messages(sessionId)`);
+  await ensureColumn('chat_messages', 'user_id', "TEXT NOT NULL DEFAULT ''");
+  await run(`CREATE INDEX IF NOT EXISTS idx_chat_messages_user_id ON chat_messages(user_id)`);
 
   await run(`CREATE TABLE IF NOT EXISTS settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
+    user_id TEXT,
     settings_json TEXT NOT NULL,
-    updatedAt TEXT NOT NULL
+    updatedAt TEXT NOT NULL,
+    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
   )`);
+  await ensureColumn('settings', 'user_id', "TEXT");
 }
 
 function generateId(prefix = '') {
-  return prefix + Math.random().toString(36).slice(2) + Date.now().toString(36);
+  return prefix + crypto.randomUUID().replace(/-/g, '');
 }
 
 module.exports = {
@@ -127,9 +192,9 @@ module.exports = {
   run,
   get,
   all,
+  transaction,
   initDb,
   generateId,
-  dbPath
+  dbPath,
+  enableForeignKeys,
 };
-
-

@@ -5,22 +5,45 @@ const documentRoutes = require('./routes/documentRoutes');
 const chatRoutes = require('./routes/chatRoutes');
 const settingsRoutes = require('./routes/settingsRoutes');
 const dashboardRoutes = require('./routes/dashboardRoutes');
-const { initDb } = require('./db/sqlite');
+const authRoutes = require('./routes/auth');
+const { initDb, enableForeignKeys } = require('./db/sqlite');
+const { log, rateLimiter, securityHeaders, bodySanitiser } = require('./middleware/security');
 
 const app = express();
 const port = process.env.PORT || 3000;
 
-app.enable('json spaces');
+// --- Security middleware ---
+app.set('json spaces', 2);
 app.enable('strict routing');
 
-app.use(cors({}));
+// Warn early when running in production with transport security enforced but default JWT secret
+if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) {
+  log.warn('JWT_SECRET is not set — tokens are signed with the development secret. Set JWT_SECRET in production.');
+}
+
+app.use(securityHeaders);
+app.use(rateLimiter);
+// `origin: true` reflects the request Origin instead of echoing `*`, which is the
+// only valid value when `credentials: true` is enabled (browsers reject `*` with credentials).
+app.use(cors({ origin: process.env.CORS_ORIGIN || true, credentials: true }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.use(bodySanitiser);
 
-// Basic Routes
+// --- Request logging (pino, replaces verbose console.log) ---
+app.use((req, res, next) => {
+  log.info({ req: { method: req.method, url: req.url, ip: req.ip } }, 'incoming request');
+  res.on('finish', () => {
+    log.info({ res: { statusCode: res.statusCode }, req: { method: req.method, url: req.url } }, 'request completed');
+  });
+  next();
+});
+
+// Public routes
 app.use(basicRoutes);
+app.use('/api/auth', authRoutes);
 
-// API Routes
+// API Routes (auth protected via middleware inside each route file)
 app.use('/api/documents', documentRoutes);
 app.use('/api/chat-sessions', chatRoutes);
 app.use('/api/settings', settingsRoutes);
@@ -28,35 +51,35 @@ app.use('/api/dashboard', dashboardRoutes);
 
 // If no routes handled the request, it's a 404
 app.use((req, res) => {
-  res.status(404).send('Page not found.');
+  res.status(404).json({ success: false, message: 'Page not found.' });
 });
 
 // Error handling
 app.use((err, req, res, next) => {
-  console.error(`Unhandled application error: ${err.message}`);
-  console.error(err.stack);
-  res.status(500).send('There was an error serving your request.');
+  log.error({ err: err.message, stack: err.stack }, 'Unhandled application error');
+  res.status(500).json({ success: false, message: 'There was an error serving your request.' });
 });
 
 // Database connection (skip during tests)
 // Initialize SQLite schema and then start server
 initDb()
+  .then(() => enableForeignKeys())
+  .then(() => authRoutes.ensureDefaultAdmin())
   .then(() => settingsRoutes.initSettings())
   .then(() => {
     if (process.env.NODE_ENV !== 'test') {
       app.listen(port, () => {
-        console.log(`Server running at http://localhost:${port}`);
+        log.info(`Server running at http://localhost:${port}`);
       });
     }
   })
   .catch((e) => {
-    console.error('Failed to initialize SQLite DB', e);
+    log.error({ err: e.message }, 'Failed to initialize SQLite DB');
     process.exit(1);
   });
 
 app.on('error', (error) => {
-  console.error(`Server error: ${error.message}`);
-  console.error(error.stack);
+  log.error({ err: error.message, stack: error.stack }, 'Server error');
 });
 
 module.exports = app;
