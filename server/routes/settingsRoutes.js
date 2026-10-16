@@ -191,6 +191,32 @@ router.get('/effective', authenticate, (req, res) => {
   }
 });
 
+// Current in-process chat model state (loaded? supports thinking?)
+router.get('/model-status', authenticate, (req, res) => {
+  res.json(localModelService.chatModelStatus());
+});
+
+// Warm up a specific GGUF model and report its capabilities
+router.post('/load-model', authenticate, async (req, res) => {
+  try {
+    const value = (req.body || {}).value;
+    if (!value || typeof value !== 'string') {
+      return res.status(400).json({ success: false, message: 'Model path (value) is required' });
+    }
+    if (!localModelService.fileExistsSafe(value)) {
+      return res.status(404).json({ success: false, message: 'Model file not found' });
+    }
+    const status = await localModelService.preloadChatModel(value);
+    if (!status.loaded) {
+      return res.status(500).json({ success: false, message: status.error || 'Failed to load model', status });
+    }
+    res.json({ success: true, status });
+  } catch (error) {
+    log.error({ err: error.message }, 'Error loading model');
+    res.status(500).json({ success: false, message: error.message || 'Failed to load model' });
+  }
+});
+
 router.get('/models', authenticate, async (req, res) => {
   try {
     // 1) In-process local GGUF models (preferred — nothing external runs)

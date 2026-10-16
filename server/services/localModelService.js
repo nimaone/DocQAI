@@ -99,28 +99,71 @@ async function getChatModel(modelPathOverride) {
     if (chatModelCached.modelPath === modelPath) return chatModelCached.promise;
     disposeModel(chatModelCached, 'chat');
   }
-  const promise = (async () => {
+  const entry = { modelPath, promise: null, refCount: 0, loaded: false, error: null, supportsThinking: null };
+  chatModelCached = entry;
+  entry.promise = (async () => {
     try {
       const llama = await getLlama();
       const t0 = Date.now();
       const model = await llama.loadModel({ modelPath });
-      log.info({ modelPath, loadMs: Date.now() - t0, size: model.size }, 'Local chat model loaded in-process');
+      entry.loaded = true;
+      entry.supportsThinking = await detectThinkingSupport(model);
+      log.info(
+        { modelPath, loadMs: Date.now() - t0, size: model.size, supportsThinking: entry.supportsThinking },
+        'Local chat model loaded in-process'
+      );
       return model;
     } catch (err) {
       log.error({ err: err.message, modelPath }, 'Failed to load local chat model');
-      chatModelCached = null;
+      entry.loaded = false;
+      entry.error = err.message;
+      if (chatModelCached === entry) chatModelCached = null;
       return null;
     }
   })();
-  chatModelCached = { modelPath, promise, refCount: 0 };
-  try { return await promise; } finally {
-    if (chatModelCached && chatModelCachedPromiseNoop(promise)) chatModelCached = null;
+  return entry.promise;
+}
+
+/**
+ * Thinking/reasoning capability of a loaded model.
+ * node-llama-cpp drives reasoning through the chat wrapper (thought segments),
+ * not a prompt flag, so we resolve the same wrapper the chat session will use.
+ * Returns true/false, or null when it cannot be determined.
+ */
+async function detectThinkingSupport(model) {
+  try {
+    const mod = await getMod();
+    if (typeof mod.resolveChatWrapper !== 'function') return null;
+    const wrapper = mod.resolveChatWrapper(model, { warningLogs: false });
+    if (!wrapper) return null;
+    if (typeof wrapper.reasoning === 'boolean') return wrapper.reasoning; // Jinja templates
+    const segments = wrapper.settings && wrapper.settings.segments;
+    if (segments && segments.thought) return true; // explicit chain-of-thought segment
+    const name = String(wrapper.wrapperName || '').toLowerCase();
+    if (['qwen', 'deepseek', 'seed', 'harmony', 'muse'].some(n => name.includes(n))) return true;
+    return false;
+  } catch {
+    return null;
   }
 }
 
-function chatModelCachedPromiseNoop() {
-  // Never drop a successfully cached model (only lazily dispose via disposeModel)
-  return false;
+/** Current state of the in-process chat model (for the settings UI). */
+function chatModelStatus() {
+  const entry = chatModelCached;
+  const envPath = chatModelPath();
+  return {
+    activePath: fileExists(envPath) ? envPath : null,
+    modelPath: entry ? entry.modelPath : null,
+    loaded: !!(entry && entry.loaded),
+    supportsThinking: entry ? entry.supportsThinking : null,
+    error: entry ? entry.error : null,
+  };
+}
+
+/** Load a model (warm it up) and report its status + capabilities. */
+async function preloadChatModel(modelPath) {
+  await getChatModel(modelPath || undefined);
+  return chatModelStatus();
 }
 
 /** Shared embedding model. */
@@ -189,7 +232,12 @@ function chat(prompt, options = {}) {
 
       const promptOptions = { maxTokens };
       if (temperature !== undefined) promptOptions.temperature = temperature;
-      if (typeof options.think === 'boolean') promptOptions.think = options.think;
+      // node-llama-cpp has no `think` prompt flag: reasoning is bounded through the
+      // thought-token budget. 0 closes the thought segment immediately (thinking OFF);
+      // undefined lets the model's chat wrapper decide (thinking ON / default).
+      if (options.think === false) {
+        promptOptions.budgets = { thoughtTokens: 0 };
+      }
 
       // Streamed tokens are forwarded after stripping any thinking block, so the UI
       // shows only the visible answer while thinking-capable models still reason.
@@ -222,14 +270,8 @@ function chat(prompt, options = {}) {
       let answer;
       try {
         answer = await session.prompt(prompt, promptOptions);
-      } catch (e) {
-        if (typeof options.think === 'boolean') {
-          // Model/template may not support the think flag — retry without it
-          delete promptOptions.think;
-          answer = await session.prompt(prompt, promptOptions);
-        } else {
-          throw e;
-        }
+      } finally {
+        // nothing to retry: reasoning is controlled via the thought-token budget
       }
       // Always strip a trace block from the final saved answer
       const rawAnswer = String(answer || '');
@@ -239,8 +281,8 @@ function chat(prompt, options = {}) {
       try { await context.dispose(); } catch { /* ignore */ }
       return cleaned;
     } finally {
+      // Keep the model warm between requests (only unloaded when switching paths)
       chatModelCached.refCount -= 1;
-      disposeModel(chatModelCached, 'chat');
     }
   });
 }
@@ -266,8 +308,8 @@ function embed(text) {
       norm = Math.sqrt(norm) || 1;
       return v.map(x => x / norm);
     } finally {
+      // Keep the embedding model warm between requests
       embedModelCached.refCount -= 1;
-      disposeModel(embedModelCached, 'embed');
     }
   });
 }
@@ -392,4 +434,6 @@ module.exports = {
   chatModelPath,
   embedModelPath,
   fileExistsSafe,
+  chatModelStatus,
+  preloadChatModel,
 };

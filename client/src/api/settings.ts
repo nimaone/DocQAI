@@ -63,6 +63,36 @@ export const getEffectiveModels = async () => {
   }
 }
 
+// Description: Current in-process chat model state (loaded + thinking capability)
+// Endpoint: GET /api/settings/model-status
+export interface ModelStatus {
+  activePath?: string | null
+  modelPath?: string | null
+  loaded: boolean
+  supportsThinking?: boolean | null
+  error?: string | null
+}
+
+export const getModelStatus = async (): Promise<ModelStatus> => {
+  try {
+    const response = await api.get('/settings/model-status');
+    return response.data;
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
+  }
+}
+
+// Description: Warm up (load) a GGUF model and return its capabilities
+// Endpoint: POST /api/settings/load-model
+export const loadModel = async (value: string): Promise<{ success: boolean; status: ModelStatus }> => {
+  try {
+    const response = await api.post('/settings/load-model', { value });
+    return response.data;
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
+  }
+}
+
 // Description: Get available models
 // Endpoint: GET /api/settings/models
 // Request: {}

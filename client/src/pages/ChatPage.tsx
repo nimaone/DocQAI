@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react"
-import { Send, Bot, User, FileText, Clock, Zap, Brain, Database, AlertTriangle, Paperclip } from "lucide-react"
+import { Send, Bot, User, FileText, Clock, Zap, Brain, Database, AlertTriangle, Paperclip, Loader2 } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -11,7 +11,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { getChatSessionMessages, sendMessageToSession, sendMessageStream } from "@/api/chat"
 import { getDocuments } from "@/api/documents"
-import { getSettings, getAvailableModels, getEffectiveModels, updateSetting } from "@/api/settings"
+import { getSettings, getAvailableModels, getEffectiveModels, updateSetting, getModelStatus, loadModel, type ModelStatus } from "@/api/settings"
 import { useSessions } from "@/context/SessionContext"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
@@ -87,6 +87,8 @@ export function ChatPage() {
   const [settings, setSettings] = useState<{ modelName?: string; embeddingModel?: string } | null>(null)
   const [effective, setEffective] = useState<{ chatModel?: string | null; embeddingModel?: string | null } | null>(null)
   const [localModels, setLocalModels] = useState<LocalModel[]>([])
+  const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null)
+  const [loadingModelPath, setLoadingModelPath] = useState<string | null>(null)
   const savedPrefs = useRef(loadComposerPrefs())
   const [useRag, setUseRag] = useState(savedPrefs.current.useRag ?? true)
   const [thinkMode, setThinkMode] = useState(savedPrefs.current.think ?? false)
@@ -105,6 +107,7 @@ export function ChatPage() {
     loadDocuments()
     loadSettings()
     loadModelList()
+    loadModelStatus()
   }, [])
 
   // Persist composer preferences across reloads (toggles + document selection)
@@ -152,7 +155,16 @@ export function ChatPage() {
     }
   }
 
-    const loadSettings = async () => {
+  const loadModelStatus = async () => {
+    try {
+      const status = await getModelStatus()
+      setModelStatus(status)
+    } catch (error) {
+      console.error("Error loading model status:", error)
+    }
+  }
+
+  const loadSettings = async () => {
     try {
       const response = await getSettings()
       setSettings(response.settings)
@@ -221,12 +233,29 @@ export function ChatPage() {
   }, [])
 
   const applyModel = async (name: string) => {
+    setLoadingModelPath(name)
     try {
       await updateSetting('modelName', name)
       await updateSetting('llmProvider', 'local')
       setSettings(prev => prev ? { ...prev, modelName: name } : prev)
       setEffective(prev => ({ ...prev, chatModel: name }))
-      toast({ title: t('chat.modelChanged'), description: basename(name) })
+      // Warm the model up so the UI can show it loaded (+ its capabilities)
+      try {
+        const res = await loadModel(name)
+        setModelStatus(res.status)
+        if (res.status.supportsThinking === false) {
+          setThinkMode(false)
+        }
+        toast({ title: t('chat.modelChanged'), description: basename(name) })
+      } catch (loadErr) {
+        console.error("Error loading model:", loadErr)
+        await loadModelStatus()
+        toast({
+          title: t('common.error'),
+          description: t('chat.failedToLoadModel', { defaultValue: 'Failed to load the model' }),
+          variant: "destructive",
+        })
+      }
     } catch (error) {
       console.error("Error switching model:", error)
       toast({
@@ -234,6 +263,8 @@ export function ChatPage() {
         description: t('chat.failedToSwitchModel'),
         variant: "destructive",
       })
+    } finally {
+      setLoadingModelPath(null)
     }
   }
 
@@ -243,7 +274,7 @@ export function ChatPage() {
     const question = input.trim()
     setInput("")
     setLoading(true)
-    const think = thinkModeRef.current
+    const think = thinkModeRef.current && modelStatus?.supportsThinking !== false
 
     try {
       let sessId = activeSessionId
@@ -389,16 +420,31 @@ export function ChatPage() {
     ? settings!.modelName!
     : (effective?.chatModel || '')
   const effectiveChatLabel = activeChatModelName ? basename(activeChatModelName) : t('chat.selectModel')
+  const thinkingSupported = modelStatus?.supportsThinking !== false
+  const isModelLoaded = (path: string) => !!modelStatus?.loaded && modelStatus?.modelPath === path
 
-  const togglePill = (on: boolean, onClick: () => void, label: string, title?: string) => (
+  const statusDot = (loaded: boolean, loading: boolean) => {
+    if (loading) return <Loader2 className="h-3 w-3 animate-spin text-muted-foreground shrink-0" />
+    return (
+      <span
+        className={cn("h-2 w-2 rounded-full shrink-0", loaded ? "bg-green-500" : "bg-muted-foreground/30")}
+        title={loaded ? t('chat.modelLoaded', { defaultValue: 'Model loaded' }) : undefined}
+      />
+    )
+  }
+
+  const togglePill = (on: boolean, onClick: () => void, label: string, title?: string, disabled = false) => (
     <button
-      onClick={onClick}
-      title={title}
+      onClick={disabled ? undefined : onClick}
+      title={disabled ? t('chat.modelNotSupportThinking', { defaultValue: 'This model does not support thinking' }) : title}
+      disabled={disabled}
       className={cn(
         "px-2.5 py-1 rounded-full text-xs font-medium border transition-colors",
-        on
-          ? "bg-primary/10 text-primary border-primary/30 hover:bg-primary/20"
-          : "bg-transparent text-muted-foreground border-border hover:bg-accent"
+        disabled
+          ? "bg-transparent text-muted-foreground/40 border-border/50 cursor-not-allowed line-through"
+          : on
+            ? "bg-primary/10 text-primary border-primary/30 hover:bg-primary/20"
+            : "bg-transparent text-muted-foreground border-border hover:bg-accent"
       )}
     >
       {label} {on ? "ON" : "OFF"}
@@ -547,6 +593,7 @@ export function ChatPage() {
                     className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border border-border bg-transparent text-muted-foreground hover:bg-accent transition-colors max-w-52"
                   >
                     <Brain className="h-3.5 w-3.5 text-primary shrink-0" />
+                    {activeChatModelName && statusDot(isModelLoaded(activeChatModelName), loadingModelPath === activeChatModelName)}
                     <span className="truncate">{effectiveChatLabel}</span>
                   </button>
                 </DropdownMenuTrigger>
@@ -556,8 +603,9 @@ export function ChatPage() {
                       <DropdownMenuItem
                         key={m.name}
                         onClick={() => applyModel(m.name)}
-                        className={cn(settings?.modelName === m.name && "bg-accent")}
+                        className={cn("gap-2", settings?.modelName === m.name && "bg-accent")}
                       >
+                        {statusDot(isModelLoaded(m.name), loadingModelPath === m.name)}
                         <span className="truncate">{basename(m.name)}</span>
                         {m.size && <span className="ms-auto text-xs text-muted-foreground">{m.size}</span>}
                       </DropdownMenuItem>
@@ -569,7 +617,7 @@ export function ChatPage() {
               </DropdownMenu>
 
               {togglePill(useRag, () => setUseRag(!useRag), "RAG", t('chat.ragMode'))}
-              {togglePill(thinkMode, () => setThinkMode(!thinkMode), t('chat.think'), t('chat.thinkMode'))}
+              {togglePill(thinkMode && thinkingSupported, () => setThinkMode(!thinkMode), t('chat.think'), t('chat.thinkMode'), !thinkingSupported)}
               {togglePill(streamMode, () => setStreamMode(!streamMode), t('chat.stream'), t('chat.streamMode'))}
 
               {effective?.embeddingModel && useRag && (
