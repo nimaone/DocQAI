@@ -104,6 +104,17 @@ export const loadModel = async (value: string): Promise<{ success: boolean; stat
   }
 }
 
+// Description: Release a loaded model from memory (chat or embedding)
+// Endpoint: POST /api/settings/unload-model
+export const unloadModel = async (kind: "chat" | "embed" = "chat"): Promise<{ success: boolean; loaded?: boolean; busy?: boolean; modelPath?: string | null }> => {
+  try {
+    const response = await api.post('/settings/unload-model', { kind });
+    return response.data;
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
+  }
+}
+
 // Description: Get available models
 // Endpoint: GET /api/settings/models
 // Request: {}

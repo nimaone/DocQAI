@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react"
-import { Send, Bot, User, FileText, Clock, Zap, Brain, Database, AlertTriangle, Paperclip, Loader2 } from "lucide-react"
+import { Send, Bot, User, FileText, Clock, Zap, Brain, Database, AlertTriangle, Paperclip, Loader2, Power } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -11,7 +11,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { getChatSessionMessages, sendMessageToSession, sendMessageStream } from "@/api/chat"
 import { getDocuments } from "@/api/documents"
-import { getSettings, getAvailableModels, getEffectiveModels, updateSetting, getModelStatus, loadModel, type ModelStatus } from "@/api/settings"
+import { getSettings, getAvailableModels, getEffectiveModels, updateSetting, getModelStatus, loadModel, unloadModel, type ModelStatus } from "@/api/settings"
 import { useSessions } from "@/context/SessionContext"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
@@ -89,6 +89,7 @@ export function ChatPage() {
   const [localModels, setLocalModels] = useState<LocalModel[]>([])
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null)
   const [loadingModelPath, setLoadingModelPath] = useState<string | null>(null)
+  const [unloadingModel, setUnloadingModel] = useState(false)
   const savedPrefs = useRef(loadComposerPrefs())
   const [useRag, setUseRag] = useState(savedPrefs.current.useRag ?? true)
   const [thinkMode, setThinkMode] = useState(savedPrefs.current.think ?? false)
@@ -265,6 +266,34 @@ export function ChatPage() {
       })
     } finally {
       setLoadingModelPath(null)
+    }
+  }
+
+  const handleUnloadModel = async () => {
+    setUnloadingModel(true)
+    try {
+      const res = await unloadModel("chat")
+      await loadModelStatus()
+      if (res.busy) {
+        toast({
+          title: t('chat.modelUnloadQueued', { defaultValue: t('settings.modelUnloadQueued') }),
+          description: t('chat.modelUnloadQueuedDescription', { defaultValue: t('settings.modelUnloadQueuedDescription') }),
+        })
+      } else {
+        toast({
+          title: t('common.success'),
+          description: t('chat.modelUnloaded', { defaultValue: t('settings.modelUnloaded') }),
+        })
+      }
+    } catch (error) {
+      console.error("Error unloading model:", error)
+      toast({
+        title: t('common.error'),
+        description: t('settings.unloadModelFailed'),
+        variant: "destructive",
+      })
+    } finally {
+      setUnloadingModel(false)
     }
   }
 
@@ -612,6 +641,20 @@ export function ChatPage() {
                     ))
                   ) : (
                     <div className="px-2 py-1.5 text-sm text-muted-foreground">{t('chat.noLocalModels')}</div>
+                  )}
+                  {modelStatus?.loaded && (
+                    <div className="border-t border-border pt-1 mt-1">
+                      <DropdownMenuItem
+                        onClick={handleUnloadModel}
+                        disabled={unloadingModel}
+                        className={cn("gap-2 text-amber-600 dark:text-amber-400 focus:text-amber-600 dark:focus:text-amber-400")}
+                      >
+                        {unloadingModel
+                          ? <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                          : <Power className="h-4 w-4 shrink-0" />}
+                        <span className="truncate">{t('chat.unloadModel')}</span>
+                      </DropdownMenuItem>
+                    </div>
                   )}
                 </DropdownMenuContent>
               </DropdownMenu>

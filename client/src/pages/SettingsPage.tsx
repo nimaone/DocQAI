@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react"
-import { Save, Brain, Database, Sliders, Shield, Download, Upload, Globe, Palette, FileText, Search, Settings2, CircleCheck, Sparkles } from "lucide-react"
+import { Save, Brain, Database, Sliders, Shield, Download, Upload, Globe, Palette, FileText, Search, Settings2, CircleCheck, Sparkles, Power, Loader2 } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -11,7 +11,7 @@ import { Separator } from "@/components/ui/separator"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useTheme } from "@/components/ui/theme-provider"
-import { getSettings, updateSettings, getAvailableModels, getModelStatus, type SettingsPayload, type ModelStatus } from "@/api/settings"
+import { getSettings, updateSettings, getAvailableModels, getModelStatus, unloadModel, type SettingsPayload, type ModelStatus } from "@/api/settings"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
 
@@ -57,6 +57,7 @@ export function SettingsPage() {
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [unloading, setUnloading] = useState(false)
   const importInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -133,6 +134,35 @@ export function SettingsPage() {
       title: t('common.success'),
       description: t('settings.settingsExported'),
     })
+  }
+
+  const unloadLoadedModel = async () => {
+    setUnloading(true)
+    try {
+      const res = await unloadModel("chat")
+      const status = await getModelStatus().catch(() => null)
+      setModelStatus(status)
+      if (res.busy) {
+        toast({
+          title: t('settings.modelUnloadQueued'),
+          description: t('settings.modelUnloadQueuedDescription'),
+        })
+      } else {
+        toast({
+          title: t('common.success'),
+          description: t('settings.modelUnloaded'),
+        })
+      }
+    } catch (error) {
+      console.error("Error unloading model:", error)
+      toast({
+        title: t('common.error'),
+        description: t('settings.unloadModelFailed'),
+        variant: "destructive",
+      })
+    } finally {
+      setUnloading(false)
+    }
   }
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -333,6 +363,16 @@ export function SettingsPage() {
                       {t('settings.modelDefaultsActive')}
                     </Badge>
                   )}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="ms-auto shrink-0 h-7 text-xs border-amber-500/40 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10"
+                    disabled={unloading}
+                    onClick={unloadLoadedModel}
+                  >
+                    {unloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Power className="h-3.5 w-3.5 ms-1" />}
+                    {t('settings.unloadModel')}
+                  </Button>
                 </div>
               )}
 

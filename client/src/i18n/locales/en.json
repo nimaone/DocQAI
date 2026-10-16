@@ -149,7 +149,11 @@
     "stream": "Stream",
     "modelLoaded": "Model loaded",
     "modelNotSupportThinking": "This model does not support thinking",
-    "failedToLoadModel": "Failed to load the model"
+    "failedToLoadModel": "Failed to load the model",
+    "unloadModel": "Unload from memory",
+    "modelUnloaded": "Model unloaded from memory",
+    "modelUnloadQueued": "Unload scheduled",
+    "modelUnloadQueuedDescription": "The model is answering a message right now; it will be released as soon as that finishes."
   },
   "settings": {
     "title": "Settings",
@@ -235,6 +239,7 @@
     "settingsExported": "Settings exported successfully",
     "settingsImported": "Settings imported successfully",
     "importFailed": "Failed to import settings",
+    "unloadModelFailed": "Failed to unload the model",
     "invalidSettingsFile": "Invalid settings file"
   },
   "upload": {

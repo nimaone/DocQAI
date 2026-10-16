@@ -252,6 +252,20 @@ router.post('/load-model', authenticate, async (req, res) => {
   }
 });
 
+// Unload the in-process model from memory (chat / embedding)
+router.post('/unload-model', authenticate, (req, res) => {
+  const kind = ((req.body || {}).kind || 'chat').toLowerCase();
+  try {
+    if (kind === 'embed' || kind === 'embedding') {
+      return res.json({ success: true, kind, ...localModelService.unloadEmbedModel() });
+    }
+    return res.json({ success: true, kind: 'chat', ...localModelService.unloadChatModel() });
+  } catch (error) {
+    log.error({ err: error.message }, 'Error unloading model');
+    res.status(500).json({ success: false, message: error.message || 'Failed to unload model' });
+  }
+});
+
 router.get('/models', authenticate, async (req, res) => {
   try {
     // 1) In-process local GGUF models (preferred — nothing external runs)

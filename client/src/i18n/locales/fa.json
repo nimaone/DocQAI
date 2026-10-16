@@ -150,7 +150,11 @@
     "stream": "استریم",
     "modelLoaded": "مدل بارگذاری شد",
     "modelNotSupportThinking": "این مدل از حالت تفکر پشتیبانی نمی‌کند",
-    "failedToLoadModel": "بارگذاری مدل ناموفق بود"
+    "failedToLoadModel": "بارگذاری مدل ناموفق بود",
+    "unloadModel": "خروج از حافظه",
+    "modelUnloaded": "مدل از حافظه خارج شد",
+    "modelUnloadQueued": "خروج زمان‌بندی شد",
+    "modelUnloadQueuedDescription": "مدل در حال پاسخ به یک پیام است؛ به‌محض پایان آن از حافظه خارج می‌شود."
   },
   "settings": {
     "title": "تنظیمات",
@@ -236,6 +240,7 @@
     "settingsExported": "تنظیمات با موفقیت خروجی گرفته شد",
     "settingsImported": "تنظیمات با موفقیت وارد شد",
     "importFailed": "وارد کردن تنظیمات ناموفق بود",
+    "unloadModelFailed": "خروج مدل از حافظه ناموفق بود",
     "invalidSettingsFile": "فایل تنظیمات نامعتبر است"
   },
   "upload": {

@@ -22,7 +22,7 @@ const THINK_CLOSE = '<' + '/think>';
 
 let llamaPromise = null;
 let llamaModPromise = null;
-let chatModelCached = null;   // {modelPath, promise, refCount}
+let chatModelCached = null;   // {modelPath, promise, refCount, pendingUnload}
 let embedModelCached = null;  // {modelPath, promise, refCount}
 
 // Read lazily so .env values are honoured regardless of import order
@@ -89,6 +89,38 @@ function disposeModel(cached, kind) {
     .catch(() => {});
   if (kind === 'chat') chatModelCached = null;
   else embedModelCached = null;
+}
+
+/**
+ * Explicit "unload model from memory" (settings / chat UI).
+ * A chat currently running holds the model: in that case we mark it for
+ * unload and it is released right after the current request finishes.
+ */
+function unloadChatModel() {
+  const entry = chatModelCached;
+  if (!entry) return chatModelStatus();
+  if (entry.refCount > 0) {
+    entry.pendingUnload = true;
+    const status = chatModelStatus();
+    return { ...status, busy: true, pendingUnload: true };
+  }
+  entry.promise
+    .then(model => model && model.dispose().catch(() => {}))
+    .catch(() => {});
+  if (chatModelCached === entry) chatModelCached = null;
+  const status = chatModelStatus();
+  return { ...status, busy: false };
+}
+
+/** Same for the embedding model (never marked busy — embeddings are quick). */
+function unloadEmbedModel() {
+  const entry = embedModelCached;
+  disposeModel(entry, 'embed');
+  const p = embedModelPath();
+  return {
+    wasLoaded: !!entry,
+    availablePath: fileExists(p) ? p : null,
+  };
 }
 
 /** Shared chat model (loaded once, reused for all requests). */
@@ -324,8 +356,15 @@ function chat(prompt, options = {}) {
       try { await context.dispose(); } catch { /* ignore */ }
       return cleaned;
     } finally {
-      // Keep the model warm between requests (only unloaded when switching paths)
-      chatModelCached.refCount -= 1;
+      // Keep the model warm between requests unless the user asked to unload it
+      const cur = chatModelCached;
+      if (cur) cur.refCount -= 1;
+      if (cur && cur.pendingUnload && cur.refCount <= 0) {
+        chatModelCached = null;
+        cur.promise
+          .then(m => m && m.dispose().catch(() => {}))
+          .catch(() => {});
+      }
     }
   });
 }
@@ -485,4 +524,6 @@ module.exports = {
   fileExistsSafe,
   chatModelStatus,
   preloadChatModel,
+  unloadChatModel,
+  unloadEmbedModel,
 };
