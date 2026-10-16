@@ -172,6 +172,11 @@ class ChatService {
       log.info({ provider, model, stream: typeof opts.onChunk === 'function' }, 'Sending RAG request');
       const response = await sendLLMRequest(provider, model, prompt, {
         temperature: settings.temperature,
+        topP: settings.topP,
+        topK: settings.topK,
+        minP: settings.minP,
+        repeatPenalty: settings.repeatPenalty,
+        useModelDefaults: settings.useModelDefaults,
         maxTokens: settings.responseMaxLength,
         ollamaUrl: process.env.OLLAMA_URL,
         onChunk: opts.onChunk,
@@ -194,6 +199,11 @@ class ChatService {
       log.info({ provider, model }, 'Sending non-RAG request');
       const response = await sendLLMRequest(provider, model, prompt, {
         temperature: settings.temperature,
+        topP: settings.topP,
+        topK: settings.topK,
+        minP: settings.minP,
+        repeatPenalty: settings.repeatPenalty,
+        useModelDefaults: settings.useModelDefaults,
         maxTokens: settings.responseMaxLength,
         ollamaUrl: process.env.OLLAMA_URL,
         onChunk: opts.onChunk,

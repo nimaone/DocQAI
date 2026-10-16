@@ -99,7 +99,7 @@ async function getChatModel(modelPathOverride) {
     if (chatModelCached.modelPath === modelPath) return chatModelCached.promise;
     disposeModel(chatModelCached, 'chat');
   }
-  const entry = { modelPath, promise: null, refCount: 0, loaded: false, error: null, supportsThinking: null };
+  const entry = { modelPath, promise: null, refCount: 0, loaded: false, error: null, supportsThinking: null, info: null };
   chatModelCached = entry;
   entry.promise = (async () => {
     try {
@@ -108,8 +108,9 @@ async function getChatModel(modelPathOverride) {
       const model = await llama.loadModel({ modelPath });
       entry.loaded = true;
       entry.supportsThinking = await detectThinkingSupport(model);
+      entry.info = pickModelInfo(model);
       log.info(
-        { modelPath, loadMs: Date.now() - t0, size: model.size, supportsThinking: entry.supportsThinking },
+        { modelPath, loadMs: Date.now() - t0, size: model.size, supportsThinking: entry.supportsThinking, arch: entry.info && entry.info.arch },
         'Local chat model loaded in-process'
       );
       return model;
@@ -147,6 +148,32 @@ async function detectThinkingSupport(model) {
   }
 }
 
+/**
+ * The model's own profile, straight from its GGUF metadata: name, family and
+ * the context length it was trained for. Used as per-model defaults by the UI.
+ */
+function pickModelInfo(model) {
+  try {
+    const fi = model && model.fileInfo;
+    const arch = fi && fi.metadata && fi.metadata.general && fi.metadata.general.architecture || null;
+    const archMeta = arch && fi.metadata[arch];
+    const metaCtx = archMeta && archMeta.context_length != null ? Number(archMeta.context_length) : null;
+    return {
+      name: fi && fi.metadata && fi.metadata.general && fi.metadata.general.name || path.basename(modelPathOf(model)),
+      arch: arch ? String(arch) : null,
+      trainContextSize: model.trainContextSize || null,
+      contextLength: Number.isFinite(metaCtx) && metaCtx > 0 ? metaCtx : (model.trainContextSize || null),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function modelPathOf(model) {
+  // LlamaModel keeps its source path; fall back to the cached entry
+  try { return model.path || model.modelPath || ''; } catch { return ''; }
+}
+
 /** Current state of the in-process chat model (for the settings UI). */
 function chatModelStatus() {
   const entry = chatModelCached;
@@ -156,6 +183,7 @@ function chatModelStatus() {
     modelPath: entry ? entry.modelPath : null,
     loaded: !!(entry && entry.loaded),
     supportsThinking: entry ? entry.supportsThinking : null,
+    info: entry ? entry.info : null,
     error: entry ? entry.error : null,
   };
 }
@@ -227,11 +255,26 @@ function chat(prompt, options = {}) {
         : 'You are a helpful assistant. Always answer in the same language as the user question.';
       const session = new LlamaChatSession({ contextSequence: context.getSequence(), systemPrompt });
 
-      const temperature = clampTemp(options.temperature);
-      const maxTokens = clampInt(options.maxTokens, 1, 4096) || 1024;
+      // Sampling params. When `useModelDefaults` is on we leave everything to
+      // the engine/chat-template defaults of the loaded model (the model's own
+      // recommendations); explicit user values are only applied when the user
+      // opts out of model defaults in settings.
+      const useModelDefaults = options.useModelDefaults !== false;
+      const maxTokens = clampInt(options.maxTokens, 1, 16000) || 1024;
 
       const promptOptions = { maxTokens };
-      if (temperature !== undefined) promptOptions.temperature = temperature;
+      if (!useModelDefaults) {
+        const temperature = clampTemp(options.temperature);
+        if (temperature !== undefined) promptOptions.temperature = temperature;
+        const topP = clamp01(options.topP);
+        if (topP !== undefined) promptOptions.topP = topP;
+        const minP = clamp01(options.minP);
+        if (minP !== undefined) promptOptions.minP = minP;
+        const topK = parseInt(options.topK, 10);
+        if (Number.isFinite(topK) && topK >= 1) promptOptions.topK = Math.min(200, topK);
+        const repeatPenalty = Number(options.repeatPenalty);
+        if (Number.isFinite(repeatPenalty) && repeatPenalty >= 1) promptOptions.repeatPenalty = Math.min(2, repeatPenalty);
+      }
       // node-llama-cpp has no `think` prompt flag: reasoning is bounded through the
       // thought-token budget. 0 closes the thought segment immediately (thinking OFF);
       // undefined lets the model's chat wrapper decide (thinking ON / default).
@@ -356,6 +399,12 @@ function clampTemp(t) {
   const n = Number(t);
   if (!Number.isFinite(n)) return undefined;
   return Math.min(2, Math.max(0, n));
+}
+
+function clamp01(n) {
+  const x = Number(n);
+  if (!Number.isFinite(x)) return undefined;
+  return Math.min(1, Math.max(0, x));
 }
 
 function clampInt(n, min, max) {

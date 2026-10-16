@@ -27,6 +27,11 @@ export interface SettingsPayload {
   similarityThreshold?: number
   responseMaxLength?: number
   temperature?: number
+  topP?: number
+  topK?: number
+  minP?: number
+  repeatPenalty?: number
+  useModelDefaults?: boolean
   enableStreaming?: boolean
   enableCaching?: boolean
   storageLocation?: string
@@ -70,6 +75,12 @@ export interface ModelStatus {
   modelPath?: string | null
   loaded: boolean
   supportsThinking?: boolean | null
+  info?: {
+    name?: string
+    arch?: string | null
+    trainContextSize?: number | null
+    contextLength?: number | null
+  } | null
   error?: string | null
 }
 

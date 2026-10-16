@@ -16,6 +16,11 @@ const DEFAULT_SETTINGS = {
   similarityThreshold: 0.7,
   responseMaxLength: 2000,
   temperature: 0.7,
+  topP: 0.95,
+  topK: 40,
+  minP: 0.05,
+  repeatPenalty: 1.1,
+  useModelDefaults: true,
   enableStreaming: true,
   enableCaching: true,
   storageLocation: 'data'
@@ -54,6 +59,36 @@ function validateSetting(key, value) {
     case 'temperature': {
       if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 2) {
         return 'temperature must be a number between 0 and 2';
+      }
+      return null;
+    }
+    case 'topP': {
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
+        return 'topP must be a number between 0 and 1';
+      }
+      return null;
+    }
+    case 'topK': {
+      if (!Number.isInteger(value) || value < 1 || value > 100) {
+        return 'topK must be an integer between 1 and 100';
+      }
+      return null;
+    }
+    case 'minP': {
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
+        return 'minP must be a number between 0 and 1';
+      }
+      return null;
+    }
+    case 'repeatPenalty': {
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 1 || value > 2) {
+        return 'repeatPenalty must be a number between 1 and 2';
+      }
+      return null;
+    }
+    case 'useModelDefaults': {
+      if (typeof value !== 'boolean') {
+        return 'useModelDefaults must be a boolean';
       }
       return null;
     }
