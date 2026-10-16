@@ -240,7 +240,10 @@
     "settingsImported": "Settings imported successfully",
     "importFailed": "Failed to import settings",
     "unloadModelFailed": "Failed to unload the model",
-    "invalidSettingsFile": "Invalid settings file"
+    "invalidSettingsFile": "Invalid settings file",
+    "systemPrompt": "System Prompt",
+    "systemPromptDescription": "Main instruction sent to the language model for every chat.",
+    "systemPromptPlaceholder": "You are a helpful assistant..."
   },
   "upload": {
     "title": "Upload Documents",

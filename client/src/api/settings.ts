@@ -19,7 +19,7 @@ export const getSettings = async () => {
 // Response: { success: boolean, message: string }
 export interface SettingsPayload {
   modelName?: string
-  llmProvider?: "auto" | "local" | "ollama" | "openai" | "anthropic"
+  llmProvider?: "auto" | "local" | "llamacpp" | "ollama" | "openai" | "anthropic"
   embeddingModel?: string
   chunkSize?: number
   chunkOverlap?: number
@@ -35,6 +35,7 @@ export interface SettingsPayload {
   enableStreaming?: boolean
   enableCaching?: boolean
   storageLocation?: string
+  systemPrompt?: string
 }
 
 // Description: Update a single setting

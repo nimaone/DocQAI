@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
+import { Textarea } from "@/components/ui/textarea"
 import { Separator } from "@/components/ui/separator"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -17,7 +18,7 @@ import { useTranslation } from "react-i18next"
 
 interface Settings {
   modelName: string
-  llmProvider: "auto" | "local" | "ollama" | "openai" | "anthropic"
+  llmProvider: "auto" | "local" | "llamacpp" | "ollama" | "openai" | "anthropic"
   embeddingModel: string
   chunkSize: number
   chunkOverlap: number
@@ -33,6 +34,7 @@ interface Settings {
   enableStreaming: boolean
   enableCaching: boolean
   storageLocation: string
+  systemPrompt: string
 }
 
 interface Model {
@@ -68,7 +70,7 @@ export function SettingsPage() {
   const loadSettings = async () => {
     try {
       const response = await getSettings()
-      setSettings(response.settings)
+      setSettings({ ...response.settings, systemPrompt: response.settings.systemPrompt ?? "" })
     } catch (error) {
       console.error("Error loading settings:", error)
       toast({
@@ -438,6 +440,7 @@ export function SettingsPage() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="local">local (in-process)</SelectItem>
+                      <SelectItem value="llamacpp">llamacpp (external server)</SelectItem>
                       <SelectItem value="auto">auto</SelectItem>
                       <SelectItem value="ollama">ollama</SelectItem>
                       <SelectItem value="openai">openai</SelectItem>
@@ -730,6 +733,20 @@ export function SettingsPage() {
                   checked={settings.enableCaching}
                   onCheckedChange={(checked) => updateSetting("enableCaching", checked)}
                 />
+              </div>
+
+              <Separator />
+
+              <div className="space-y-2">
+                <Label htmlFor="systemPrompt">{t('settings.systemPrompt')}</Label>
+                <Textarea
+                  id="systemPrompt"
+                  rows={6}
+                  value={settings.systemPrompt}
+                  onChange={(e) => updateSetting("systemPrompt", e.target.value)}
+                  placeholder={t('settings.systemPromptPlaceholder')}
+                />
+                <p className="text-xs text-muted-foreground">{t('settings.systemPromptDescription')}</p>
               </div>
 
               <Separator />

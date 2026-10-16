@@ -266,17 +266,22 @@ function resolveProvider(settings) {
 }
 
 function buildRagPrompt(question, sources, history) {
-  const historyText = formatHistory(history);
-  const contextText = truncateContext(
-    sources.map((s, i) => `[Source ${i + 1} — ${s.documentName}]\n${s.content}`).join('\n\n')
-  );
-
-  return `You are a helpful assistant that answers questions using ONLY the provided document context.
+  const settings = safeSettings();
+  const promptKeys = Array.from(new Set(['systemPrompt', ...Object.keys(settings || {}).filter(k => /prompt/i.test(k))]));
+  const firstPromptKey = promptKeys.find(k => typeof settings[k] === 'string' && settings[k].trim());
+  const systemPrompt = firstPromptKey ? settings[firstPromptKey]
+    : `You are a helpful assistant that answers questions using ONLY the provided document context.
 Rules:
 - Answer in the same language as the question.
 - Base your answer strictly on the Context below. If the context doesn't contain the answer, say so explicitly.
-- Cite the sources you used with markers like [Source 1], [Source 2].
-${historyText ? `\nConversation history (for follow-up context only, not as factual source):\n${historyText}\n` : ''}
+- Cite the sources you used with markers like [Source 1], [Source 2].`;
+  const historyText = formatHistory(history);
+  const contextText = truncateContext(
+    sources.map((s, i) => `[Source ${i + 1} — ${s.documentName}]\n${s.content}`).join('\\n\\n')
+  );
+
+  return `${systemPrompt}
+${historyText ? `\\nConversation history (for follow-up context only, not as factual source):\\n${historyText}\\n` : ''}
 Context:
 ${contextText}
 
@@ -286,8 +291,17 @@ Answer:`;
 }
 
 function buildPlainPrompt(question, history) {
+  const settings = safeSettings();
+  const promptKeys = Array.from(new Set(['systemPrompt', ...Object.keys(settings || {}).filter(k => /prompt/i.test(k))]));
+  const firstPromptKey = promptKeys.find(k => typeof settings[k] === 'string' && settings[k].trim());
+  const systemPrompt = firstPromptKey ? settings[firstPromptKey]
+    : 'You are a helpful assistant. Answer the following question to the best of your ability:';
   const historyText = formatHistory(history);
-  return `${historyText ? `Conversation history:\n${historyText}\n\n` : ''}Answer the following question to the best of your ability:\n\nQuestion: ${question}\n\nAnswer:`;
+  return `${systemPrompt}
+${historyText ? `Conversation history:\n${historyText}\n\n` : ''}
+Question: ${question}
+
+Answer:`;
 }
 
 function formatHistory(history) {

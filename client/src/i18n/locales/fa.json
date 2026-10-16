@@ -241,7 +241,10 @@
     "settingsImported": "تنظیمات با موفقیت وارد شد",
     "importFailed": "وارد کردن تنظیمات ناموفق بود",
     "unloadModelFailed": "خروج مدل از حافظه ناموفق بود",
-    "invalidSettingsFile": "فایل تنظیمات نامعتبر است"
+    "invalidSettingsFile": "فایل تنظیمات نامعتبر است",
+    "systemPrompt": "پرامپت سیستم",
+    "systemPromptDescription": "دستورالعمل اصلی که برای هر گفتگو به مدل زبانی ارسال می‌شود.",
+    "systemPromptPlaceholder": "شما یک دستیار مفید هستید..."
   },
   "upload": {
     "title": "آپلود اسناد",

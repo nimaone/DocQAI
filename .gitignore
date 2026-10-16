@@ -10,3 +10,9 @@ server/uploads/*
 !server/uploads/.gitkeep
 server/data/*.sqlite3
 client/dist/
+
+# Local ML models
+models/
+
+# llama.cpp server binaries
+llama-server/

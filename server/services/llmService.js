@@ -6,6 +6,7 @@ const localModelService = require('./localModelService');
 dotenv.config();
 
 const DEFAULT_OLLAMA_URL = 'http://localhost:11434';
+const DEFAULT_LLAMA_CPP_URL = 'http://127.0.0.1:8080';
 const LOCAL_LLM_PROVIDER = (process.env.LLM_PROVIDER || 'auto').toLowerCase();
 const LOCAL_FALLBACK = true;
 const MAX_RETRIES = 3;
@@ -140,6 +141,37 @@ async function sendRequestToOllama(model, message, ollamaUrl = DEFAULT_OLLAMA_UR
   }
 }
 
+async function sendRequestToLlamaCpp(model, message, options = {}) {
+  const baseUrl = (process.env.LLAMA_CPP_URL || DEFAULT_LLAMA_CPP_URL).replace(/\/+$/, '');
+  const body = {
+    model: model || 'local',
+    messages: [{ role: 'user', content: message }],
+    max_tokens: clampMaxTokens(options.maxTokens, 1024),
+    stream: false,
+  };
+  const temperature = clampTemperature(options.temperature);
+  if (temperature !== undefined) body.temperature = temperature;
+  if (typeof options.topP === 'number') body.top_p = options.topP;
+
+  for (let i = 0; i < MAX_RETRIES; i++) {
+    try {
+      log.info({ model, promptChars: message.length }, 'Sending request to llama.cpp server');
+      const response = await axios.post(`${baseUrl}/v1/chat/completions`, body, {
+        timeout: 120000,
+        headers: { 'Content-Type': 'application/json' },
+      });
+      const content = response.data && response.data.choices && response.data.choices[0]
+        && response.data.choices[0].message && response.data.choices[0].message.content;
+      if (typeof content !== 'string') throw new Error('Invalid llama.cpp response');
+      return content;
+    } catch (error) {
+      log.error({ attempt: i + 1, err: error.message }, 'Error sending request to llama.cpp');
+      if (i === MAX_RETRIES - 1) throw error;
+      await sleep(RETRY_DELAY);
+    }
+  }
+}
+
 /**
  * In-process GGUF fallback: runs the model inside this Node process.
  * Used when LLM_PROVIDER=local, when provider==='auto' resolves to local,
@@ -171,6 +203,7 @@ async function sendRequestToLocal(message, options = {}) {
  */
 function resolveProviderRequested(provider, model) {
   const p = (provider || '').toLowerCase();
+  if (p === 'llamacpp') return 'llamacpp';
   if (p === 'local') return 'local';
   if (model && /\.(gguf)$/i.test(model)) return 'local'; // explicit GGUF path in settings
   if (LOCAL_LLM_PROVIDER === 'local') return 'local';
@@ -194,6 +227,8 @@ async function sendLLMRequest(provider, model, message, options = {}) {
         return await sendRequestToAnthropic(model, message, options);
       case 'ollama':
         return await sendRequestToOllama(model, message, ollamaUrl, options);
+      case 'llamacpp':
+        return await sendRequestToLlamaCpp(model, message, options);
       default:
         throw new Error(`Unsupported LLM provider: ${provider}`);
     }

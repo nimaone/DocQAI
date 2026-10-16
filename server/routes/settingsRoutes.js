@@ -23,7 +23,8 @@ const DEFAULT_SETTINGS = {
   useModelDefaults: true,
   enableStreaming: true,
   enableCaching: true,
-  storageLocation: 'data'
+  storageLocation: 'data',
+  systemPrompt: 'You are a helpful assistant that answers questions using ONLY the provided document context.\nRules:\n- Answer in the same language as the question.\n- Base your answer strictly on the Context provided. If the context does not contain the answer, say so explicitly.\n- Cite the sources you used with markers like [Source 1], [Source 2].'
 };
 
 let settings = { ...DEFAULT_SETTINGS };
@@ -52,6 +53,10 @@ async function saveSettingsToDb() {
 async function initSettings() {
   await loadSettingsFromDb();
   await saveSettingsToDb();
+}
+
+function isPromptKey(key) {
+  return /prompt/i.test(String(key || '')) || /system\s*(message|instruction)/i.test(String(key || ''));
 }
 
 function validateSetting(key, value) {
@@ -123,14 +128,23 @@ function validateSetting(key, value) {
       return null;
     }
     case 'llmProvider': {
-      if (typeof value !== 'string' || !['auto', 'local', 'ollama', 'openai', 'anthropic'].includes(value.toLowerCase())) {
-        return "llmProvider must be one of 'auto', 'local', 'ollama', 'openai', 'anthropic'";
+      if (typeof value !== 'string' || !['auto', 'local', 'llamacpp', 'ollama', 'openai', 'anthropic'].includes(value.toLowerCase())) {
+        return "llmProvider must be one of 'auto', 'local', 'llamacpp', 'ollama', 'openai', 'anthropic'";
       }
       return null;
     }
     case 'modelName': {
       if (typeof value !== 'string' || value.trim().length === 0) {
         return 'modelName must be a non-empty string';
+      }
+      return null;
+    }
+    case 'systemPrompt': {
+      if (typeof value !== 'string') {
+        return 'systemPrompt must be a string';
+      }
+      if (value.length > 10000) {
+        return 'systemPrompt must be at most 10000 characters';
       }
       return null;
     }
@@ -154,8 +168,11 @@ router.put('/', authenticate, async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid settings payload' });
     }
     for (const [key, value] of Object.entries(incoming)) {
-      if (!(key in settings)) {
+      if (!(key in settings) && !isPromptKey(key)) {
         return res.status(400).json({ success: false, message: `Unknown setting: ${key}` });
+      }
+      if (isPromptKey(key) && value !== null && value !== undefined && typeof value !== 'string') {
+        return res.status(400).json({ success: false, message: `${key} must be a string` });
       }
       const current = settings[key];
       if (current !== null && current !== undefined && typeof current !== typeof value) {
@@ -167,6 +184,13 @@ router.put('/', authenticate, async (req, res) => {
       }
     }
     settings = { ...settings, ...incoming };
+    const touchedPromptValue = Object.keys(incoming).filter(isPromptKey).map(k => incoming[k]).find(v => typeof v === 'string');
+    if (touchedPromptValue !== undefined) {
+      settings.systemPrompt = touchedPromptValue;
+      for (const key of Object.keys(settings)) {
+        if (isPromptKey(key)) settings[key] = touchedPromptValue;
+      }
+    }
     try {
       await saveSettingsToDb();
     } catch (e) {
@@ -182,12 +206,15 @@ router.put('/', authenticate, async (req, res) => {
 router.patch('/:key', authenticate, async (req, res) => {
   try {
     const key = req.params.key;
-    if (!(key in settings)) {
+    if (!(key in settings) && !isPromptKey(key)) {
       return res.status(404).json({ success: false, message: 'Setting not found' });
     }
     const { value } = req.body || {};
     if (value === undefined) {
       return res.status(400).json({ success: false, message: 'Missing value in request body' });
+    }
+    if (isPromptKey(key) && value !== null && value !== undefined && typeof value !== 'string') {
+      return res.status(400).json({ success: false, message: `${key} must be a string` });
     }
     const current = settings[key];
     if (current !== null && current !== undefined && typeof current !== typeof value) {
@@ -198,6 +225,12 @@ router.patch('/:key', authenticate, async (req, res) => {
       return res.status(400).json({ success: false, message: err });
     }
     settings = { ...settings, [key]: value };
+    if (isPromptKey(key) && typeof value === 'string') {
+      settings.systemPrompt = value;
+      for (const k of Object.keys(settings)) {
+        if (isPromptKey(k)) settings[k] = value;
+      }
+    }
     try {
       await saveSettingsToDb();
     } catch (e) {
