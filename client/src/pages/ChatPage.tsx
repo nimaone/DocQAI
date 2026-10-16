@@ -465,8 +465,9 @@ export function ChatPage() {
           {/* Composer: everything lives down here */}
           <div className="border-t border-border bg-muted/30 p-3 space-y-2">
             <div className="flex flex-wrap items-center gap-1.5">
-              {/* Documents picker */}
-              <Popover>
+              {/* Documents picker — only meaningful with RAG on */}
+              {useRag && (
+                <Popover>
                 <PopoverTrigger asChild>
                   <button
                     title={t('chat.selectedDocuments')}
@@ -532,6 +533,7 @@ export function ChatPage() {
                   )}
                 </PopoverContent>
               </Popover>
+              )}
 
               {/* Model dropdown (local GGUF models only) */}
               <DropdownMenu>
@@ -566,7 +568,7 @@ export function ChatPage() {
               {togglePill(thinkMode, () => setThinkMode(!thinkMode), t('chat.think'), t('chat.thinkMode'))}
               {togglePill(streamMode, () => setStreamMode(!streamMode), t('chat.stream'), t('chat.streamMode'))}
 
-              {effective?.embeddingModel && (
+              {effective?.embeddingModel && useRag && (
                 <span
                   title={effective.embeddingModel}
                   className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border border-border bg-transparent text-muted-foreground max-w-52"
