@@ -52,6 +52,17 @@ export const updateSettings = async (settings: SettingsPayload) => {
   }
 }
 
+// Description: Get the models actually active right now (env or settings)
+// Endpoint: GET /api/settings/effective
+export const getEffectiveModels = async () => {
+  try {
+    const response = await api.get('/settings/effective');
+    return response.data;
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
+  }
+}
+
 // Description: Get available models
 // Endpoint: GET /api/settings/models
 // Request: {}

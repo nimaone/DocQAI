@@ -11,7 +11,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { getChatSessionMessages, sendMessageToSession, sendMessageStream } from "@/api/chat"
 import { getDocuments } from "@/api/documents"
-import { getSettings, getAvailableModels, updateSetting } from "@/api/settings"
+import { getSettings, getAvailableModels, getEffectiveModels, updateSetting } from "@/api/settings"
 import { useSessions } from "@/context/SessionContext"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
@@ -57,6 +57,23 @@ function basename(path: string) {
   return path.split(/[\\/]/).pop() || path
 }
 
+const PREFS_KEY = 'docqai_composer_prefs'
+
+/** Persist composer preferences (toggles + doc selection) across reloads. */
+function loadComposerPrefs(): { useRag?: boolean; think?: boolean; stream?: boolean; docIds?: string[] } {
+  try {
+    return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}')
+  } catch {
+    return {}
+  }
+}
+
+function saveComposerPrefs(prefs: { useRag: boolean; think: boolean; stream: boolean; docIds: string[] }) {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs))
+  } catch { /* storage unavailable */ }
+}
+
 export function ChatPage() {
   const { toast } = useToast()
   const { t } = useTranslation()
@@ -68,10 +85,12 @@ export function ChatPage() {
   const [documents, setDocuments] = useState<Document[]>([])
   const [selectedDocuments, setSelectedDocuments] = useState<string[]>([])
   const [settings, setSettings] = useState<{ modelName?: string; embeddingModel?: string } | null>(null)
+  const [effective, setEffective] = useState<{ chatModel?: string | null; embeddingModel?: string | null } | null>(null)
   const [localModels, setLocalModels] = useState<LocalModel[]>([])
-  const [useRag, setUseRag] = useState(true)
-  const [thinkMode, setThinkMode] = useState(false)
-  const [streamMode, setStreamMode] = useState(true)
+  const savedPrefs = useRef(loadComposerPrefs())
+  const [useRag, setUseRag] = useState(savedPrefs.current.useRag ?? true)
+  const [thinkMode, setThinkMode] = useState(savedPrefs.current.think ?? false)
+  const [streamMode, setStreamMode] = useState(savedPrefs.current.stream ?? true)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const selectedDocumentsRef = useRef(selectedDocuments)
   selectedDocumentsRef.current = selectedDocuments
@@ -85,6 +104,11 @@ export function ChatPage() {
     loadSettings()
     loadModelList()
   }, [])
+
+  // Persist composer preferences across reloads (toggles + document selection)
+  useEffect(() => {
+    saveComposerPrefs({ useRag, think: thinkMode, stream: streamMode, docIds: selectedDocuments })
+  }, [useRag, thinkMode, streamMode, selectedDocuments])
 
   useEffect(() => {
     if (sessions.length > 0 && !activeSessionId) {
@@ -109,7 +133,13 @@ export function ChatPage() {
     try {
       const response = await getDocuments()
       setDocuments(response.documents)
-      setSelectedDocuments(response.documents.map((doc: Document) => doc._id))
+      const ids = response.documents.map((doc: Document) => doc._id)
+      const saved = savedPrefs.current.docIds
+      if (Array.isArray(saved)) {
+        setSelectedDocuments(saved.filter(id => ids.includes(id)))
+      } else {
+        setSelectedDocuments(ids)
+      }
     } catch (error) {
       console.error("Error loading documents:", error)
       toast({
@@ -120,10 +150,14 @@ export function ChatPage() {
     }
   }
 
-  const loadSettings = async () => {
+    const loadSettings = async () => {
     try {
       const response = await getSettings()
       setSettings(response.settings)
+      try {
+        const eff = await getEffectiveModels()
+        setEffective({ chatModel: eff.chatModel, embeddingModel: eff.embeddingModel })
+      } catch { /* effective endpoint optional */ }
     } catch (error) {
       console.error("Error loading settings:", error)
     }
@@ -188,6 +222,7 @@ export function ChatPage() {
       await updateSetting('modelName', name)
       await updateSetting('llmProvider', 'local')
       setSettings(prev => prev ? { ...prev, modelName: name } : prev)
+      setEffective(prev => ({ ...prev, chatModel: name }))
       toast({ title: t('chat.modelChanged'), description: basename(name) })
     } catch (error) {
       console.error("Error switching model:", error)
@@ -346,6 +381,11 @@ export function ChatPage() {
     )
   }
 
+  const activeChatModelName = /\.(gguf)$/i.test((settings?.modelName || '').trim())
+    ? settings!.modelName!
+    : (effective?.chatModel || '')
+  const effectiveChatLabel = activeChatModelName ? basename(activeChatModelName) : t('chat.selectModel')
+
   const togglePill = (on: boolean, onClick: () => void, label: string, title?: string) => (
     <button
       onClick={onClick}
@@ -501,7 +541,7 @@ export function ChatPage() {
                     className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border border-border bg-transparent text-muted-foreground hover:bg-accent transition-colors max-w-52"
                   >
                     <Brain className="h-3.5 w-3.5 text-primary shrink-0" />
-                    <span className="truncate">{settings?.modelName ? basename(settings.modelName) : t('chat.selectModel')}</span>
+                    <span className="truncate">{effectiveChatLabel}</span>
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="w-80 max-h-80 overflow-y-auto">
@@ -526,13 +566,13 @@ export function ChatPage() {
               {togglePill(thinkMode, () => setThinkMode(!thinkMode), t('chat.think'), t('chat.thinkMode'))}
               {togglePill(streamMode, () => setStreamMode(!streamMode), t('chat.stream'), t('chat.streamMode'))}
 
-              {settings?.embeddingModel && (
+              {effective?.embeddingModel && (
                 <span
-                  title={settings.embeddingModel}
+                  title={effective.embeddingModel}
                   className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border border-border bg-transparent text-muted-foreground max-w-52"
                 >
                   <Database className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">{basename(settings.embeddingModel)}</span>
+                  <span className="truncate">{basename(effective.embeddingModel)}</span>
                 </span>
               )}
             </div>

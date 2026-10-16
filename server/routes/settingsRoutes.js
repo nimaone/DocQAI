@@ -175,6 +175,22 @@ router.patch('/:key', authenticate, async (req, res) => {
   }
 });
 
+// What is ACTUALLY active right now (respecting settings.modelName overrides)
+router.get('/effective', authenticate, (req, res) => {
+  try {
+    const current = settings.modelName || '';
+    const isGguf = /\.(gguf)$/i.test(current.trim());
+    res.json({
+      chatModel: isGguf && localModelService.fileExistsSafe(current) ? current : localModelService.chatModelPath(),
+      embeddingModel: localModelService.embedModelPath(),
+      llmProvider: settings.llmProvider,
+    });
+  } catch (error) {
+    log.error({ err: error.message }, 'Error computing effective models');
+    res.json({ chatModel: null, embeddingModel: null, llmProvider: settings.llmProvider });
+  }
+});
+
 router.get('/models', authenticate, async (req, res) => {
   try {
     // 1) In-process local GGUF models (preferred — nothing external runs)
