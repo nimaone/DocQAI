@@ -58,18 +58,23 @@ router.get('/', async (req, res) => {
 });
 
 // POST /api/chat-sessions
+// documentIds is optional: RAG-less chat sessions may have no documents
 router.post('/', async (req, res) => {
   try {
     const { name, documentIds } = req.body;
-    if (!name || !documentIds || !Array.isArray(documentIds) || documentIds.length === 0) {
-      return res.status(400).json({ success: false, message: 'Session name and document IDs required' });
+    if (!name || !Array.isArray(documentIds)) {
+      return res.status(400).json({ success: false, message: 'Session name and document IDs array required' });
     }
-    const documents = await DocumentRepo.listAll(req.user.id);
-    const existingIds = new Set(documents.map(d => d.id));
-    if (!documentIds.every(id => existingIds.has(id))) {
-      return res.status(400).json({ success: false, message: 'One or more documents not found' });
+    let docIds = [];
+    if (documentIds.length > 0) {
+      const documents = await DocumentRepo.listAll(req.user.id);
+      const existingIds = new Set(documents.map(d => d.id));
+      if (!documentIds.every(id => existingIds.has(id))) {
+        return res.status(400).json({ success: false, message: 'One or more documents not found' });
+      }
+      docIds = documentIds;
     }
-    const session = await ChatSessionRepo.create({ userId: req.user.id, name, documentIds });
+    const session = await ChatSessionRepo.create({ userId: req.user.id, name, documentIds: docIds });
     res.json({ success: true, message: 'Chat session created', session });
   } catch (error) {
     log.error({ err: error.message }, 'Error creating chat session');

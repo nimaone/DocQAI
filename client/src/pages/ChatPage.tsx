@@ -98,6 +98,8 @@ export function ChatPage() {
   streamModeRef.current = streamMode
   const thinkModeRef = useRef(thinkMode)
   thinkModeRef.current = thinkMode
+  const useRagRef = useRef(useRag)
+  useRagRef.current = useRag
 
   useEffect(() => {
     loadDocuments()
@@ -194,8 +196,9 @@ export function ChatPage() {
   }
 
   const handleNewSession = async () => {
-    const docIds = selectedDocumentsRef.current
-    if (docIds.length === 0) {
+    // Documents are only required when RAG retrieval is enabled
+    const docIds = useRagRef.current ? selectedDocumentsRef.current : []
+    if (useRagRef.current && docIds.length === 0) {
       toast({
         title: t('common.error'),
         description: t('chat.selectAtLeastOneDocument'),
@@ -245,7 +248,8 @@ export function ChatPage() {
     try {
       let sessId = activeSessionId
       if (!sessId) {
-        if (selectedDocuments.length === 0) {
+        const docIds = useRagRef.current ? selectedDocuments : []
+        if (useRagRef.current && docIds.length === 0) {
           toast({
             title: t('common.error'),
             description: t('chat.selectAtLeastOneDocument'),
@@ -254,7 +258,7 @@ export function ChatPage() {
           setLoading(false)
           return
         }
-        sessId = await newSession(selectedDocuments)
+        sessId = await newSession(docIds)
         if (!sessId) throw new Error("Could not create session")
       }
 
