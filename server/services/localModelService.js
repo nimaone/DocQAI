@@ -57,7 +57,9 @@ function fileExists(p) {
 function getLlama() {
   if (!llamaPromise) {
     llamaPromise = import('node-llama-cpp')
-      .then(mod => mod.getLlama({ build: 'never' }))
+      // gpu: false -> CPU must be forced: the prebuilt Vulkan binary crashes
+      // ("device lost", exit code 3221226505) on some drivers/models
+      .then(mod => mod.getLlama({ build: 'never', gpu: false }))
       .catch(err => {
         llamaPromise = null;
         throw err;
