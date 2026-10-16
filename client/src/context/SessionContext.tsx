@@ -1,4 +1,4 @@
-import { useState, useEffect, createContext, useContext } from "react"
+import { useState, useEffect, useRef, createContext, useContext } from "react"
 import { createChatSession, getChatSessions, deleteChatSession } from "@/api/chat"
 
 export interface Session {
@@ -14,6 +14,8 @@ interface SessionContextValue {
   refreshSessions: () => Promise<void>
   newSession: (documentIds: string[]) => Promise<string | null>
   removeSession: (sessionId: string) => Promise<void>
+  registerNewSessionHandler: (fn: () => void) => () => void
+  requestNewSession: () => void
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null)
@@ -21,6 +23,16 @@ const SessionContext = createContext<SessionContextValue | null>(null)
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [sessions, setSessions] = useState<Session[]>([])
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
+  const newSessionHandler = useRef<(() => void) | null>(null)
+
+  const registerNewSessionHandler = (fn: () => void) => {
+    newSessionHandler.current = fn
+    return () => { if (newSessionHandler.current === fn) newSessionHandler.current = null }
+  }
+
+  const requestNewSession = () => {
+    newSessionHandler.current?.()
+  }
 
   const refreshSessions = async () => {
     try {
@@ -66,7 +78,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   return (
-    <SessionContext.Provider value={{ sessions, activeSessionId, setActiveSessionId, refreshSessions, newSession, removeSession }}>
+    <SessionContext.Provider value={{ sessions, activeSessionId, setActiveSessionId, refreshSessions, newSession, removeSession, registerNewSessionHandler, requestNewSession }}>
       {children}
     </SessionContext.Provider>
   )

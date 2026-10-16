@@ -45,7 +45,7 @@ interface ChatMessage {
 export function ChatPage() {
   const { toast } = useToast()
   const { t } = useTranslation()
-  const { sessions, activeSessionId, setActiveSessionId, newSession } = useSessions()
+  const { sessions, activeSessionId, setActiveSessionId, newSession, registerNewSessionHandler } = useSessions()
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState("")
   const [loading, setLoading] = useState(false)
@@ -56,6 +56,8 @@ export function ChatPage() {
   const [settings, setSettings] = useState<{ modelName?: string; embeddingModel?: string } | null>(null)
   const [useRag, setUseRag] = useState(true)
   const messagesEndRef = useRef<HTMLDivElement>(null)
+  const selectedDocumentsRef = useRef(selectedDocuments)
+  selectedDocumentsRef.current = selectedDocuments
 
   useEffect(() => {
     loadDocuments()
@@ -70,7 +72,11 @@ export function ChatPage() {
   }, [sessions])
 
   useEffect(() => {
-    if (activeSessionId) loadSessionMessages(activeSessionId)
+    if (activeSessionId) {
+      loadSessionMessages(activeSessionId)
+    } else {
+      setMessages([])
+    }
   }, [activeSessionId])
 
   useEffect(() => {
@@ -122,6 +128,30 @@ export function ChatPage() {
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
   }
+
+  const handleNewSession = async () => {
+    const docIds = selectedDocumentsRef.current
+    if (docIds.length === 0) {
+      toast({
+        title: t('common.error'),
+        description: t('chat.selectAtLeastOneDocument'),
+        variant: "destructive",
+      })
+      return
+    }
+    const id = await newSession(docIds)
+    if (!id) {
+      toast({
+        title: t('common.error'),
+        description: t('chat.failedToCreateSession'),
+        variant: "destructive",
+      })
+    }
+  }
+
+  useEffect(() => {
+    return registerNewSessionHandler(handleNewSession)
+  }, [])
 
   const handleSendMessage = async () => {
     if (!input.trim() || loading) return

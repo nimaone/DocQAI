@@ -10,7 +10,7 @@ export function Sidebar() {
   const navigate = useNavigate()
   const location = useLocation()
   const { t, i18n } = useTranslation()
-  const { sessions, activeSessionId, setActiveSessionId, removeSession } = useSessions()
+  const { sessions, activeSessionId, setActiveSessionId, removeSession, requestNewSession } = useSessions()
   const onChatPage = location.pathname === "/chat"
 
   const navigation = [
@@ -63,7 +63,7 @@ export function Sidebar() {
                 variant="outline"
                 size="sm"
                 className="h-7 px-2 text-xs"
-                onClick={() => navigate('/chat')}
+                onClick={requestNewSession}
                 title={t('chat.newSession')}
               >
                 <Plus className="h-3.5 w-3.5" />
