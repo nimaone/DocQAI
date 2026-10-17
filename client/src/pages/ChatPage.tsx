@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react"
 import {
   Send, Bot, User, FileText, Clock, Zap, Brain, Database, AlertTriangle,
-  Paperclip, Loader2, Power, Copy, Check, RotateCcw, Square, ArrowDown, Sparkles,
+  Paperclip, Loader2, Power, Copy, Check, RotateCcw, Square, ArrowDown, Sparkles, Plus,
 } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -19,6 +19,7 @@ import { useSessions } from "@/context/SessionContext"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
 import { cn } from "@/lib/utils"
+import { useNavigate } from "react-router-dom"
 import { formatNumber, formatTime as formatClock } from "@/lib/format"
 
 interface Document {
@@ -51,8 +52,12 @@ interface ChatMessage {
 
 interface LocalModel {
   name: string
+  displayName?: string
   provider: string
+  kind?: 'chat' | 'embed'
   size?: string
+  quantization?: string | null
+  parameterLabel?: string | null
   status?: string
 }
 
@@ -86,6 +91,7 @@ function saveComposerPrefs(prefs: { useRag: boolean; think: boolean; stream: boo
 export function ChatPage() {
   const { toast } = useToast()
   const { t, i18n } = useTranslation()
+  const navigate = useNavigate()
   const { sessions, activeSessionId, setActiveSessionId, newSession, registerNewSessionHandler } = useSessions()
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState("")
@@ -589,7 +595,17 @@ export function ChatPage() {
   const activeChatModelName = /\.(gguf)$/i.test((settings?.modelName || '').trim())
     ? settings!.modelName!
     : (effective?.chatModel || '')
-  const effectiveChatLabel = activeChatModelName ? basename(activeChatModelName) : t('chat.selectModel')
+  const activeChatModel = localModels.find((m) => m.name === activeChatModelName)
+  const effectiveChatLabel = activeChatModelName
+    ? (activeChatModel?.displayName || basename(activeChatModelName))
+    : t('chat.selectModel')
+  // The picker only offers chat models; embedding models stay in Settings.
+  const chatModelOptions = localModels.filter((m) => m.kind !== 'embed')
+  const embeddingLabel = (() => {
+    const path = effective?.embeddingModel
+    if (!path) return ''
+    return localModels.find((m) => m.name === path)?.displayName || basename(path)
+  })()
   const thinkingSupported = modelStatus?.supportsThinking !== false
   const isModelLoaded = (path: string) => !!modelStatus?.loaded && modelStatus?.modelPath === path
   const lastAssistantIndex = (() => {
@@ -950,21 +966,27 @@ export function ChatPage() {
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="max-h-80 w-80 overflow-y-auto">
-                  {localModels.length > 0 ? (
-                    localModels.map((m) => (
+                  {chatModelOptions.length > 0 ? (
+                    chatModelOptions.map((m) => (
                       <DropdownMenuItem
                         key={m.name}
                         onClick={() => applyModel(m.name)}
                         className={cn("gap-2", settings?.modelName === m.name && "bg-accent")}
                       >
                         {statusDot(isModelLoaded(m.name), loadingModelPath === m.name)}
-                        <span className="truncate">{basename(m.name)}</span>
-                        {m.size && <span className="ms-auto text-xs text-muted-foreground">{m.size}</span>}
+                        <span className="truncate">{m.displayName || basename(m.name)}</span>
+                        {m.quantization && <span className="ms-auto shrink-0 text-[10px] text-muted-foreground font-english" dir="ltr">{m.quantization}</span>}
                       </DropdownMenuItem>
                     ))
                   ) : (
                     <div className="px-2 py-1.5 text-sm text-muted-foreground">{t('chat.noLocalModels')}</div>
                   )}
+                  <div className="mt-1 border-t border-border pt-1">
+                    <DropdownMenuItem onClick={() => navigate('/settings?tab=models')} className="gap-2">
+                      <Plus className="h-4 w-4 shrink-0" />
+                      <span className="truncate">{t('settings.addModel')}</span>
+                    </DropdownMenuItem>
+                  </div>
                   {modelStatus?.loaded && (
                     <div className="mt-1 border-t border-border pt-1">
                       <DropdownMenuItem
@@ -992,7 +1014,7 @@ export function ChatPage() {
                   className="hidden max-w-52 items-center gap-1.5 rounded-full border border-border bg-transparent px-2.5 py-1 text-xs font-medium text-muted-foreground sm:flex"
                 >
                   <Database className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">{basename(effective.embeddingModel)}</span>
+                  <span className="truncate">{embeddingLabel}</span>
                 </span>
               )}
             </div>

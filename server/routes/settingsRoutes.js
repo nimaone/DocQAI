@@ -3,6 +3,7 @@ const router = express.Router();
 const ollamaService = require('../services/ollamaService');
 const { get, run } = require('../db/sqlite');
 const localModelService = require('../services/localModelService');
+const modelCatalog = require('../services/modelCatalog');
 const { authenticate } = require('../middleware/auth');
 const { log } = require('../middleware/security');
 
@@ -53,6 +54,13 @@ async function saveSettingsToDb() {
 async function initSettings() {
   await loadSettingsFromDb();
   await saveSettingsToDb();
+  // First run: copy the .env-configured models into the library. The flag keeps
+  // a deliberately emptied library empty on the next start.
+  if (!settings.modelLibrarySeeded) {
+    await modelCatalog.seedDefaults();
+    settings.modelLibrarySeeded = true;
+    await saveSettingsToDb();
+  }
 }
 
 function isPromptKey(key) {
@@ -155,9 +163,15 @@ function validateSetting(key, value) {
 
 const getSettings = () => settings;
 
+/** The settings payload clients may see (internal bookkeeping stripped). */
+function publicSettings() {
+  const { modelLibrarySeeded, ...rest } = settings;
+  return rest;
+}
+
 // Settings are user-scoped reads; writes require auth to prevent tampering.
 router.get('/', authenticate, (req, res) => {
-  res.json({ settings });
+  res.json({ settings: publicSettings() });
 });
 
 router.put('/', authenticate, async (req, res) => {
@@ -237,7 +251,7 @@ router.patch('/:key', authenticate, async (req, res) => {
       log.error({ err: e.message }, 'Failed to persist setting');
       return res.status(500).json({ success: false, message: 'Failed to persist setting' });
     }
-    return res.json({ success: true, message: 'Setting updated', settings });
+    return res.json({ success: true, message: 'Setting updated', settings: publicSettings() });
   } catch (e) {
     return res.status(400).json({ success: false, message: 'Invalid request' });
   }
@@ -299,45 +313,110 @@ router.post('/unload-model', authenticate, (req, res) => {
   }
 });
 
+const samePath = (a, b) =>
+  String(a || '').replace(/\//g, '\\').trim().toLowerCase() ===
+  String(b || '').replace(/\//g, '\\').trim().toLowerCase();
+
+/** Models the user added to the library (plus Ollama, when it happens to run). */
 router.get('/models', authenticate, async (req, res) => {
   try {
-    // 1) In-process local GGUF models (preferred — nothing external runs)
-    const localModels = localModelService.scan().map(m => ({
+    const localModels = (await modelCatalog.listModels()).map((m) => ({
+      // `name` remains the value the settings store (the full path) so existing
+      // selections keep working; the UI renders `displayName`.
       name: m.path,
+      path: m.path,
+      id: m.id,
+      displayName: m.displayName,
+      fileName: m.fileName,
       provider: 'local',
-      size: formatBytes(m.size),
-      status: 'available',
+      kind: m.kind,
+      size: m.size,
+      sizeBytes: m.sizeBytes,
+      quantization: m.quantization,
+      parameterLabel: m.parameterLabel,
+      contextLength: m.contextLength,
+      architecture: m.architecture,
+      source: m.source,
+      status: m.exists ? 'available' : 'missing',
       description: 'In-process GGUF model (no external service)',
     }));
 
-    // 2) Ollama-hosted models (only if Ollama is running)
     let ollamaModels = [];
     try {
-      ollamaModels = (await ollamaService.getAvailableModels()).map(m => ({ ...m, provider: 'ollama' }));
+      ollamaModels = (await ollamaService.getAvailableModels()).map(m => ({ ...m, provider: 'ollama', kind: 'chat' }));
     } catch (error) {
       log.warn({ err: error.message }, 'Ollama not reachable, listing local models only');
     }
 
-    if (localModels.length === 0 && ollamaModels.length === 0) {
-      return res.json({ models: FALLBACK_MODELS.map(m => ({ ...m, provider: 'none' })) });
-    }
     res.json({ models: [...localModels, ...ollamaModels] });
   } catch (error) {
     log.error({ err: error.message }, 'Error fetching models');
-    res.json({ models: FALLBACK_MODELS.map(m => ({ ...m, provider: 'none' })) });
+    res.json({ models: [] });
   }
 });
 
-const FALLBACK_MODELS = [
-  { name: 'local:lfm-1.2b', size: '1GB', status: 'not_installed', description: 'Set MODEL_SEARCH_DIRS to list local GGUF models' },
-];
+// Inspect ONE folder and report the GGUF model(s) inside it.
+router.post('/models/discover', authenticate, async (req, res) => {
+  try {
+    const folderPath = (req.body || {}).folderPath;
+    if (typeof folderPath !== 'string' || !folderPath.trim()) {
+      return res.status(400).json({ success: false, code: 'EMPTY', message: 'folderPath is required' });
+    }
+    const result = await modelCatalog.discover(folderPath);
+    if (!result.ok) {
+      return res.status(result.code === 'NOT_FOUND' ? 404 : 400).json({ success: false, code: result.code, message: result.message });
+    }
+    return res.json({ success: true, folder: result.folder, depth: result.depth, candidates: result.candidates });
+  } catch (error) {
+    log.error({ err: error.message }, 'Error discovering models');
+    return res.status(500).json({ success: false, message: error.message || 'Could not scan that folder' });
+  }
+});
 
-function formatBytes(bytes) {
-  if (!bytes) return 'unknown';
-  const k = 1024; const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
-}
+// Add a single model to the library.
+router.post('/models', authenticate, async (req, res) => {
+  try {
+    const modelPath = (req.body || {}).path;
+    if (typeof modelPath !== 'string' || !modelPath.trim()) {
+      return res.status(400).json({ success: false, code: 'EMPTY', message: 'path is required' });
+    }
+    const result = await modelCatalog.addModel(modelPath);
+    if (!result.ok) {
+      return res.status(result.code === 'NOT_FOUND' ? 404 : 400).json({ success: false, code: result.code, message: result.message });
+    }
+    return res.status(201).json({ success: true, model: result.model });
+  } catch (error) {
+    log.error({ err: error.message }, 'Error adding model');
+    return res.status(500).json({ success: false, message: error.message || 'Could not add that model' });
+  }
+});
+
+// Remove a model from the library. The file itself is never touched.
+router.delete('/models/:id', authenticate, async (req, res) => {
+  try {
+    const result = await modelCatalog.removeModel(req.params.id);
+    if (!result.ok) {
+      return res.status(404).json({ success: false, message: result.message });
+    }
+    const removedPath = result.model.path;
+    let changed = false;
+    if (samePath(settings.modelName, removedPath)) {
+      const remaining = (await modelCatalog.listModels()).filter(m => m.kind === 'chat' && m.exists);
+      settings.modelName = remaining.length ? remaining[0].path : '';
+      changed = true;
+    }
+    if (samePath(settings.embeddingModel, removedPath)) {
+      const remaining = (await modelCatalog.listModels()).filter(m => m.kind === 'embed' && m.exists);
+      settings.embeddingModel = remaining.length ? remaining[0].path : '';
+      changed = true;
+    }
+    if (changed) await saveSettingsToDb();
+    return res.json({ success: true, removed: removedPath, settings: publicSettings() });
+  } catch (error) {
+    log.error({ err: error.message }, 'Error removing model');
+    return res.status(500).json({ success: false, message: error.message || 'Could not remove that model' });
+  }
+});
 
 module.exports = router;
 module.exports.getSettings = getSettings;

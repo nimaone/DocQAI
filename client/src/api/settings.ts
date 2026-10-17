@@ -119,12 +119,87 @@ export const unloadModel = async (kind: "chat" | "embed" = "chat"): Promise<{ su
 // Description: Get available models
 // Endpoint: GET /api/settings/models
 // Request: {}
-// Response: { models: Array<{ name: string, size: string, status: string, description: string }> }
+// Response: { models: Array<{ name: string, displayName: string, ... }> }
 export const getAvailableModels = async () => {
   try {
     const response = await api.get('/settings/models');
     return response.data;
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
+  }
+}
+
+/** One entry of the model library (a GGUF file the user added). */
+export interface ModelEntry {
+  /** Selection value — the absolute path (kept stable for settings.modelName). */
+  name: string
+  path: string
+  id?: string
+  displayName: string
+  fileName?: string
+  provider: string
+  kind?: 'chat' | 'embed'
+  size?: string
+  sizeBytes?: number
+  quantization?: string | null
+  parameterLabel?: string | null
+  contextLength?: number | null
+  architecture?: string | null
+  source?: string
+  status?: 'available' | 'missing'
+  alreadyAdded?: boolean
+  error?: string | null
+}
+
+/** Error carrying the server's machine-readable code (NOT_FOUND, DRIVE_ROOT, …). */
+export class ModelLibraryError extends Error {
+  code: string
+  constructor(message: string, code = 'ERROR') {
+    super(message)
+    this.name = 'ModelLibraryError'
+    this.code = code
+  }
+}
+
+const libraryError = (error: unknown): ModelLibraryError => {
+  const data = (error as { response?: { data?: { message?: string; code?: string } } })?.response?.data
+  const message = data?.message || (error instanceof Error ? error.message : String(error))
+  return new ModelLibraryError(message, data?.code || 'ERROR')
+}
+
+// Description: Look inside one folder for .gguf files
+// Endpoint: POST /api/settings/models/discover
+export const discoverModels = async (folderPath: string): Promise<{ success: boolean; folder: string; depth: number; candidates: ModelEntry[] }> => {
+  try {
+    const response = await api.post('/settings/models/discover', { folderPath })
+    return response.data
+  } catch (error: unknown) {
+    throw libraryError(error)
+  }
+}
+
+// Description: Add one GGUF file to the model library
+// Endpoint: POST /api/settings/models
+export const addModelToLibrary = async (path: string): Promise<{ success: boolean; model: ModelEntry }> => {
+  try {
+    const response = await api.post('/settings/models', { path })
+    return response.data
+  } catch (error: unknown) {
+    throw libraryError(error)
+  }
+}
+
+// Description: Remove a model from the library (the file on disk is untouched)
+// Endpoint: DELETE /api/settings/models/:id
+export const removeModelFromLibrary = async (id: string): Promise<{
+  success: boolean
+  removed: string
+  settings?: { modelName?: string; embeddingModel?: string }
+}> => {
+  try {
+    const response = await api.delete(`/settings/models/${encodeURIComponent(id)}`)
+    return response.data
+  } catch (error: unknown) {
+    throw libraryError(error)
   }
 }

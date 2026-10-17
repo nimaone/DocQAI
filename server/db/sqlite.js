@@ -75,7 +75,24 @@ async function ensureColumn(table, column, definition) {
   }
 }
 
-async function initDb() {
+/**
+ * Create/migrate the schema. Safe to call more than once: the work is shared
+ * through one promise so concurrent callers cannot race the ALTER TABLE
+ * migrations ("duplicate column name").
+ */
+let initPromise = null;
+
+function initDb() {
+  if (!initPromise) {
+    initPromise = runInitDb().catch((err) => {
+      initPromise = null;
+      throw err;
+    });
+  }
+  return initPromise;
+}
+
+async function runInitDb() {
   await enableForeignKeys();
 
   await run(`CREATE TABLE IF NOT EXISTS users (
@@ -182,6 +199,25 @@ async function initDb() {
     FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
   )`);
   await ensureColumn('settings', 'user_id', "TEXT");
+
+  // Model library: only models the user added (see services/modelCatalog.js)
+  await run(`CREATE TABLE IF NOT EXISTS models (
+    id TEXT PRIMARY KEY,
+    path TEXT NOT NULL,
+    pathKey TEXT NOT NULL UNIQUE,
+    displayName TEXT NOT NULL,
+    fileName TEXT NOT NULL,
+    size INTEGER NOT NULL DEFAULT 0,
+    architecture TEXT,
+    quantization TEXT,
+    contextLength INTEGER,
+    parameterLabel TEXT,
+    kind TEXT NOT NULL DEFAULT 'chat',
+    source TEXT NOT NULL DEFAULT 'manual',
+    addedAt TEXT NOT NULL,
+    lastSeenAt TEXT
+  )`);
+  await run(`CREATE INDEX IF NOT EXISTS idx_models_kind ON models(kind)`);
 }
 
 function generateId(prefix = '') {

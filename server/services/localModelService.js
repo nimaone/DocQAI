@@ -7,8 +7,7 @@
  *  - NODE_ENV !== 'test' is required to actually load GGUFs.
  *  - chat():  LOCAL_MODEL_CHAT_PATH, or explicit path when the client selects one.
  *  - embed(): LOCAL_MODEL_EMBED_PATH; hash-vector fallback when unavailable.
- *  - scan():  MODEL_SEARCH_DIRS (folders + HF cache model-* snapshots) for the
- *             settings model picker.
+ *  - The list of selectable models lives in the model library (services/modelCatalog.js).
  */
 const fs = require('fs');
 const os = require('os');
@@ -30,29 +29,21 @@ function chatModelPath() { return process.env.LOCAL_MODEL_CHAT_PATH || ''; }
 
 /**
  * Embedding model resolution:
- *  1. LOCAL_MODEL_EMBED_PATH (explicit)
- *  2. settings.embeddingModel when it points to a real GGUF file (settings picker)
+ *  1. settings.embeddingModel when it points to a real GGUF file (explicit pick wins)
+ *  2. LOCAL_MODEL_EMBED_PATH (configured default)
  */
 function embedModelPath() {
-  if (process.env.LOCAL_MODEL_EMBED_PATH) return process.env.LOCAL_MODEL_EMBED_PATH;
   try {
     const { getSettings } = require('../routes/settingsRoutes');
     const s = getSettings && getSettings();
     const em = s && s.embeddingModel;
     if (em && /\.gguf$/i.test(em) && fileExists(em)) return em;
   } catch { /* settings not loaded yet */ }
-  return '';
+  return process.env.LOCAL_MODEL_EMBED_PATH || '';
 }
 // Leave a couple of cores for the HTTP event loop
 const THREADS = Math.max(2, os.cpus().length - 2);
 const CONTEXT_SIZE = parseInt(process.env.LOCAL_CONTEXT_SIZE || '4096', 10);
-const CLOUD_QUANT = /q4|q8|q6|q5/i;
-function searchDirs() {
-  return (process.env.MODEL_SEARCH_DIRS || '')
-    .split(/[;,]/)
-    .map(s => s.trim().replace(/\/+$/, ''))
-    .filter(Boolean);
-}
 
 function fileExists(p) {
   try { return !!p && fs.existsSync(p); } catch { return false; }
@@ -478,58 +469,12 @@ function getStatus() {
   return {
     chatModel: fileExists(chatModelPath()) ? chatModelPath() : null,
     embedModel: fileExists(embedModelPath()) ? embedModelPath() : null,
-    searchDirs: searchDirs(),
   };
 }
 
 /** fs.existsSync that never throws (used by callers to validate paths). */
 function fileExistsSafe(p) {
   return fileExists(p);
-}
-
-/** Recursively list *.gguf under a single directory (skips deep huge trees). */
-function scanDir(dir) {
-  if (!fileExists(dir)) return [];
-  const out = [];
-  const walk = (d, depth) => {
-    if (depth > 5) return;
-    let entries;
-    try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
-    for (const e of entries) {
-      const full = path.join(d, e.name);
-      if (e.isDirectory()) {
-        if (['.locks', 'blobs', 'refs', '.no_exist'].includes(e.name)) continue;
-        walk(full, depth + 1);
-      } else if (/\.gguf$/i.test(e.name) && !/mmproj|proj-|-f16/i.test(e.name)) {
-        try {
-          const stat = fs.statSync(full);
-          out.push({ path: full, name: e.name, dir, size: stat.size });
-        } catch { /* skip unreadable */ }
-      }
-    }
-  };
-  walk(dir, 0);
-  return out;
-}
-
-/** All local GGUF models found in MODEL_SEARCH_DIRS. */
-function scan() {
-  const found = [];
-  const seen = new Set();
-  for (const dir of searchDirs()) {
-    for (const m of scanDir(dir)) {
-      if (seen.has(m.path)) continue;
-      seen.add(m.path);
-      found.push({
-        path: m.path,
-        name: m.name,
-        provider: 'local',
-        kind: CLOUD_QUANT.test(m.name) || /embed/i.test(m.name) ? 'gguf' : 'gguf',
-        size: m.size,
-      });
-    }
-  }
-  return found;
 }
 
 module.exports = {
@@ -540,7 +485,6 @@ module.exports = {
   embedTexts,
   hashEmbedding,
   getStatus,
-  scan,
   chatModelPath,
   embedModelPath,
   fileExistsSafe,

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Save, Brain, Database, Sliders, Shield, Download, Upload, Globe, Palette, FileText, Search, Settings2, CircleCheck, Sparkles, Power, Loader2, RefreshCw } from "lucide-react"
+import { Save, Brain, Database, Sliders, Shield, Download, Upload, Globe, Palette, FileText, Search, Settings2, CircleCheck, Sparkles, Power, Loader2, RefreshCw, Plus } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -12,9 +12,13 @@ import { Separator } from "@/components/ui/separator"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useTheme } from "@/components/ui/theme-provider"
-import { getSettings, updateSettings, getAvailableModels, getModelStatus, unloadModel, type SettingsPayload, type ModelStatus } from "@/api/settings"
+import { ConfirmDialog } from "@/components/ConfirmDialog"
+import { AddModelDialog } from "@/components/settings/AddModelDialog"
+import { ModelLibrary } from "@/components/settings/ModelLibrary"
+import { getSettings, updateSettings, getAvailableModels, getModelStatus, unloadModel, removeModelFromLibrary, type ModelEntry, type SettingsPayload, type ModelStatus } from "@/api/settings"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
+import { useSearchParams } from "react-router-dom"
 
 interface Settings {
   modelName: string
@@ -37,15 +41,8 @@ interface Settings {
   systemPrompt: string
 }
 
-interface Model {
-  name: string
-  size: string
-  status: "available" | "downloading" | "not_downloaded"
-  description: string
-}
-
 const FIELD_LABELS: Partial<Record<keyof Settings, string>> = {
-  modelName: 'settings.languageModel',
+  modelName: 'settings.activeChatModel',
   embeddingModel: 'settings.embeddingModel',
   llmProvider: 'settings.llmProvider',
   chunkSize: 'settings.chunkSizeLabel',
@@ -74,14 +71,21 @@ export function SettingsPage() {
   const { toast } = useToast()
   const { t, i18n } = useTranslation()
   const { theme, setTheme } = useTheme()
-  const [activeTab, setActiveTab] = useState("general")
+  const [searchParams] = useSearchParams()
+  const [activeTab, setActiveTab] = useState(() => {
+    const requested = searchParams.get('tab')
+    const tabs = ['general', 'models', 'documents', 'retrieval', 'system']
+    return requested && tabs.includes(requested) ? requested : 'general'
+  })
   const [settings, setSettings] = useState<Settings | null>(null)
-  const [availableModels, setAvailableModels] = useState<Model[]>([])
+  const [availableModels, setAvailableModels] = useState<ModelEntry[]>([])
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null)
   const [unloading, setUnloading] = useState(false)
+  const [addModelOpen, setAddModelOpen] = useState(false)
+  const [removingModel, setRemovingModel] = useState<ModelEntry | null>(null)
   const importInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -257,21 +261,6 @@ export function SettingsPage() {
     setSettings({ ...settings, [key]: value })
   }
 
-  const statusLabel = (status: string) =>
-    ({
-      available: t('settings.statusAvailable'),
-      downloading: t('settings.statusDownloading'),
-      not_downloaded: t('settings.statusNotDownloaded'),
-    }[status] ?? status)
-
-  const getModelStatusColor = (status: string) => {
-    switch (status) {
-      case "available": return "bg-emerald-500"
-      case "downloading": return "bg-amber-500"
-      default: return "bg-muted"
-    }
-  }
-
   const isChatModel = (name: string) =>
     !name.includes("embedding") &&
     !name.includes("sentence-transformers") &&
@@ -279,12 +268,68 @@ export function SettingsPage() {
     !name.includes("bge-") &&
     !name.includes("dengcao")
 
-  const chatModels = availableModels.filter(m => isChatModel(m.name))
-  const embedModels = availableModels.filter(m => !isChatModel(m.name))
+  // Registry entries carry an explicit kind; Ollama names fall back to heuristics.
+  const chatModels = availableModels.filter(m => (m.kind ? m.kind === 'chat' : isChatModel(m.name)))
+  const embedModels = availableModels.filter(m => (m.kind ? m.kind === 'embed' : !isChatModel(m.name)))
   const modelDefaultsOn = !!settings?.useModelDefaults
   const loadedModelName = modelStatus?.loaded
     ? (modelStatus?.info?.name || (modelStatus?.modelPath ? modelStatus.modelPath.split(/[\\/]/).pop() : null))
     : null
+
+  const handleModelAdded = (model: ModelEntry) => {
+    toast({
+      title: t('settings.modelAdded'),
+      description: t('settings.modelAddedDescription', { name: model.displayName }),
+    })
+    // Select the model that was just added (still saved with the Save button).
+    if (model.kind === 'embed') updateSetting('embeddingModel', model.path)
+    else updateSetting('modelName', model.path)
+    void loadAvailableModels()
+  }
+
+  const handleRemoveModel = async () => {
+    const target = removingModel
+    if (!target?.id) return
+    try {
+      const res = await removeModelFromLibrary(target.id)
+      const nextModelName = res?.settings?.modelName
+      const nextEmbedding = res?.settings?.embeddingModel
+      // Removal may clear the active selection server-side: adopt it in both the
+      // working copy and the saved snapshot so no phantom "unsaved change" shows.
+      if (typeof nextModelName === 'string' || typeof nextEmbedding === 'string') {
+        setSettings(prev => prev
+          ? {
+              ...prev,
+              ...(typeof nextModelName === 'string' ? { modelName: nextModelName } : {}),
+              ...(typeof nextEmbedding === 'string' ? { embeddingModel: nextEmbedding } : {}),
+            }
+          : prev)
+        setSavedSnapshot(prevSnapshot => {
+          if (!prevSnapshot) return prevSnapshot
+          try {
+            const saved = JSON.parse(prevSnapshot) as Settings
+            if (typeof nextModelName === 'string') saved.modelName = nextModelName
+            if (typeof nextEmbedding === 'string') saved.embeddingModel = nextEmbedding
+            return JSON.stringify(saved)
+          } catch {
+            return prevSnapshot
+          }
+        })
+      }
+      toast({
+        title: t('settings.modelRemoved'),
+        description: t('settings.removedModelDescription', { name: target.displayName }),
+      })
+      setRemovingModel(null)
+      void loadAvailableModels()
+    } catch (error) {
+      toast({
+        title: t('common.error'),
+        description: error instanceof Error ? error.message : t('settings.failedToLoadModels'),
+        variant: "destructive",
+      })
+    }
+  }
 
   if (loading) {
     return (
@@ -429,7 +474,7 @@ export function SettingsPage() {
                 {t('settings.tabModels')}
               </CardTitle>
               <CardDescription>
-                {t('settings.llmProviderDescription')}
+                {t('settings.modelLibraryDescription')}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
@@ -466,53 +511,38 @@ export function SettingsPage() {
                 </div>
               )}
 
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="modelName">{t('settings.languageModel')}</Label>
-                  <Select
-                    value={settings.modelName}
-                    onValueChange={(value) => updateSetting("modelName", value)}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder={t('settings.selectLanguageModel')} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {chatModels.map((model) => (
-                        <SelectItem key={model.name} value={model.name}>
-                          <div className="flex items-center justify-between w-full gap-2">
-                            <span className="font-english" dir="ltr">{model.name}</span>
-                            <Badge className={`${modelStatus?.modelPath === model.name ? "bg-emerald-500" : getModelStatusColor(model.status)} text-white`}>
-                              {modelStatus?.modelPath === model.name ? t('chat.modelLoaded') : statusLabel(model.status)}
-                            </Badge>
-                          </div>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <p className="text-sm font-medium">{t('settings.modelLibrary')}</p>
+                    <p className="max-w-xl text-xs text-muted-foreground">
+                      {t('settings.libraryCount', { count: availableModels.filter(m => m.provider === 'local').length })}
+                    </p>
+                  </div>
+                  <Button size="sm" variant="outline" className="shrink-0" onClick={() => setAddModelOpen(true)}>
+                    <Plus className="me-1 h-4 w-4" />
+                    {t('settings.addModel')}
+                  </Button>
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="embeddingModel">{t('settings.embeddingModel')}</Label>
-                  <Select
-                    value={settings.embeddingModel}
-                    onValueChange={(value) => updateSetting("embeddingModel", value)}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder={t('settings.selectEmbeddingModel')} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {embedModels.map((model) => (
-                        <SelectItem key={model.name} value={model.name}>
-                          <div className="flex items-center justify-between w-full gap-2">
-                            <span className="font-english" dir="ltr">{model.name}</span>
-                            <Badge className={`${getModelStatusColor(model.status)} text-white`}>
-                              {statusLabel(model.status)}
-                            </Badge>
-                          </div>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <Label>{t('settings.chatModels')}</Label>
+                  <ModelLibrary
+                    models={chatModels}
+                    selectedPath={settings.modelName}
+                    onSelect={(value) => updateSetting("modelName", value)}
+                    onRemove={setRemovingModel}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label>{t('settings.embeddingModels')}</Label>
+                  <ModelLibrary
+                    models={embedModels}
+                    selectedPath={settings.embeddingModel}
+                    onSelect={(value) => updateSetting("embeddingModel", value)}
+                    onRemove={setRemovingModel}
+                  />
                 </div>
               </div>
 
@@ -1083,6 +1113,22 @@ export function SettingsPage() {
           </div>
         </div>
       )}
+
+      <AddModelDialog
+        open={addModelOpen}
+        onOpenChange={setAddModelOpen}
+        onAdded={handleModelAdded}
+      />
+
+      <ConfirmDialog
+        open={!!removingModel}
+        onOpenChange={(open) => { if (!open) setRemovingModel(null) }}
+        title={t('settings.removeModelTitle')}
+        description={removingModel ? t('settings.removeModelDescription', { name: removingModel.displayName }) : undefined}
+        confirmLabel={t('settings.removeModel')}
+        cancelLabel={t('common.cancel')}
+        onConfirm={() => void handleRemoveModel()}
+      />
     </div>
   )
 }
