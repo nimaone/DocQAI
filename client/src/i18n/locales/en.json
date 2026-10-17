@@ -44,7 +44,7 @@
     "menu": "Menu"
   },
   "header": {
-    "title": "LocalGPT RAG",
+    "title": "DocQAI",
     "subtitle": "Private Document AI",
     "settingsTooltip": "Settings"
   },
@@ -119,7 +119,11 @@
     "noChunks": "No chunks have been created for this document",
     "chunk": "Chunk",
     "close": "Close",
-    "reprocess": "Reprocess"
+    "reprocess": "Reprocess",
+    "summary": "{{total}} documents • {{processing}} processing",
+    "pipelineUpload": "Upload",
+    "pipelineChunk": "Chunking",
+    "pipelineEmbed": "Embeddings"
   },
   "chat": {
     "title": "Chat",
@@ -192,7 +196,8 @@
     "suggestionFind": "Which dates, numbers and names appear in the documents?",
     "suggestionCompare": "What are the differences between these documents?",
     "suggestionAction": "What should I check or do next?",
-    "errorApology": "Sorry, something went wrong while processing your question. Please try again."
+    "errorApology": "Sorry, something went wrong while processing your question. Please try again.",
+    "reasoningTitle": "Model reasoning"
   },
   "settings": {
     "title": "Settings",
@@ -217,7 +222,7 @@
     "failedToLoadSettings": "Failed to load settings",
     "failedToLoadModels": "Failed to load available models",
     "failedToSaveSettings": "Failed to save settings",
-    "configureSystem": "Configure your LocalGPT RAG system",
+    "configureSystem": "Configure your DocQAI system",
     "saving": "Saving...",
     "ollamaModels": "AI Models (Ollama)",
     "configureOllamaModels": "Configure the language and embedding models from Ollama",
@@ -333,5 +338,10 @@
     "subtitle": "Sign in to chat with your documents",
     "registerSubtitle": "Create an account to get started",
     "brandTagline": "Private document AI"
+  },
+  "errors": {
+    "notFoundTitle": "Page not found",
+    "notFoundDescription": "This address does not exist in DocQAI.",
+    "backHome": "Back to dashboard"
   }
 }

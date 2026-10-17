@@ -186,6 +186,7 @@ async function sendRequestToLocal(message, options = {}) {
     maxTokens: options.maxTokens,
     modelPath: options.modelLocalPath || undefined, // per-request model switch
     onChunk: options.onChunk,   // streaming chunks (local engine only)
+    onReasoning: options.onReasoning, // thinking block, forwarded separately
     think: options.think,       // explicit on/off for thinking-capable models
   });
   if (answer === null) {

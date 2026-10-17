@@ -180,6 +180,7 @@ class ChatService {
         maxTokens: settings.responseMaxLength,
         ollamaUrl: process.env.OLLAMA_URL,
         onChunk: opts.onChunk,
+        onReasoning: opts.onReasoning,
         think: opts.think
       });
       return { answer: response, fallback: false };
@@ -207,6 +208,7 @@ class ChatService {
         maxTokens: settings.responseMaxLength,
         ollamaUrl: process.env.OLLAMA_URL,
         onChunk: opts.onChunk,
+        onReasoning: opts.onReasoning,
         think: opts.think
       });
       return { answer: response, fallback: false };

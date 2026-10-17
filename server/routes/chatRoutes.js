@@ -156,9 +156,15 @@ router.post('/:id/messages', async (req, res) => {
         }
         send({ type: 'delta', text });
       };
+      let reasoning = '';
+      const onReasoning = (text) => {
+        reasoning += text;
+        send({ type: 'reasoning', text });
+      };
       try {
         const aiResponse = await chatService.generateResponse(question.trim(), documentIds, useRag, history, {
           onChunk,
+          onReasoning,
           think: typeof think === 'boolean' ? think : undefined
         });
         if (aiResponse.fallback) {
@@ -167,7 +173,8 @@ router.post('/:id/messages', async (req, res) => {
         }
         const assistantMessage = await ChatMessageRepo.create({
           sessionId, userId: req.user.id, type: 'assistant', content: aiResponse.answer,
-          sources: aiResponse.sources, responseTime: Date.now() - startedAt
+          sources: aiResponse.sources, responseTime: Date.now() - startedAt,
+          reasoning: reasoning.trim() || undefined
         });
         await ChatSessionRepo.update(sessionId, {
           lastMessage: question.trim(),

@@ -314,29 +314,51 @@ function chat(prompt, options = {}) {
         promptOptions.budgets = { thoughtTokens: 0 };
       }
 
-      // Streamed tokens are forwarded after stripping any thinking block, so the UI
-      // shows only the visible answer while thinking-capable models still reason.
+      // The answer is streamed without its thinking block, while the reasoning text
+      // itself is forwarded through onReasoning so the UI can show it separately.
       let onChunk = options.onChunk;
       if (typeof onChunk === 'function') {
+        const emitChunk = options.onChunk;
+        const emitReasoning = typeof options.onReasoning === 'function' ? options.onReasoning : null;
         let buf = '';
-        let inAnswer = false;
+        let state = 'start'; // start | think | answer
         onChunk = (text) => {
-          if (inAnswer) { options.onChunk(text); return; }
           buf += String(text || '');
-          const close = buf.indexOf(THINK_CLOSE);
-          if (close !== -1) {
-            const visible = buf.slice(close + THINK_CLOSE.length);
+          if (state === 'answer') {
+            emitChunk(buf);
             buf = '';
-            inAnswer = true;
-            if (visible) options.onChunk(visible);
-          } else if (buf.length > 0 && !buf.startsWith(THINK_OPEN)) {
-            // plainly non-thinking output: flush what we have so far
-            options.onChunk(buf);
+            return;
+          }
+          if (state === 'start') {
+            if (buf.length < THINK_OPEN.length && THINK_OPEN.startsWith(buf)) return; // partial tag
+            if (buf.startsWith(THINK_OPEN)) {
+              buf = buf.slice(THINK_OPEN.length);
+              state = 'think';
+            } else {
+              state = 'answer';
+              emitChunk(buf);
+              buf = '';
+              return;
+            }
+          }
+          if (state === 'think') {
+            const close = buf.indexOf(THINK_CLOSE);
+            if (close === -1) {
+              // keep a possible partial closing tag buffered
+              const keep = THINK_CLOSE.length - 1;
+              const safe = buf.length > keep ? buf.slice(0, buf.length - keep) : '';
+              if (safe) {
+                if (emitReasoning) emitReasoning(safe);
+                buf = buf.slice(safe.length);
+              }
+              return;
+            }
+            const thinking = buf.slice(0, close);
+            if (thinking && emitReasoning) emitReasoning(thinking);
+            const rest = buf.slice(close + THINK_CLOSE.length);
             buf = '';
-          } else if (buf.length > 256 && !buf.startsWith(THINK_OPEN)) {
-            // far too long for a think-open prefix that never came — flush
-            options.onChunk(buf);
-            buf = '';
+            state = 'answer';
+            if (rest) emitChunk(rest);
           }
         };
       }

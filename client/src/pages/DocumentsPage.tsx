@@ -1,10 +1,13 @@
-import { useEffect, useState } from "react"
-import { Upload, FileText, Trash2, Eye, Download, Search, Link2, Brain, RotateCcw, MoreHorizontal } from "lucide-react"
-import { Card, CardContent } from "@/components/ui/card"
+import { useEffect, useMemo, useState } from "react"
+import {
+  Upload, FileText, Trash2, Eye, Download, Search, Link2, Brain, RotateCcw,
+  MoreHorizontal, ArrowUp, ArrowDown, ChevronsUpDown,
+} from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
 import {
@@ -16,10 +19,12 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { DocumentUpload } from "@/components/documents/DocumentUpload"
 import { DocumentViewer } from "@/components/documents/DocumentViewer"
+import { DocumentPipeline } from "@/components/documents/DocumentPipeline"
 import { getDocuments, deleteDocument, checkDocumentEmbedding, createDocumentEmbeddings, downloadDocument, reprocessDocument } from "@/api/documents"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
 import { formatDate, formatFileSize, formatNumber, formatPercent } from "@/lib/format"
+import { cn } from "@/lib/utils"
 
 interface Document {
   _id: string
@@ -33,6 +38,8 @@ interface Document {
   errorMessage?: string
 }
 
+type SortKey = "name" | "size" | "uploadedAt" | "status"
+
 export function DocumentsPage() {
   const { toast } = useToast()
   const { t, i18n } = useTranslation()
@@ -43,6 +50,7 @@ export function DocumentsPage() {
   const [selectedDocument, setSelectedDocument] = useState<Document | null>(null)
   const [showUpload, setShowUpload] = useState(false)
   const [documentToDelete, setDocumentToDelete] = useState<Document | null>(null)
+  const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "uploadedAt", dir: "desc" })
 
   useEffect(() => {
     loadDocuments()
@@ -77,28 +85,30 @@ export function DocumentsPage() {
     try {
       await deleteDocument(document._id)
       setDocuments(prev => prev.filter(doc => doc._id !== document._id))
-      toast({
-        title: t('common.success'),
-        description: t('documents.deleteSuccess'),
-      })
+      toast({ title: t('common.success'), description: t('documents.deleteSuccess') })
     } catch (error) {
       console.error("Error deleting document:", error)
+      toast({ title: t('common.error'), description: t('documents.deleteFailed'), variant: "destructive" })
+    }
+  }
+
+  const handleCheckEmbedding = async (document: Document) => {
+    try {
+      const res = await checkDocumentEmbedding(document._id)
       toast({
-        title: t('common.error'),
-        description: t('documents.deleteFailed'),
-        variant: "destructive",
+        title: t('documents.embeddingUpdate'),
+        description: `${res.message} • ${res.embeddedCount}/${res.totalChunks} ${t('documents.chunks')} • dim=${res.vectorDim}`,
       })
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      toast({ title: t('documents.embeddingCheckFailed'), description: msg, variant: 'destructive' })
     }
   }
 
   const handleCreateEmbeddings = async (documentId: string) => {
     try {
       const res = await createDocumentEmbeddings(documentId)
-      toast({
-        title: t('documents.createEmbeddings'),
-        description: res.message,
-      })
-      // Refresh the document list to show updated status
+      toast({ title: t('documents.createEmbeddings'), description: res.message })
       await loadDocuments()
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
@@ -127,24 +137,62 @@ export function DocumentsPage() {
     }
   }
 
-  const handleCheckEmbedding = async (document: Document) => {
-    try {
-      const res = await checkDocumentEmbedding(document._id)
-      toast({
-        title: t('documents.embeddingUpdate'),
-        description: `${res.message} • ${res.embeddedCount}/${res.totalChunks} ${t('documents.chunks')} • dim=${res.vectorDim}`,
-      })
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e)
-      toast({ title: t('documents.embeddingCheckFailed'), description: msg, variant: 'destructive' })
-    }
-  }
-
   const filteredDocuments = documents.filter(doc => {
     const matchesSearch = doc.name.toLowerCase().includes(searchTerm.toLowerCase())
     const matchesStatus = statusFilter === "all" || doc.status === statusFilter
     return matchesSearch && matchesStatus
   })
+
+  const sortedDocuments = useMemo(() => {
+    const list = [...filteredDocuments]
+    list.sort((a, b) => {
+      let result = 0
+      switch (sort.key) {
+        case "name":
+          result = a.name.localeCompare(b.name, i18n.language.startsWith("fa") ? "fa" : "en")
+          break
+        case "size":
+          result = a.size - b.size
+          break
+        case "status":
+          result = a.status.localeCompare(b.status)
+          break
+        default:
+          result = new Date(a.uploadedAt).getTime() - new Date(b.uploadedAt).getTime()
+      }
+      return sort.dir === "asc" ? result : -result
+    })
+    return list
+  }, [filteredDocuments, sort, i18n.language])
+
+  const processingCount = documents.filter(doc => doc.status === "processing").length
+
+  const toggleSort = (key: SortKey) => {
+    setSort(prev => prev.key === key
+      ? { key, dir: prev.dir === "asc" ? "desc" : "asc" }
+      : { key, dir: key === "name" ? "asc" : "desc" })
+  }
+
+  const sortHeader = (key: SortKey, label: string) => (
+    <button
+      type="button"
+      onClick={() => toggleSort(key)}
+      className={cn(
+        "inline-flex items-center gap-1 transition-colors hover:text-foreground",
+        sort.key === key && "text-foreground",
+      )}
+      aria-label={label}
+    >
+      {label}
+      {sort.key !== key ? (
+        <ChevronsUpDown className="h-3 w-3 opacity-50" />
+      ) : sort.dir === "asc" ? (
+        <ArrowUp className="h-3 w-3" />
+      ) : (
+        <ArrowDown className="h-3 w-3" />
+      )}
+    </button>
+  )
 
   const statusBadgeClass = (status: string) => {
     switch (status) {
@@ -158,10 +206,11 @@ export function DocumentsPage() {
   if (loading) {
     return (
       <div className="space-y-6 animate-pulse">
-        <div className="h-8 bg-muted rounded w-1/3"></div>
-        <div className="grid gap-4">
+        <div className="h-8 w-1/3 rounded bg-muted"></div>
+        <div className="h-10 rounded bg-muted"></div>
+        <div className="space-y-2">
           {[...Array(5)].map((_, i) => (
-            <div key={i} className="h-24 bg-muted rounded-lg"></div>
+            <div key={i} className="h-14 rounded bg-muted"></div>
           ))}
         </div>
       </div>
@@ -169,7 +218,7 @@ export function DocumentsPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -180,11 +229,7 @@ export function DocumentsPage() {
             {t('documents.uploadDescription')}
           </p>
         </div>
-        <Button
-          onClick={() => setShowUpload(true)}
-          variant="default"
-          className="shrink-0"
-        >
+        <Button onClick={() => setShowUpload(true)} className="shrink-0">
           <Upload className="me-2 h-4 w-4" />
           {t('documents.uploadTitle')}
         </Button>
@@ -215,131 +260,172 @@ export function DocumentsPage() {
         </Select>
       </div>
 
-      {/* Documents List */}
-      <div className="space-y-3">
-        {filteredDocuments.length > 0 ? (
-          filteredDocuments.map((document) => (
-            <Card key={document._id} className="border border-border bg-card transition-colors hover:bg-accent/40">
-              <CardContent className="p-4 sm:p-5">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-                  <div className="flex min-w-0 flex-1 items-start gap-4">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-primary/10">
-                      <FileText className="h-5 w-5 text-primary" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="mb-1.5 flex flex-wrap items-center gap-2">
-                        <h3 className="min-w-0 truncate font-semibold text-foreground">{document.name}</h3>
+      {filteredDocuments.length > 0 ? (
+        <div className="space-y-2">
+          <p className="text-xs text-muted-foreground">
+            {t('documents.summary', {
+              total: formatNumber(filteredDocuments.length, i18n.language),
+              processing: formatNumber(processingCount, i18n.language),
+            })}
+          </p>
+
+          <div className="overflow-hidden rounded-lg border border-border bg-card">
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="text-start">{sortHeader("name", t('documents.fileName'))}</TableHead>
+                  <TableHead className="hidden whitespace-nowrap text-start sm:table-cell sm:w-[9%]">{sortHeader("size", t('documents.fileSize'))}</TableHead>
+                  <TableHead className="hidden whitespace-nowrap text-start lg:table-cell lg:w-[13%]">{sortHeader("uploadedAt", t('documents.uploadDate'))}</TableHead>
+                  <TableHead className="w-[40%] text-start sm:w-[28%]">{sortHeader("status", t('documents.status'))}</TableHead>
+                  <TableHead className="hidden whitespace-nowrap text-end md:table-cell md:w-[7%]">{t('documents.chunks')}</TableHead>
+                  <TableHead className="text-end">{t('documents.actions')}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {sortedDocuments.map((document) => (
+                  <TableRow key={document._id}>
+                    <TableCell className="min-w-0 sm:w-[34%] sm:min-w-[170px]">
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary/10">
+                          <FileText className="h-4 w-4 text-primary" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-foreground" title={document.name}>
+                            {document.name}
+                          </p>
+                          <p className="mt-0.5 text-xs text-muted-foreground sm:hidden">
+                            {document.type.toUpperCase()} · {formatFileSize(document.size, i18n.language)} · {formatDate(document.uploadedAt, i18n.language)}
+                          </p>
+                        </div>
+                      </div>
+                    </TableCell>
+
+                    <TableCell className="hidden whitespace-nowrap text-sm tabular-nums text-muted-foreground sm:table-cell">
+                      {formatFileSize(document.size, i18n.language)}
+                    </TableCell>
+
+                    <TableCell className="hidden whitespace-nowrap text-sm text-muted-foreground lg:table-cell">
+                      {formatDate(document.uploadedAt, i18n.language)}
+                    </TableCell>
+
+                    <TableCell>
+                      <div className="flex flex-col items-start gap-1.5">
                         <Badge className={statusBadgeClass(document.status)}>
                           {t(`documents.${document.status}`)}
                         </Badge>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-                        <span>{document.type.toUpperCase()}</span>
-                        <span>{formatFileSize(document.size, i18n.language)}</span>
-                        <span>{formatDate(document.uploadedAt, i18n.language)}</span>
-                        {document.chunks ? (
-                          <span>{formatNumber(document.chunks, i18n.language)} {t('documents.chunks')}</span>
-                        ) : null}
-                      </div>
-                      {document.status === "processing" && document.processingProgress !== undefined && (
-                        <div className="mt-3">
-                          <div className="mb-1 flex items-center justify-between">
-                            <span className="text-sm text-muted-foreground">{t('documents.processing')}</span>
-                            <span className="text-sm text-muted-foreground">{formatPercent(document.processingProgress, i18n.language)}</span>
+
+                        {document.status === "processing" && (
+                          <div className="flex items-center gap-2">
+                            <Progress value={document.processingProgress ?? 0} className="h-1.5 w-20" />
+                            <span className="text-xs tabular-nums text-muted-foreground">
+                              {formatPercent(document.processingProgress ?? 0, i18n.language)}
+                            </span>
                           </div>
-                          <Progress value={document.processingProgress} className="h-2" />
-                        </div>
-                      )}
-                      {document.status === "error" && document.errorMessage && (
-                        <div className="mt-2 rounded border border-destructive/30 bg-destructive/10 p-2 text-sm text-destructive">
-                          {t('documents.error')}: {document.errorMessage}
-                        </div>
-                      )}
-                    </div>
-                  </div>
+                        )}
 
-                  <div className="flex shrink-0 items-center gap-1.5 sm:justify-end">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setSelectedDocument(document)}
-                      className="gap-1.5"
-                    >
-                      <Eye className="h-4 w-4" />
-                      <span className="hidden sm:inline">{t('documents.view')}</span>
-                    </Button>
+                        {document.status !== "processed" && (
+                          <div className="hidden sm:block">
+                            <DocumentPipeline status={document.status} chunks={document.chunks} />
+                          </div>
+                        )}
 
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
+                        {document.status === "error" && document.errorMessage && (
+                          <p className="line-clamp-2 max-w-56 text-xs text-destructive" title={document.errorMessage}>
+                            {document.errorMessage}
+                          </p>
+                        )}
+                      </div>
+                    </TableCell>
+
+                    <TableCell className="hidden whitespace-nowrap text-end text-sm tabular-nums text-muted-foreground md:table-cell">
+                      {document.chunks ? formatNumber(document.chunks, i18n.language) : "—"}
+                    </TableCell>
+
+                    <TableCell className="w-[1%] whitespace-nowrap px-2 text-end sm:px-4">
+                      <div className="flex items-center justify-end gap-1.5">
                         <Button
                           variant="outline"
-                          size="icon"
-                          className="h-9 w-9"
-                          aria-label={t('common.more')}
-                          title={t('common.more')}
+                          size="sm"
+                          onClick={() => setSelectedDocument(document)}
+                          className="hidden gap-1.5 sm:inline-flex"
                         >
-                          <MoreHorizontal className="h-4 w-4" />
+                          <Eye className="h-4 w-4" />
+                          <span className="hidden sm:inline">{t('documents.view')}</span>
                         </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-56">
-                        <DropdownMenuItem onClick={() => handleDownload(document)} className="gap-2">
-                          <Download className="h-4 w-4" />
-                          {t('documents.download')}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => void handleCreateEmbeddings(document._id)} className="gap-2">
-                          <Brain className="h-4 w-4" />
-                          {t('documents.createEmbeddings')}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => void handleCheckEmbedding(document)} className="gap-2">
-                          <Link2 className="h-4 w-4" />
-                          {t('documents.checkEmbedding')}
-                        </DropdownMenuItem>
-                        {document.status === "error" && (
-                          <DropdownMenuItem onClick={() => void handleReprocess(document._id)} className="gap-2">
-                            <RotateCcw className="h-4 w-4" />
-                            {t('documents.reprocess')}
-                          </DropdownMenuItem>
-                        )}
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          onClick={() => setDocumentToDelete(document)}
-                          className="gap-2 text-destructive focus:text-destructive"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                          {t('documents.delete')}
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))
-        ) : (
-          <Card className="border border-border bg-card">
-            <CardContent className="flex flex-col items-center justify-center px-6 py-14 text-center">
-              <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-muted">
-                <FileText className="h-7 w-7 text-muted-foreground" />
-              </div>
-              <h3 className="mb-1 text-lg font-semibold">{t('documents.noDocuments')}</h3>
-              <p className="mb-5 max-w-sm text-muted-foreground">
-                {searchTerm || statusFilter !== "all"
-                  ? t('documents.adjustSearchCriteria')
-                  : t('documents.uploadFirst')
-                }
-              </p>
-              {!searchTerm && statusFilter === "all" && (
-                <Button onClick={() => setShowUpload(true)} variant="default">
-                  <Upload className="me-2 h-4 w-4" />
-                  {t('documents.uploadTitle')}
-                </Button>
-              )}
-            </CardContent>
-          </Card>
-        )}
-      </div>
 
-      {/* Upload Modal */}
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              variant="outline"
+                              size="icon"
+                              className="h-9 w-9"
+                              aria-label={t('common.more')}
+                              title={t('common.more')}
+                            >
+                              <MoreHorizontal className="h-4 w-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-56">
+                            <DropdownMenuItem onClick={() => setSelectedDocument(document)} className="gap-2 sm:hidden">
+                              <Eye className="h-4 w-4" />
+                              {t('documents.view')}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => void handleDownload(document)} className="gap-2">
+                              <Download className="h-4 w-4" />
+                              {t('documents.download')}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => void handleCreateEmbeddings(document._id)} className="gap-2">
+                              <Brain className="h-4 w-4" />
+                              {t('documents.createEmbeddings')}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => void handleCheckEmbedding(document)} className="gap-2">
+                              <Link2 className="h-4 w-4" />
+                              {t('documents.checkEmbedding')}
+                            </DropdownMenuItem>
+                            {document.status === "error" && (
+                              <DropdownMenuItem onClick={() => void handleReprocess(document._id)} className="gap-2">
+                                <RotateCcw className="h-4 w-4" />
+                                {t('documents.reprocess')}
+                              </DropdownMenuItem>
+                            )}
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              onClick={() => setDocumentToDelete(document)}
+                              className="gap-2 text-destructive focus:text-destructive"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                              {t('documents.delete')}
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col items-center justify-center rounded-lg border border-border bg-card px-6 py-16 text-center">
+          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-muted">
+            <FileText className="h-7 w-7 text-muted-foreground" />
+          </div>
+          <h3 className="mb-1 text-lg font-semibold">{t('documents.noDocuments')}</h3>
+          <p className="mb-5 max-w-sm text-muted-foreground">
+            {searchTerm || statusFilter !== "all"
+              ? t('documents.adjustSearchCriteria')
+              : t('documents.uploadFirst')}
+          </p>
+          {!searchTerm && statusFilter === "all" && (
+            <Button onClick={() => setShowUpload(true)}>
+              <Upload className="me-2 h-4 w-4" />
+              {t('documents.uploadTitle')}
+            </Button>
+          )}
+        </div>
+      )}
+
       {showUpload && (
         <DocumentUpload
           onClose={() => setShowUpload(false)}
@@ -347,7 +433,6 @@ export function DocumentsPage() {
         />
       )}
 
-      {/* Document Viewer Modal */}
       {selectedDocument && (
         <DocumentViewer
           document={selectedDocument}

@@ -1,14 +1,14 @@
 const { run, all, generateId } = require('../db/sqlite');
 
 class ChatMessageRepo {
-  static async create({ sessionId, userId, type, content, sources, responseTime }) {
+  static async create({ sessionId, userId, type, content, sources, responseTime, reasoning }) {
     const id = generateId('msg_');
     const now = new Date().toISOString();
     await run(
-      'INSERT INTO chat_messages (id,sessionId,user_id,type,content,sources,responseTime,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?,?,?)',
-      [id, sessionId, userId || '', type, content, sources ? JSON.stringify(sources) : null, responseTime || null, now, now]
+      'INSERT INTO chat_messages (id,sessionId,user_id,type,content,sources,responseTime,reasoning,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      [id, sessionId, userId || '', type, content, sources ? JSON.stringify(sources) : null, responseTime || null, reasoning || null, now, now]
     );
-    return { id, sessionId, type, content, sources, responseTime, createdAt: now, timestamp: now };
+    return { id, sessionId, type, content, sources, responseTime, reasoning, createdAt: now, timestamp: now };
   }
 
   static async listBySessionId(sessionId, userId) {
@@ -22,7 +22,8 @@ class ChatMessageRepo {
       content: r.content,
       timestamp: r.createdAt,
       sources: r.sources ? JSON.parse(r.sources) : undefined,
-      responseTime: r.responseTime || undefined
+      responseTime: r.responseTime || undefined,
+      reasoning: r.reasoning || undefined
     }));
   }
 

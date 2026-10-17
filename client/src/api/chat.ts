@@ -68,6 +68,8 @@ export const sendMessageToSession = async (sessionId: string, data: { question: 
 // Events: {type:'user'|'delta'|'done'|'error'}
 export interface StreamCallbacks {
   onDelta?: (text: string) => void
+  /** Model thinking block, streamed separately from the answer. */
+  onReasoning?: (text: string) => void
   onDone?: (payload: { assistantMessage: unknown; fallback?: boolean; userMessage: unknown }) => void
   onError?: (message: string) => void
   onAbort?: () => void
@@ -122,6 +124,7 @@ export async function sendMessageStream(
         try {
           const evt = JSON.parse(line)
           if (evt.type === 'delta' && evt.text) cb.onDelta?.(evt.text)
+          else if (evt.type === 'reasoning' && evt.text) cb.onReasoning?.(evt.text)
           else if (evt.type === 'done') cb.onDone?.(evt)
           else if (evt.type === 'error') cb.onError?.(evt.message || 'Stream error')
         } catch {
@@ -153,11 +156,12 @@ export const sendQuery = async (data: { question: string, documentIds?: string[]
     console.log('Received response from /chat-sessions/query:', response);
     return response.data;
   } catch (error: unknown) {
+    const err = error as { config?: unknown; request?: unknown; response?: { data?: { message?: string } } };
     console.error('Error in sendQuery:', error);
-    console.error('Error config:', error.config);
-    console.error('Error request:', error.request);
-    console.error('Error response:', error.response);
-    throw new Error(error?.response?.data?.message || error.message || 'Unknown error occurred');
+    console.error('Error config:', err.config);
+    console.error('Error request:', err.request);
+    console.error('Error response:', err.response);
+    throw new Error(err.response?.data?.message || (error instanceof Error ? error.message : 'Unknown error occurred'));
   }
 }
 

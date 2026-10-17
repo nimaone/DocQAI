@@ -1,5 +1,11 @@
 import api from './api';
 
+type ApiErrorShape = { response?: { status?: number; statusText?: string; data?: { message?: string } } }
+
+/** Axios errors arrive as `unknown`; narrow once instead of casting at every call site. */
+const apiError = (error: unknown): ApiErrorShape =>
+  typeof error === 'object' && error !== null ? (error as ApiErrorShape) : {}
+
 // Description: Get a list of documents
 // Endpoint: GET /api/documents
 // Request: {}
@@ -12,7 +18,7 @@ export const getDocuments = async () => {
     return response.data;
   } catch (error: unknown) {
     console.error('API call failed:', error);
-    console.error('Error response:', error.response);
+    console.error('Error response:', apiError(error).response);
     const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
   }
 }
@@ -46,7 +52,7 @@ export const uploadDocument = async (data: FormData | File, onProgress?: (progre
     return response.data;
   } catch (error: unknown) {
     console.error('Upload failed with error:', error);
-    console.error('Error response:', error.response);
+    console.error('Error response:', apiError(error).response);
     const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
   }
 }
@@ -162,11 +168,12 @@ export const createDocumentEmbeddings = async (documentId: string) => {
     console.log(`Successfully created embeddings for document ID: ${documentId}`, response.data);
     return response.data;
   } catch (error: unknown) {
+    const err = apiError(error);
     console.error(`Failed to create embeddings for document ID: ${documentId}`, {
-      status: error.response?.status,
-      statusText: error.response?.statusText,
-      data: error.response?.data,
-      message: error.message
+      status: err.response?.status,
+      statusText: err.response?.statusText,
+      data: err.response?.data,
+      message: error instanceof Error ? error.message : String(error),
     });
     const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
   }

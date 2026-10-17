@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="DocQAI">
+  <rect width="32" height="32" rx="8" fill="#1b5e57" />
+  <g fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M16 6 5 11l11 5 11-5z" />
+    <path d="M5 21l11 5 11-5" />
+    <path d="M5 16l11 5 11-5" />
+  </g>
+</svg>
