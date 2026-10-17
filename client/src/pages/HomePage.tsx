@@ -8,6 +8,7 @@ import { Progress } from "@/components/ui/progress"
 import { getSystemStats, getRecentDocuments, getRecentQueries } from "@/api/dashboard"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
+import { formatDate, formatNumber, formatPercent } from "@/lib/format"
 
 interface SystemStats {
   totalDocuments: number
@@ -35,7 +36,7 @@ interface RecentQuery {
 export function HomePage() {
   const navigate = useNavigate()
   const { toast } = useToast()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [stats, setStats] = useState<SystemStats | null>(null)
   const [recentDocs, setRecentDocs] = useState<RecentDocument[]>([])
   const [recentQueries, setRecentQueries] = useState<RecentQuery[]>([])
@@ -111,7 +112,7 @@ export function HomePage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-foreground">
-              {stats?.totalDocuments || 0}
+              {formatNumber(stats?.totalDocuments ?? 0, i18n.language)}
             </div>
             <p className="text-xs text-muted-foreground">
               {t('dashboard.readyForQueries')}
@@ -130,7 +131,7 @@ export function HomePage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-foreground">
-              {stats?.totalQueries || 0}
+              {formatNumber(stats?.totalQueries ?? 0, i18n.language)}
             </div>
             <p className="text-xs text-muted-foreground">
               {t('dashboard.questionsAnswered')}
@@ -170,13 +171,13 @@ export function HomePage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-foreground">
-              {storagePercentage.toFixed(1)}%
+              {formatPercent(storagePercentage, i18n.language, 1)}
             </div>
             <Progress value={storagePercentage} className="mt-2" />
             <p className="text-xs text-muted-foreground mt-1">
               {t('dashboard.storageUsedOfTotal', {
-                used: stats?.storageUsed ?? 0,
-                total: stats?.storageTotal ?? 0,
+                used: formatNumber(stats?.storageUsed ?? 0, i18n.language),
+                total: formatNumber(stats?.storageTotal ?? 0, i18n.language),
               })}
             </p>
           </CardContent>
@@ -281,7 +282,7 @@ export function HomePage() {
                       <div>
                         <p className="text-sm font-medium">{doc.name}</p>
                         <p className="text-xs text-muted-foreground">
-                          {new Date(doc.uploadedAt).toLocaleDateString()}
+                          {formatDate(doc.uploadedAt, i18n.language)}
                         </p>
                       </div>
                     </div>
@@ -314,10 +315,15 @@ export function HomePage() {
                     <p className="text-sm font-medium line-clamp-2">{query.question}</p>
                     <div className="flex items-center justify-between mt-2">
                       <p className="text-xs text-muted-foreground">
-                        {new Date(query.timestamp).toLocaleString()}
+                        {formatDate(query.timestamp, i18n.language, {
+                          month: "short",
+                          day: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
                       </p>
                       <Badge variant="outline" className="text-xs">
-                        {query.responseTime}ms
+                        {formatNumber(query.responseTime, i18n.language)} ms
                       </Badge>
                     </div>
                   </div>

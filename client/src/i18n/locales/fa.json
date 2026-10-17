@@ -283,7 +283,22 @@
     "systemPrompt": "پرامپت سیستم",
     "systemPromptDescription": "دستورالعمل اصلی که برای هر گفتگو به مدل زبانی ارسال می‌شود.",
     "systemPromptPlaceholder": "شما یک دستیار مفید هستید...",
-    "loadFailedHint": "ارتباط با سرور برقرار نشد. مطمئن شوید بک‌اند در حال اجراست و دوباره تلاش کنید."
+    "loadFailedHint": "ارتباط با سرور برقرار نشد. مطمئن شوید بک‌اند در حال اجراست و دوباره تلاش کنید.",
+    "unsavedCount": "{{count}} تغییر ذخیره‌نشده",
+    "revertChanges": "بازگردانی تغییرات",
+    "unloadModel": "خروج از حافظه",
+    "modelUnloadQueued": "خروج زمان‌بندی شد",
+    "modelUnloadQueuedDescription": "مدل در حال پاسخ به یک پیام است؛ به‌محض پایان آن از حافظه خارج می‌شود.",
+    "modelUnloaded": "مدل از حافظه خارج شد",
+    "providerLocal": "محلی (درون‌فرآیندی)",
+    "providerLlamacpp": "llama.cpp (سرور خارجی)",
+    "providerAuto": "خودکار",
+    "providerOllama": "Ollama",
+    "providerOpenai": "OpenAI",
+    "providerAnthropic": "Anthropic",
+    "statusAvailable": "موجود",
+    "statusDownloading": "در حال دانلود",
+    "statusNotDownloaded": "دانلود نشده"
   },
   "upload": {
     "title": "آپلود اسناد",

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Save, Brain, Database, Sliders, Shield, Download, Upload, Globe, Palette, FileText, Search, Settings2, CircleCheck, Sparkles, Power, Loader2, RefreshCw } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -44,6 +44,27 @@ interface Model {
   description: string
 }
 
+const FIELD_LABELS: Partial<Record<keyof Settings, string>> = {
+  modelName: 'settings.languageModel',
+  embeddingModel: 'settings.embeddingModel',
+  llmProvider: 'settings.llmProvider',
+  chunkSize: 'settings.chunkSizeLabel',
+  chunkOverlap: 'settings.chunkOverlapLabel',
+  maxRetrievalResults: 'settings.maxRetrievalResultsLabel',
+  similarityThreshold: 'settings.similarityThresholdLabel',
+  responseMaxLength: 'settings.responseMaxLengthLabel',
+  temperature: 'settings.temperatureLabel',
+  topP: 'settings.topPLabel',
+  topK: 'settings.topKLabel',
+  minP: 'settings.minPLabel',
+  repeatPenalty: 'settings.repeatPenaltyLabel',
+  useModelDefaults: 'settings.useModelDefaults',
+  enableStreaming: 'settings.enableStreaming',
+  enableCaching: 'settings.enableCaching',
+  storageLocation: 'settings.storageLocation',
+  systemPrompt: 'settings.systemPrompt',
+}
+
 const LANGUAGE_OPTIONS = [
   { code: "en", label: "English" },
   { code: "fa", label: "فارسی" },
@@ -59,6 +80,7 @@ export function SettingsPage() {
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null)
   const [unloading, setUnloading] = useState(false)
   const importInputRef = useRef<HTMLInputElement>(null)
 
@@ -70,7 +92,9 @@ export function SettingsPage() {
   const loadSettings = async () => {
     try {
       const response = await getSettings()
-      setSettings({ ...response.settings, systemPrompt: response.settings.systemPrompt ?? "" })
+      const next = { ...response.settings, systemPrompt: response.settings.systemPrompt ?? "" }
+      setSettings(next)
+      setSavedSnapshot(JSON.stringify(next))
     } catch (error) {
       console.error("Error loading settings:", error)
       toast({
@@ -98,6 +122,33 @@ export function SettingsPage() {
     }
   }
 
+  const dirty = !!settings && !!savedSnapshot && JSON.stringify(settings) !== savedSnapshot
+
+  const changedKeys = useMemo<(keyof Settings)[]>(() => {
+    if (!settings || !savedSnapshot) return []
+    const saved = JSON.parse(savedSnapshot) as Settings
+    return (Object.keys(settings) as (keyof Settings)[]).filter((key) => settings[key] !== saved[key])
+  }, [settings, savedSnapshot])
+
+  const fieldLabel = (key: keyof Settings) =>
+    t(FIELD_LABELS[key] ?? String(key), { defaultValue: String(key) }).replace(/[:：]\s*$/, '')
+
+  const revertChanges = () => {
+    if (!savedSnapshot) return
+    setSettings(JSON.parse(savedSnapshot) as Settings)
+  }
+
+  // Warn before losing unsaved edits on reload/close
+  useEffect(() => {
+    if (!dirty) return
+    const handler = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handler)
+    return () => window.removeEventListener('beforeunload', handler)
+  }, [dirty])
+
   const retryLoad = () => {
     setLoading(true)
     loadSettings()
@@ -111,6 +162,7 @@ export function SettingsPage() {
     try {
       const payload: SettingsPayload = { ...settings }
       await updateSettings(payload)
+      setSavedSnapshot(JSON.stringify(settings))
       toast({
         title: t('common.success'),
         description: t('settings.settingsSaved'),
@@ -205,6 +257,13 @@ export function SettingsPage() {
     setSettings({ ...settings, [key]: value })
   }
 
+  const statusLabel = (status: string) =>
+    ({
+      available: t('settings.statusAvailable'),
+      downloading: t('settings.statusDownloading'),
+      not_downloaded: t('settings.statusNotDownloaded'),
+    }[status] ?? status)
+
   const getModelStatusColor = (status: string) => {
     switch (status) {
       case "available": return "bg-emerald-500"
@@ -276,7 +335,7 @@ export function SettingsPage() {
         </div>
         <Button
           onClick={handleSaveSettings}
-          disabled={saving}
+          disabled={saving || !dirty}
         >
           <Save className="h-4 w-4 ms-2" />
           {saving ? t('settings.saving') : t('settings.saveSettings')}
@@ -423,7 +482,7 @@ export function SettingsPage() {
                           <div className="flex items-center justify-between w-full gap-2">
                             <span className="font-english" dir="ltr">{model.name}</span>
                             <Badge className={`${modelStatus?.modelPath === model.name ? "bg-emerald-500" : getModelStatusColor(model.status)} text-white`}>
-                              {modelStatus?.modelPath === model.name ? t('chat.modelLoaded') : model.status}
+                              {modelStatus?.modelPath === model.name ? t('chat.modelLoaded') : statusLabel(model.status)}
                             </Badge>
                           </div>
                         </SelectItem>
@@ -447,7 +506,7 @@ export function SettingsPage() {
                           <div className="flex items-center justify-between w-full gap-2">
                             <span className="font-english" dir="ltr">{model.name}</span>
                             <Badge className={`${getModelStatusColor(model.status)} text-white`}>
-                              {model.status}
+                              {statusLabel(model.status)}
                             </Badge>
                           </div>
                         </SelectItem>
@@ -468,12 +527,12 @@ export function SettingsPage() {
                       <SelectValue placeholder={t('settings.selectLlmProvider')} />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="local">local (in-process)</SelectItem>
-                      <SelectItem value="llamacpp">llamacpp (external server)</SelectItem>
-                      <SelectItem value="auto">auto</SelectItem>
-                      <SelectItem value="ollama">ollama</SelectItem>
-                      <SelectItem value="openai">openai</SelectItem>
-                      <SelectItem value="anthropic">anthropic</SelectItem>
+                      <SelectItem value="local">{t('settings.providerLocal')}</SelectItem>
+                      <SelectItem value="llamacpp">{t('settings.providerLlamacpp')}</SelectItem>
+                      <SelectItem value="auto">{t('settings.providerAuto')}</SelectItem>
+                      <SelectItem value="ollama">{t('settings.providerOllama')}</SelectItem>
+                      <SelectItem value="openai">{t('settings.providerOpenai')}</SelectItem>
+                      <SelectItem value="anthropic">{t('settings.providerAnthropic')}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -517,7 +576,27 @@ export function SettingsPage() {
               <div className={modelDefaultsOn ? "space-y-4 opacity-50 pointer-events-none select-none" : "space-y-4"}>
                 <div className="grid gap-4 md:grid-cols-2">
                   <div className="space-y-2">
-                    <Label>{t('settings.temperatureLabel')} {settings.temperature}</Label>
+                    <div className="flex items-center justify-between gap-3">
+                      <Label htmlFor="setting-temperature">{t('settings.temperatureLabel')}</Label>
+                      <Input
+                        id="setting-temperature"
+                        type="number"
+                        inputMode="decimal"
+                        value={settings.temperature}
+                        max={2}
+                        min={0}
+                        step={0.1}
+                        onChange={(event) => {
+                          const parsed = event.target.value === "" ? 0 : Number(event.target.value)
+                          if (!Number.isNaN(parsed)) updateSetting("temperature", Math.min(2, parsed))
+                        }}
+                        onBlur={() => {
+                          const current = settings.temperature
+                          if (typeof current === "number" && current < 0) updateSetting("temperature", 0)
+                        }}
+                        className="h-8 w-24 text-end tabular-nums"
+                      />
+                    </div>
                     <Slider
                       value={[settings.temperature]}
                       onValueChange={([value]) => updateSetting("temperature", value)}
@@ -525,14 +604,34 @@ export function SettingsPage() {
                       min={0}
                       step={0.1}
                       className="w-full"
-                    />
+                      />
                     <p className="text-xs text-muted-foreground">
                       {t('settings.temperatureDescription')}
                     </p>
                   </div>
 
                   <div className="space-y-2">
-                    <Label>{t('settings.topPLabel')} {settings.topP}</Label>
+                    <div className="flex items-center justify-between gap-3">
+                      <Label htmlFor="setting-topP">{t('settings.topPLabel')}</Label>
+                      <Input
+                        id="setting-topP"
+                        type="number"
+                        inputMode="decimal"
+                        value={settings.topP}
+                        max={1}
+                        min={0}
+                        step={0.05}
+                        onChange={(event) => {
+                          const parsed = event.target.value === "" ? 0 : Number(event.target.value)
+                          if (!Number.isNaN(parsed)) updateSetting("topP", Math.min(1, parsed))
+                        }}
+                        onBlur={() => {
+                          const current = settings.topP
+                          if (typeof current === "number" && current < 0) updateSetting("topP", 0)
+                        }}
+                        className="h-8 w-24 text-end tabular-nums"
+                      />
+                    </div>
                     <Slider
                       value={[settings.topP]}
                       onValueChange={([value]) => updateSetting("topP", value)}
@@ -540,14 +639,34 @@ export function SettingsPage() {
                       min={0}
                       step={0.05}
                       className="w-full"
-                    />
+                      />
                     <p className="text-xs text-muted-foreground">
                       {t('settings.topPDescription')}
                     </p>
                   </div>
 
                   <div className="space-y-2">
-                    <Label>{t('settings.topKLabel')} {settings.topK}</Label>
+                    <div className="flex items-center justify-between gap-3">
+                      <Label htmlFor="setting-topK">{t('settings.topKLabel')}</Label>
+                      <Input
+                        id="setting-topK"
+                        type="number"
+                        inputMode="decimal"
+                        value={settings.topK}
+                        max={100}
+                        min={1}
+                        step={1}
+                        onChange={(event) => {
+                          const parsed = event.target.value === "" ? 0 : Number(event.target.value)
+                          if (!Number.isNaN(parsed)) updateSetting("topK", Math.min(100, parsed))
+                        }}
+                        onBlur={() => {
+                          const current = settings.topK
+                          if (typeof current === "number" && current < 1) updateSetting("topK", 1)
+                        }}
+                        className="h-8 w-24 text-end tabular-nums"
+                      />
+                    </div>
                     <Slider
                       value={[settings.topK]}
                       onValueChange={([value]) => updateSetting("topK", value)}
@@ -555,14 +674,34 @@ export function SettingsPage() {
                       min={1}
                       step={1}
                       className="w-full"
-                    />
+                      />
                     <p className="text-xs text-muted-foreground">
                       {t('settings.topKDescription')}
                     </p>
                   </div>
 
                   <div className="space-y-2">
-                    <Label>{t('settings.minPLabel')} {settings.minP}</Label>
+                    <div className="flex items-center justify-between gap-3">
+                      <Label htmlFor="setting-minP">{t('settings.minPLabel')}</Label>
+                      <Input
+                        id="setting-minP"
+                        type="number"
+                        inputMode="decimal"
+                        value={settings.minP}
+                        max={1}
+                        min={0}
+                        step={0.01}
+                        onChange={(event) => {
+                          const parsed = event.target.value === "" ? 0 : Number(event.target.value)
+                          if (!Number.isNaN(parsed)) updateSetting("minP", Math.min(1, parsed))
+                        }}
+                        onBlur={() => {
+                          const current = settings.minP
+                          if (typeof current === "number" && current < 0) updateSetting("minP", 0)
+                        }}
+                        className="h-8 w-24 text-end tabular-nums"
+                      />
+                    </div>
                     <Slider
                       value={[settings.minP]}
                       onValueChange={([value]) => updateSetting("minP", value)}
@@ -570,14 +709,34 @@ export function SettingsPage() {
                       min={0}
                       step={0.01}
                       className="w-full"
-                    />
+                      />
                     <p className="text-xs text-muted-foreground">
                       {t('settings.minPDescription')}
                     </p>
                   </div>
 
                   <div className="space-y-2">
-                    <Label>{t('settings.repeatPenaltyLabel')} {settings.repeatPenalty}</Label>
+                    <div className="flex items-center justify-between gap-3">
+                      <Label htmlFor="setting-repeatPenalty">{t('settings.repeatPenaltyLabel')}</Label>
+                      <Input
+                        id="setting-repeatPenalty"
+                        type="number"
+                        inputMode="decimal"
+                        value={settings.repeatPenalty}
+                        max={2}
+                        min={1}
+                        step={0.05}
+                        onChange={(event) => {
+                          const parsed = event.target.value === "" ? 0 : Number(event.target.value)
+                          if (!Number.isNaN(parsed)) updateSetting("repeatPenalty", Math.min(2, parsed))
+                        }}
+                        onBlur={() => {
+                          const current = settings.repeatPenalty
+                          if (typeof current === "number" && current < 1) updateSetting("repeatPenalty", 1)
+                        }}
+                        className="h-8 w-24 text-end tabular-nums"
+                      />
+                    </div>
                     <Slider
                       value={[settings.repeatPenalty]}
                       onValueChange={([value]) => updateSetting("repeatPenalty", value)}
@@ -585,14 +744,34 @@ export function SettingsPage() {
                       min={1}
                       step={0.05}
                       className="w-full"
-                    />
+                      />
                     <p className="text-xs text-muted-foreground">
                       {t('settings.repeatPenaltyDescription')}
                     </p>
                   </div>
 
                   <div className="space-y-2">
-                    <Label>{t('settings.responseMaxLengthLabel')} {settings.responseMaxLength}</Label>
+                    <div className="flex items-center justify-between gap-3">
+                      <Label htmlFor="setting-responseMaxLength">{t('settings.responseMaxLengthLabel')}</Label>
+                      <Input
+                        id="setting-responseMaxLength"
+                        type="number"
+                        inputMode="decimal"
+                        value={settings.responseMaxLength}
+                        max={16000}
+                        min={100}
+                        step={100}
+                        onChange={(event) => {
+                          const parsed = event.target.value === "" ? 0 : Number(event.target.value)
+                          if (!Number.isNaN(parsed)) updateSetting("responseMaxLength", Math.min(16000, parsed))
+                        }}
+                        onBlur={() => {
+                          const current = settings.responseMaxLength
+                          if (typeof current === "number" && current < 100) updateSetting("responseMaxLength", 100)
+                        }}
+                        className="h-8 w-24 text-end tabular-nums"
+                      />
+                    </div>
                     <Slider
                       value={[settings.responseMaxLength]}
                       onValueChange={([value]) => updateSetting("responseMaxLength", value)}
@@ -600,7 +779,7 @@ export function SettingsPage() {
                       min={100}
                       step={100}
                       className="w-full"
-                    />
+                      />
                   </div>
                 </div>
               </div>
@@ -625,7 +804,27 @@ export function SettingsPage() {
             <CardContent className="space-y-6">
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
-                  <Label>{t('settings.chunkSizeLabel')} {settings.chunkSize}</Label>
+                  <div className="flex items-center justify-between gap-3">
+                    <Label htmlFor="setting-chunkSize">{t('settings.chunkSizeLabel')}</Label>
+                    <Input
+                      id="setting-chunkSize"
+                      type="number"
+                      inputMode="decimal"
+                      value={settings.chunkSize}
+                      max={8000}
+                      min={100}
+                      step={100}
+                      onChange={(event) => {
+                        const parsed = event.target.value === "" ? 0 : Number(event.target.value)
+                        if (!Number.isNaN(parsed)) updateSetting("chunkSize", Math.min(8000, parsed))
+                      }}
+                      onBlur={() => {
+                        const current = settings.chunkSize
+                        if (typeof current === "number" && current < 100) updateSetting("chunkSize", 100)
+                      }}
+                      className="h-8 w-24 text-end tabular-nums"
+                    />
+                  </div>
                   <Slider
                     value={[settings.chunkSize]}
                     onValueChange={([value]) => updateSetting("chunkSize", value)}
@@ -633,14 +832,34 @@ export function SettingsPage() {
                     min={100}
                     step={100}
                     className="w-full"
-                  />
+                    />
                   <p className="text-xs text-muted-foreground">
                     {t('settings.chunkSizeDescription')}
                   </p>
                 </div>
 
                 <div className="space-y-2">
-                  <Label>{t('settings.chunkOverlapLabel')} {settings.chunkOverlap}</Label>
+                  <div className="flex items-center justify-between gap-3">
+                    <Label htmlFor="setting-chunkOverlap">{t('settings.chunkOverlapLabel')}</Label>
+                    <Input
+                      id="setting-chunkOverlap"
+                      type="number"
+                      inputMode="decimal"
+                      value={settings.chunkOverlap}
+                      max={2000}
+                      min={0}
+                      step={50}
+                      onChange={(event) => {
+                        const parsed = event.target.value === "" ? 0 : Number(event.target.value)
+                        if (!Number.isNaN(parsed)) updateSetting("chunkOverlap", Math.min(2000, parsed))
+                      }}
+                      onBlur={() => {
+                        const current = settings.chunkOverlap
+                        if (typeof current === "number" && current < 0) updateSetting("chunkOverlap", 0)
+                      }}
+                      className="h-8 w-24 text-end tabular-nums"
+                    />
+                  </div>
                   <Slider
                     value={[settings.chunkOverlap]}
                     onValueChange={([value]) => updateSetting("chunkOverlap", value)}
@@ -648,7 +867,7 @@ export function SettingsPage() {
                     min={0}
                     step={50}
                     className="w-full"
-                  />
+                    />
                   <p className="text-xs text-muted-foreground">
                     {t('settings.chunkOverlapDescription')}
                   </p>
@@ -688,7 +907,27 @@ export function SettingsPage() {
             <CardContent>
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
-                  <Label>{t('settings.maxRetrievalResultsLabel')} {settings.maxRetrievalResults}</Label>
+                  <div className="flex items-center justify-between gap-3">
+                    <Label htmlFor="setting-maxRetrievalResults">{t('settings.maxRetrievalResultsLabel')}</Label>
+                    <Input
+                      id="setting-maxRetrievalResults"
+                      type="number"
+                      inputMode="decimal"
+                      value={settings.maxRetrievalResults}
+                      max={20}
+                      min={1}
+                      step={1}
+                      onChange={(event) => {
+                        const parsed = event.target.value === "" ? 0 : Number(event.target.value)
+                        if (!Number.isNaN(parsed)) updateSetting("maxRetrievalResults", Math.min(20, parsed))
+                      }}
+                      onBlur={() => {
+                        const current = settings.maxRetrievalResults
+                        if (typeof current === "number" && current < 1) updateSetting("maxRetrievalResults", 1)
+                      }}
+                      className="h-8 w-24 text-end tabular-nums"
+                    />
+                  </div>
                   <Slider
                     value={[settings.maxRetrievalResults]}
                     onValueChange={([value]) => updateSetting("maxRetrievalResults", value)}
@@ -696,14 +935,34 @@ export function SettingsPage() {
                     min={1}
                     step={1}
                     className="w-full"
-                  />
+                    />
                   <p className="text-xs text-muted-foreground">
                     {t('settings.maxRetrievalResultsDescription')}
                   </p>
                 </div>
 
                 <div className="space-y-2">
-                  <Label>{t('settings.similarityThresholdLabel')} {settings.similarityThreshold}</Label>
+                  <div className="flex items-center justify-between gap-3">
+                    <Label htmlFor="setting-similarityThreshold">{t('settings.similarityThresholdLabel')}</Label>
+                    <Input
+                      id="setting-similarityThreshold"
+                      type="number"
+                      inputMode="decimal"
+                      value={settings.similarityThreshold}
+                      max={1}
+                      min={0}
+                      step={0.05}
+                      onChange={(event) => {
+                        const parsed = event.target.value === "" ? 0 : Number(event.target.value)
+                        if (!Number.isNaN(parsed)) updateSetting("similarityThreshold", Math.min(1, parsed))
+                      }}
+                      onBlur={() => {
+                        const current = settings.similarityThreshold
+                        if (typeof current === "number" && current < 0) updateSetting("similarityThreshold", 0)
+                      }}
+                      className="h-8 w-24 text-end tabular-nums"
+                    />
+                  </div>
                   <Slider
                     value={[settings.similarityThreshold]}
                     onValueChange={([value]) => updateSetting("similarityThreshold", value)}
@@ -711,7 +970,7 @@ export function SettingsPage() {
                     min={0}
                     step={0.05}
                     className="w-full"
-                  />
+                    />
                   <p className="text-xs text-muted-foreground">
                     {t('settings.similarityThresholdDescription')}
                   </p>
@@ -801,6 +1060,29 @@ export function SettingsPage() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      {dirty && (
+        <div className="sticky bottom-0 z-10 -mx-4 -mb-4 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-background/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:-mb-6 sm:px-6 lg:-mx-8 lg:-mb-8 lg:px-8">
+          <p className="text-sm text-muted-foreground">
+            {t('settings.unsavedCount', { count: changedKeys.length })}
+            {changedKeys.length > 0 && (
+              <span className="ms-2 hidden text-muted-foreground sm:inline">
+                ({changedKeys.slice(0, 4).map((key) => fieldLabel(key)).join(i18n.language.startsWith('fa') ? '، ' : ', ')}
+                {changedKeys.length > 4 ? ' …' : ''})
+              </span>
+            )}
+          </p>
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" onClick={revertChanges} disabled={saving}>
+              {t('settings.revertChanges')}
+            </Button>
+            <Button onClick={handleSaveSettings} disabled={saving}>
+              {saving ? <Loader2 className="me-2 h-4 w-4 animate-spin" /> : <Save className="me-2 h-4 w-4" />}
+              {saving ? t('settings.saving') : t('settings.saveSettings')}
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

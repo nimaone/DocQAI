@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { uploadDocument } from "@/api/documents"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
+import { formatFileSize } from "@/lib/format"
 
 interface DocumentUploadProps {
   onClose: () => void
@@ -23,7 +24,7 @@ interface UploadFile {
 
 export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProps) {
   const { toast } = useToast()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [files, setFiles] = useState<UploadFile[]>([])
   const [dragActive, setDragActive] = useState(false)
 
@@ -157,14 +158,6 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
     }
   }
 
-  const formatFileSize = (bytes: number) => {
-    if (bytes === 0) return '0 Bytes'
-    const k = 1024
-    const sizes = ['Bytes', 'KB', 'MB', 'GB']
-    const i = Math.floor(Math.log(bytes) / Math.log(k))
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
-  }
-
   const allCompleted = files.length > 0 && files.every(f => f.status === "processing" || f.status === "completed" || f.status === "error")
   const hasUploading = files.some(f => f.status === "uploading")
 
@@ -239,7 +232,7 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
                       </div>
                     </div>
                     <div className="flex items-center justify-between text-xs text-muted-foreground">
-                      <span>{formatFileSize(uploadFile.file.size)}</span>
+                      <span>{formatFileSize(uploadFile.file.size, i18n.language)}</span>
                       {(uploadFile.status === "uploading" || uploadFile.status === "processing") && (
                         <span>{uploadFile.progress}%</span>
                       )}

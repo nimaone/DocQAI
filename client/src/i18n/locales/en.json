@@ -191,7 +191,8 @@
     "suggestionSummary": "Summarize these documents in three sentences",
     "suggestionFind": "Which dates, numbers and names appear in the documents?",
     "suggestionCompare": "What are the differences between these documents?",
-    "suggestionAction": "What should I check or do next?"
+    "suggestionAction": "What should I check or do next?",
+    "errorApology": "Sorry, something went wrong while processing your question. Please try again."
   },
   "settings": {
     "title": "Settings",
@@ -282,7 +283,22 @@
     "systemPrompt": "System Prompt",
     "systemPromptDescription": "Main instruction sent to the language model for every chat.",
     "systemPromptPlaceholder": "You are a helpful assistant...",
-    "loadFailedHint": "Could not reach the server. Make sure the backend is running, then try again."
+    "loadFailedHint": "Could not reach the server. Make sure the backend is running, then try again.",
+    "unsavedCount": "{{count}} unsaved change(s)",
+    "revertChanges": "Discard changes",
+    "unloadModel": "Unload from memory",
+    "modelUnloadQueued": "Unload scheduled",
+    "modelUnloadQueuedDescription": "The model is answering a message right now; it will be released as soon as that finishes.",
+    "modelUnloaded": "Model unloaded from memory",
+    "providerLocal": "Local (in-process)",
+    "providerLlamacpp": "llama.cpp (external server)",
+    "providerAuto": "Auto",
+    "providerOllama": "Ollama",
+    "providerOpenai": "OpenAI",
+    "providerAnthropic": "Anthropic",
+    "statusAvailable": "available",
+    "statusDownloading": "downloading",
+    "statusNotDownloaded": "not downloaded"
   },
   "upload": {
     "title": "Upload Documents",

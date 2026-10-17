@@ -19,6 +19,7 @@ import { useSessions } from "@/context/SessionContext"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
 import { cn } from "@/lib/utils"
+import { formatNumber, formatTime as formatClock } from "@/lib/format"
 
 interface Document {
   _id: string
@@ -563,17 +564,6 @@ export function ChatPage() {
     }
   }
 
-  const formatTime = (timestamp: string) => {
-    try {
-      return new Date(timestamp).toLocaleTimeString(i18n.language.startsWith('fa') ? 'fa-IR' : 'en-US', {
-        hour: '2-digit',
-        minute: '2-digit',
-      })
-    } catch {
-      return new Date(timestamp).toLocaleTimeString()
-    }
-  }
-
   if (initialLoading) {
     return (
       <div className="space-y-6 animate-pulse">
@@ -735,13 +725,13 @@ export function ChatPage() {
                             )}>
                               <span className="inline-flex items-center gap-1">
                                 <Clock className="h-3 w-3" />
-                                {formatTime(message.timestamp)}
+                                {formatClock(message.timestamp, i18n.language)}
                               </span>
 
                               {message.responseTime ? (
                                 <span className="inline-flex items-center gap-1">
                                   <Zap className="h-3 w-3" />
-                                  {message.responseTime}ms
+                                  {formatNumber(message.responseTime, i18n.language)} ms
                                 </span>
                               ) : null}
 
@@ -793,7 +783,7 @@ export function ChatPage() {
                                             <span className="truncate text-sm font-medium text-foreground">{source.document}</span>
                                             {source.page ? (
                                               <Badge variant="outline" className="text-xs">
-                                                {t('chat.page')} {source.page}
+                                                {t('chat.page')} {formatNumber(source.page, i18n.language)}
                                               </Badge>
                                             ) : null}
                                           </span>

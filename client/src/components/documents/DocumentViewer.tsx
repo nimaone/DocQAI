@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { getDocumentContent, getDocumentChunks, downloadDocument } from "@/api/documents"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
+import { formatDate, formatFileSize, formatNumber } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 interface Document {
@@ -41,7 +42,7 @@ interface DocumentViewerProps {
 
 export function DocumentViewer({ document, onClose, highlight }: DocumentViewerProps) {
   const { toast } = useToast()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [content, setContent] = useState<string>("")
   const [chunks, setChunks] = useState<DocumentChunk[]>([])
   const [loading, setLoading] = useState(true)
@@ -99,14 +100,6 @@ export function DocumentViewer({ document, onClose, highlight }: DocumentViewerP
     }
   }
 
-  const formatFileSize = (bytes: number) => {
-    if (bytes === 0) return '0 Bytes'
-    const k = 1024
-    const sizes = ['Bytes', 'KB', 'MB', 'GB']
-    const i = Math.floor(Math.log(bytes) / Math.log(k))
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
-  }
-
   const statusBadgeClass = (status: string) => {
     switch (status) {
       case "processed": return "border-transparent bg-emerald-600 text-white hover:bg-emerald-600 dark:bg-emerald-500 dark:text-emerald-950"
@@ -139,17 +132,17 @@ export function DocumentViewer({ document, onClose, highlight }: DocumentViewerP
             <div className="flex items-center gap-2">
               <Database className="h-4 w-4 shrink-0 text-muted-foreground" />
               <span className="text-muted-foreground">{t('documents.sizeLabel')}:</span>
-              <span className="font-medium">{formatFileSize(document.size)}</span>
+              <span className="font-medium">{formatFileSize(document.size, i18n.language)}</span>
             </div>
             <div className="flex items-center gap-2">
               <Calendar className="h-4 w-4 shrink-0 text-muted-foreground" />
               <span className="text-muted-foreground">{t('documents.uploadedLabel')}:</span>
-              <span className="font-medium">{new Date(document.uploadedAt).toLocaleDateString()}</span>
+              <span className="font-medium">{formatDate(document.uploadedAt, i18n.language)}</span>
             </div>
             <div className="flex items-center gap-2">
               <Eye className="h-4 w-4 shrink-0 text-muted-foreground" />
               <span className="text-muted-foreground">{t('documents.chunks')}:</span>
-              <span className="font-medium">{document.chunks || 0}</span>
+              <span className="font-medium">{formatNumber(document.chunks ?? 0, i18n.language)}</span>
             </div>
           </div>
 
@@ -207,7 +200,7 @@ export function DocumentViewer({ document, onClose, highlight }: DocumentViewerP
                           <CardHeader className="pb-2">
                             <CardTitle className="flex items-center justify-between text-sm">
                               <span className="font-medium">
-                                {t('documents.chunk')} {chunk.chunkIndex + 1}
+                                {t('documents.chunk')} {formatNumber(chunk.chunkIndex + 1, i18n.language)}
                               </span>
                               <div className="flex items-center gap-2">
                                 {chunk.metadata?.page && (

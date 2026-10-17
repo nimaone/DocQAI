@@ -19,6 +19,7 @@ import { DocumentViewer } from "@/components/documents/DocumentViewer"
 import { getDocuments, deleteDocument, checkDocumentEmbedding, createDocumentEmbeddings, downloadDocument, reprocessDocument } from "@/api/documents"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
+import { formatDate, formatFileSize, formatNumber, formatPercent } from "@/lib/format"
 
 interface Document {
   _id: string
@@ -34,7 +35,7 @@ interface Document {
 
 export function DocumentsPage() {
   const { toast } = useToast()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [documents, setDocuments] = useState<Document[]>([])
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState("")
@@ -154,14 +155,6 @@ export function DocumentsPage() {
     }
   }
 
-  const formatFileSize = (bytes: number) => {
-    if (bytes === 0) return '0 Bytes'
-    const k = 1024
-    const sizes = ['Bytes', 'KB', 'MB', 'GB']
-    const i = Math.floor(Math.log(bytes) / Math.log(k))
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
-  }
-
   if (loading) {
     return (
       <div className="space-y-6 animate-pulse">
@@ -242,17 +235,17 @@ export function DocumentsPage() {
                       </div>
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
                         <span>{document.type.toUpperCase()}</span>
-                        <span>{formatFileSize(document.size)}</span>
-                        <span>{new Date(document.uploadedAt).toLocaleDateString()}</span>
+                        <span>{formatFileSize(document.size, i18n.language)}</span>
+                        <span>{formatDate(document.uploadedAt, i18n.language)}</span>
                         {document.chunks ? (
-                          <span>{document.chunks} {t('documents.chunks')}</span>
+                          <span>{formatNumber(document.chunks, i18n.language)} {t('documents.chunks')}</span>
                         ) : null}
                       </div>
                       {document.status === "processing" && document.processingProgress !== undefined && (
                         <div className="mt-3">
                           <div className="mb-1 flex items-center justify-between">
                             <span className="text-sm text-muted-foreground">{t('documents.processing')}</span>
-                            <span className="text-sm text-muted-foreground">{document.processingProgress}%</span>
+                            <span className="text-sm text-muted-foreground">{formatPercent(document.processingProgress, i18n.language)}</span>
                           </div>
                           <Progress value={document.processingProgress} className="h-2" />
                         </div>
