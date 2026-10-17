@@ -1,17 +1,31 @@
+import { useEffect, useState } from "react"
 import { useNavigate, useLocation } from "react-router-dom"
 import { Home, FileText, MessageSquare, Settings, Plus, Trash2 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "./ui/button"
 import { Badge } from "./ui/badge"
+import { ConfirmDialog } from "./ConfirmDialog"
 import { useTranslation } from "react-i18next"
 import { useSessions } from "@/context/SessionContext"
+import { getModelStatus } from "@/api/settings"
 
-export function Sidebar() {
+interface SidebarProps {
+  className?: string
+  /** Called after a navigation item is clicked (used to close the mobile drawer). */
+  onNavigate?: () => void
+}
+
+export function Sidebar({ className, onNavigate }: SidebarProps) {
   const navigate = useNavigate()
   const location = useLocation()
   const { t, i18n } = useTranslation()
   const { sessions, activeSessionId, setActiveSessionId, removeSession, requestNewSession } = useSessions()
   const onChatPage = location.pathname === "/chat"
+  const isRtl = i18n.language.startsWith('fa')
+
+  // null = still checking, true = a model is resident, false = offline / nothing loaded
+  const [modelOnline, setModelOnline] = useState<boolean | null>(null)
+  const [sessionToDelete, setSessionToDelete] = useState<{ id: string; name: string } | null>(null)
 
   const navigation = [
     { name: t('navigation.dashboard'), href: "/", icon: Home },
@@ -20,30 +34,50 @@ export function Sidebar() {
     { name: t('navigation.settings'), href: "/settings", icon: Settings },
   ]
 
-  const isRtl = i18n.language === 'fa'
+  // Reflect the real model state instead of always claiming "models ready".
+  useEffect(() => {
+    let cancelled = false
+    getModelStatus()
+      .then((status) => {
+        if (!cancelled) setModelOnline(!!status?.loaded)
+      })
+      .catch(() => {
+        if (!cancelled) setModelOnline(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [location.pathname])
+
+  const go = (href: string) => {
+    navigate(href)
+    onNavigate?.()
+  }
 
   return (
-    <div className={cn(
-      "fixed top-16 z-40 w-64 h-[calc(100vh-4rem)] bg-card border-border",
-      isRtl
-        ? "right-0 border-l"
-        : "left-0 border-r"
-    )}>
-      <div className="flex flex-col h-full p-4">
-        <nav className="flex-1 space-y-1">
+    <aside
+      className={cn(
+        "h-full w-64 shrink-0 flex-col border-border bg-card",
+        isRtl ? "border-l" : "border-r",
+        className,
+      )}
+    >
+      <div className="flex h-full flex-col p-3">
+        <nav className="space-y-1" aria-label={t('navigation.menu')}>
           {navigation.map((item) => {
             const isActive = location.pathname === item.href
             return (
               <Button
-                key={item.name}
-                variant={isActive ? "secondary" : "ghost"}
+                key={item.href}
+                variant="ghost"
+                onClick={() => go(item.href)}
+                aria-current={isActive ? "page" : undefined}
                 className={cn(
-                  "w-full justify-start gap-3 h-10 font-medium",
+                  "h-10 w-full justify-start gap-3 px-3 font-medium",
                   isActive
-                    ? "bg-accent text-foreground"
-                    : "text-muted-foreground hover:text-foreground hover:bg-accent/50"
+                    ? "bg-accent text-foreground hover:bg-accent"
+                    : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
                 )}
-                onClick={() => navigate(item.href)}
               >
                 <item.icon className="h-4 w-4" />
                 {item.name}
@@ -53,8 +87,8 @@ export function Sidebar() {
         </nav>
 
         {onChatPage && (
-          <div className="flex-1 min-h-0 flex flex-col pt-2 border-t border-border">
-            <div className="flex items-center justify-between py-2">
+          <div className="flex min-h-0 flex-1 flex-col border-t border-border pt-3">
+            <div className="flex items-center justify-between pb-2">
               <div className="flex items-center gap-2">
                 <span className="text-sm font-semibold text-foreground">{t('chat.sessions')}</span>
                 <Badge variant="secondary" className="h-5 px-1.5 text-xs">{sessions.length}</Badge>
@@ -65,11 +99,12 @@ export function Sidebar() {
                 className="h-7 px-2 text-xs"
                 onClick={requestNewSession}
                 title={t('chat.newSession')}
+                aria-label={t('chat.newSession')}
               >
                 <Plus className="h-3.5 w-3.5" />
               </Button>
             </div>
-            <div className="flex-1 min-h-0 overflow-y-auto space-y-1 pb-2">
+            <div className="min-h-0 flex-1 space-y-1 overflow-y-auto pb-2">
               {sessions.length > 0 ? (
                 sessions.map((s) => {
                   const sid = s._id || s.id
@@ -78,22 +113,27 @@ export function Sidebar() {
                     <div
                       key={sid}
                       className={cn(
-                        "group flex items-center gap-1 rounded-md pr-1 text-sm",
-                        isActive ? "bg-accent" : "hover:bg-accent/50"
+                        "group flex items-center gap-1 rounded-md pe-1 text-sm",
+                        isActive ? "bg-accent" : "hover:bg-accent/50",
                       )}
                     >
                       <button
-                        className="flex-1 min-w-0 text-start px-1 py-1.5 truncate"
+                        className="min-w-0 flex-1 truncate px-2 py-1.5 text-start"
                         title={s.name}
-                        onClick={() => setActiveSessionId(sid!)}
+                        onClick={() => {
+                          setActiveSessionId(sid!)
+                          onNavigate?.()
+                        }}
                       >
-                        <span className={cn("block truncate", isActive ? "text-foreground font-medium" : "text-muted-foreground group-hover:text-foreground")}>
+                        <span className={cn("block truncate", isActive ? "font-medium text-foreground" : "text-muted-foreground group-hover:text-foreground")}>
                           {s.name}
                         </span>
                       </button>
                       <button
-                        className="shrink-0 p-1.5 text-muted-foreground hover:text-destructive opacity-0 group-hover:opacity-100 transition-opacity"
-                        onClick={() => removeSession(sid!)}
+                        className="shrink-0 rounded p-1.5 text-muted-foreground opacity-100 transition-opacity hover:text-destructive focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100"
+                        onClick={() => setSessionToDelete({ id: sid!, name: s.name })}
+                        aria-label={t('common.delete')}
+                        title={t('common.delete')}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -101,26 +141,53 @@ export function Sidebar() {
                   )
                 })
               ) : (
-                <p className="text-xs text-muted-foreground px-1 pb-2">{t('chat.noSessions')}</p>
+                <p className="px-1 pb-2 text-xs text-muted-foreground">{t('chat.noSessions')}</p>
               )}
             </div>
           </div>
         )}
 
-        <div className="mt-auto p-4 rounded-lg border bg-muted/50">
+        <div className="mt-auto rounded-lg border bg-muted/50 p-3">
           <div className="flex items-center gap-3">
-            <div className="h-2 w-2 rounded-full bg-emerald-500" />
-            <div>
-              <p className="text-sm font-medium text-foreground">
+            <span
+              className={cn(
+                "h-2 w-2 shrink-0 rounded-full",
+                modelOnline === null
+                  ? "animate-pulse bg-amber-500"
+                  : modelOnline
+                    ? "bg-emerald-500"
+                    : "bg-muted-foreground/40",
+              )}
+              aria-hidden
+            />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium text-foreground">
                 {t('navigation.aiStatus')}
               </p>
-              <p className="text-xs text-muted-foreground">
-                {t('navigation.modelsReady')}
+              <p className="truncate text-xs text-muted-foreground">
+                {modelOnline === null
+                  ? t('common.loading')
+                  : modelOnline
+                    ? t('navigation.modelsReady')
+                    : t('navigation.modelsOffline')}
               </p>
             </div>
           </div>
         </div>
       </div>
-    </div>
+
+      <ConfirmDialog
+        open={!!sessionToDelete}
+        onOpenChange={(open) => { if (!open) setSessionToDelete(null) }}
+        title={t('chat.deleteSessionTitle')}
+        description={t('chat.deleteSessionDescription', { name: sessionToDelete?.name ?? '' })}
+        confirmLabel={t('common.delete')}
+        cancelLabel={t('common.cancel')}
+        onConfirm={() => {
+          if (sessionToDelete) void removeSession(sessionToDelete.id)
+          setSessionToDelete(null)
+        }}
+      />
+    </aside>
   )
 }

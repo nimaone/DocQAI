@@ -1,10 +1,26 @@
 <!doctype html>
-<html lang="en">
+<html lang="fa" dir="rtl">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>DocQAI</title>
     <link rel="icon" type="image/x-icon" href="https://s3.us-east-1.amazonaws.com/assets.pythagora.ai/logos/favicon.ico" />
+    <script>
+      // Set language / direction before first paint so Persian users never see a flash of LTR.
+      (function () {
+        try {
+          var stored = localStorage.getItem('i18nextLng') || '';
+          var lng = stored.toLowerCase().indexOf('fa') === 0
+            ? 'fa'
+            : stored
+              ? 'en'
+              : (navigator.language || '').toLowerCase().indexOf('fa') === 0 ? 'fa' : 'en';
+          document.documentElement.lang = lng;
+          document.documentElement.dir = lng === 'fa' ? 'rtl' : 'ltr';
+          document.documentElement.classList.add(lng === 'fa' ? 'rtl' : 'ltr');
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

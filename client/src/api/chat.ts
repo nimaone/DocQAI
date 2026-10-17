@@ -70,14 +70,17 @@ export interface StreamCallbacks {
   onDelta?: (text: string) => void
   onDone?: (payload: { assistantMessage: unknown; fallback?: boolean; userMessage: unknown }) => void
   onError?: (message: string) => void
+  onAbort?: () => void
 }
 
 export async function sendMessageStream(
   sessionId: string,
   data: { question: string; useRag?: boolean; think?: boolean },
-  cb: StreamCallbacks
+  cb: StreamCallbacks,
+  signal?: AbortSignal
 ): Promise<void> {
   const token = localStorage.getItem('docqai_token')
+  const isAbort = (e: unknown) => (e as { name?: string })?.name === 'AbortError'
   let res: Response
   try {
     res = await fetch(`${BASE}/chat-sessions/${sessionId}/messages`, {
@@ -87,8 +90,13 @@ export async function sendMessageStream(
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify({ ...data, stream: true }),
+      signal,
     })
   } catch (e) {
+    if (isAbort(e)) {
+      cb.onAbort?.()
+      return
+    }
     cb.onError?.(e instanceof Error ? e.message : 'Network error')
     return
   }
@@ -121,6 +129,12 @@ export async function sendMessageStream(
         }
       }
     }
+  } catch (e) {
+    if (isAbort(e)) {
+      cb.onAbort?.()
+      return
+    }
+    throw e
   } finally {
     reader.releaseLock()
   }

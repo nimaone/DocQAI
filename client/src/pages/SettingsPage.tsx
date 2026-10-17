@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react"
-import { Save, Brain, Database, Sliders, Shield, Download, Upload, Globe, Palette, FileText, Search, Settings2, CircleCheck, Sparkles, Power, Loader2 } from "lucide-react"
+import { Save, Brain, Database, Sliders, Shield, Download, Upload, Globe, Palette, FileText, Search, Settings2, CircleCheck, Sparkles, Power, Loader2, RefreshCw } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -96,6 +96,12 @@ export function SettingsPage() {
     } finally {
       setLoading(false)
     }
+  }
+
+  const retryLoad = () => {
+    setLoading(true)
+    loadSettings()
+    loadAvailableModels()
   }
 
   const handleSaveSettings = async () => {
@@ -221,7 +227,7 @@ export function SettingsPage() {
     ? (modelStatus?.info?.name || (modelStatus?.modelPath ? modelStatus.modelPath.split(/[\\/]/).pop() : null))
     : null
 
-  if (loading || !settings) {
+  if (loading) {
     return (
       <div className="space-y-6 animate-pulse">
         <div className="h-8 bg-muted rounded w-1/3"></div>
@@ -230,6 +236,29 @@ export function SettingsPage() {
             <div key={i} className="h-48 bg-muted rounded-lg"></div>
           ))}
         </div>
+      </div>
+    )
+  }
+
+  // The API is unreachable: show an actionable state instead of a skeleton that never ends.
+  if (!settings) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <Card className="w-full max-w-md text-center">
+          <CardHeader>
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
+              <Shield className="h-6 w-6 text-destructive" />
+            </div>
+            <CardTitle>{t('settings.failedToLoadSettings')}</CardTitle>
+            <CardDescription>{t('settings.loadFailedHint')}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button onClick={retryLoad}>
+              <RefreshCw className="me-2 h-4 w-4" />
+              {t('common.retry')}
+            </Button>
+          </CardContent>
+        </Card>
       </div>
     )
   }

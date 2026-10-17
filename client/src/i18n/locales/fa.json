@@ -27,7 +27,11 @@
     "home": "خانه",
     "documents": "اسناد",
     "chat": "چت",
-    "dashboard": "داشبورد"
+    "dashboard": "داشبورد",
+    "retry": "تلاش دوباره",
+    "more": "اقدامات بیشتر",
+    "somethingWentWrong": "خطایی رخ داد",
+    "reload": "بارگذاری دوباره صفحه"
   },
   "navigation": {
     "dashboard": "داشبورد",
@@ -36,7 +40,8 @@
     "settings": "تنظیمات",
     "aiStatus": "وضعیت هوش مصنوعی",
     "modelsReady": "مدل‌ها آماده هستند",
-    "modelsOffline": "مدل‌ها آفلاین هستند"
+    "modelsOffline": "مدل‌ها آفلاین هستند",
+    "menu": "منو"
   },
   "header": {
     "title": "LocalGPT RAG",
@@ -66,7 +71,11 @@
     "localProcessing": "تمام پردازش به صورت محلی روی دستگاه شما انجام می‌شود",
     "hundredPercentLocal": "۱۰۰% محلی",
     "latestUploadedFiles": "جدیدترین فایل‌های آپلود شده",
-    "latestQuestionsAsked": "جدیدترین سؤالات پرسیده شده"
+    "latestQuestionsAsked": "جدیدترین سؤالات پرسیده شده",
+    "modelsReady": "آماده",
+    "loadFailed": "بارگذاری آمار داشبورد ناموفق بود",
+    "storageUsedOfTotal": "{{used}} از {{total}} گیگابایت",
+    "noRecentQuestions": "هنوز سؤالی پرسیده نشده است"
   },
   "documents": {
     "title": "اسناد",
@@ -96,7 +105,21 @@
     "checkEmbedding": "بررسی Embedding",
     "createEmbeddings": "ایجاد Embedding",
     "download": "دانلود",
-    "embeddingCreateFailed": "ایجاد امبدینگ‌ها ناموفق"
+    "embeddingCreateFailed": "ایجاد امبدینگ‌ها ناموفق",
+    "loadFailed": "بارگذاری اسناد ناموفق بود",
+    "deleteConfirmTitle": "این سند حذف شود؟",
+    "deleteConfirmDescription": "«{{name}}» و همه Embeddingهای آن برای همیشه حذف می‌شوند.",
+    "deleteSuccess": "سند حذف شد",
+    "deleteFailed": "حذف سند ناموفق بود",
+    "typeLabel": "نوع",
+    "sizeLabel": "حجم",
+    "uploadedLabel": "تاریخ آپلود",
+    "content": "متن سند",
+    "noContent": "پیش‌نمایشی برای این سند در دسترس نیست",
+    "noChunks": "قطعه‌ای برای این سند ساخته نشده است",
+    "chunk": "قطعه",
+    "close": "بستن",
+    "reprocess": "پردازش مجدد"
   },
   "chat": {
     "title": "چت",
@@ -105,7 +128,7 @@
     "newChat": "چت جدید",
     "sendMessage": "پیامی ارسال کنید...",
     "send": "ارسال",
-    "thinking": "در حال تفکر...",
+    "thinking": "در حال فکر کردن…",
     "responding": "در حال پاسخ...",
     "sources": "منابع",
     "timestamp": "زمان",
@@ -154,7 +177,22 @@
     "unloadModel": "خروج از حافظه",
     "modelUnloaded": "مدل از حافظه خارج شد",
     "modelUnloadQueued": "خروج زمان‌بندی شد",
-    "modelUnloadQueuedDescription": "مدل در حال پاسخ به یک پیام است؛ به‌محض پایان آن از حافظه خارج می‌شود."
+    "modelUnloadQueuedDescription": "مدل در حال پاسخ به یک پیام است؛ به‌محض پایان آن از حافظه خارج می‌شود.",
+    "deleteSessionTitle": "این نشست حذف شود؟",
+    "deleteSessionDescription": "«{{name}}» و همه پیام‌های آن حذف می‌شوند.",
+    "deleteSessionSuccess": "نشست حذف شد",
+    "copy": "کپی",
+    "copied": "کپی شد",
+    "copyFailed": "کپی پاسخ ناموفق بود",
+    "regenerate": "تولید دوباره",
+    "stop": "توقف تولید",
+    "jumpToLatest": "رفتن به آخرین پیام",
+    "openSource": "باز کردن در سند",
+    "sourceNotFound": "«{{name}}» دیگر در کتابخانه شما نیست",
+    "suggestionSummary": "این اسناد را در سه جمله خلاصه کن",
+    "suggestionFind": "چه تاریخ‌ها، اعداد و نام‌هایی در اسناد آمده است؟",
+    "suggestionCompare": "تفاوت‌های این اسناد چیست؟",
+    "suggestionAction": "قدم بعدی چه باید باشد؟"
   },
   "settings": {
     "title": "تنظیمات",
@@ -244,7 +282,8 @@
     "invalidSettingsFile": "فایل تنظیمات نامعتبر است",
     "systemPrompt": "پرامپت سیستم",
     "systemPromptDescription": "دستورالعمل اصلی که برای هر گفتگو به مدل زبانی ارسال می‌شود.",
-    "systemPromptPlaceholder": "شما یک دستیار مفید هستید..."
+    "systemPromptPlaceholder": "شما یک دستیار مفید هستید...",
+    "loadFailedHint": "ارتباط با سرور برقرار نشد. مطمئن شوید بک‌اند در حال اجراست و دوباره تلاش کنید."
   },
   "upload": {
     "title": "آپلود اسناد",
@@ -265,5 +304,19 @@
     "completed": "تکمیل شده",
     "error": "خطا",
     "pending": "در انتظار"
+  },
+  "auth": {
+    "login": "ورود",
+    "register": "ایجاد حساب",
+    "username": "نام کاربری",
+    "password": "رمز عبور",
+    "noAccount": "حساب ندارید؟ ثبت‌نام کنید",
+    "hasAccount": "قبلاً حساب ساخته‌اید؟ وارد شوید",
+    "failed": "نام کاربری یا رمز عبور نادرست است",
+    "usernamePlaceholder": "نام کاربری خود را وارد کنید",
+    "passwordPlaceholder": "رمز عبور خود را وارد کنید",
+    "subtitle": "برای گفتگو با اسناد خود وارد شوید",
+    "registerSubtitle": "برای شروع یک حساب بسازید",
+    "brandTagline": "هوش مصنوعی خصوصی اسناد"
   }
 }

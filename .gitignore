@@ -16,3 +16,6 @@ models/
 
 # llama.cpp server binaries
 llama-server/
+
+# Local UI review screenshots (generated while iterating on the interface)
+.ui-review/

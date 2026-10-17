@@ -27,7 +27,11 @@
     "home": "Home",
     "documents": "Documents",
     "chat": "Chat",
-    "dashboard": "Dashboard"
+    "dashboard": "Dashboard",
+    "retry": "Try again",
+    "more": "More actions",
+    "somethingWentWrong": "Something went wrong",
+    "reload": "Reload page"
   },
   "navigation": {
     "dashboard": "Dashboard",
@@ -36,7 +40,8 @@
     "settings": "Settings",
     "aiStatus": "AI Status",
     "modelsReady": "Models Ready",
-    "modelsOffline": "Models Offline"
+    "modelsOffline": "Models Offline",
+    "menu": "Menu"
   },
   "header": {
     "title": "LocalGPT RAG",
@@ -66,7 +71,11 @@
     "localProcessing": "All processing happens locally on your machine",
     "hundredPercentLocal": "100% Local",
     "latestUploadedFiles": "Latest uploaded files",
-    "latestQuestionsAsked": "Latest questions asked"
+    "latestQuestionsAsked": "Latest questions asked",
+    "modelsReady": "Ready",
+    "loadFailed": "Failed to load dashboard data",
+    "storageUsedOfTotal": "{{used}} of {{total}} GB",
+    "noRecentQuestions": "No questions asked yet"
   },
   "documents": {
     "title": "Documents",
@@ -96,7 +105,21 @@
     "checkEmbedding": "Check Embedding",
     "createEmbeddings": "Create Embeddings",
     "download": "Download",
-    "embeddingCreateFailed": "Create embeddings failed"
+    "embeddingCreateFailed": "Create embeddings failed",
+    "loadFailed": "Failed to load documents",
+    "deleteConfirmTitle": "Delete this document?",
+    "deleteConfirmDescription": "“{{name}}” and all of its embeddings will be permanently removed.",
+    "deleteSuccess": "Document deleted",
+    "deleteFailed": "Failed to delete the document",
+    "typeLabel": "Type",
+    "sizeLabel": "Size",
+    "uploadedLabel": "Uploaded",
+    "content": "Content",
+    "noContent": "No preview is available for this document",
+    "noChunks": "No chunks have been created for this document",
+    "chunk": "Chunk",
+    "close": "Close",
+    "reprocess": "Reprocess"
   },
   "chat": {
     "title": "Chat",
@@ -105,7 +128,7 @@
     "newChat": "New Chat",
     "sendMessage": "Send a message...",
     "send": "Send",
-    "thinking": "Thinking...",
+    "thinking": "Thinking…",
     "responding": "Responding...",
     "sources": "Sources",
     "timestamp": "Timestamp",
@@ -153,7 +176,22 @@
     "unloadModel": "Unload from memory",
     "modelUnloaded": "Model unloaded from memory",
     "modelUnloadQueued": "Unload scheduled",
-    "modelUnloadQueuedDescription": "The model is answering a message right now; it will be released as soon as that finishes."
+    "modelUnloadQueuedDescription": "The model is answering a message right now; it will be released as soon as that finishes.",
+    "deleteSessionTitle": "Delete this chat session?",
+    "deleteSessionDescription": "“{{name}}” and all of its messages will be removed.",
+    "deleteSessionSuccess": "Chat session deleted",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyFailed": "Could not copy the answer",
+    "regenerate": "Regenerate",
+    "stop": "Stop generating",
+    "jumpToLatest": "Jump to latest",
+    "openSource": "Open in document",
+    "sourceNotFound": "“{{name}}” is no longer in your library",
+    "suggestionSummary": "Summarize these documents in three sentences",
+    "suggestionFind": "Which dates, numbers and names appear in the documents?",
+    "suggestionCompare": "What are the differences between these documents?",
+    "suggestionAction": "What should I check or do next?"
   },
   "settings": {
     "title": "Settings",
@@ -243,7 +281,8 @@
     "invalidSettingsFile": "Invalid settings file",
     "systemPrompt": "System Prompt",
     "systemPromptDescription": "Main instruction sent to the language model for every chat.",
-    "systemPromptPlaceholder": "You are a helpful assistant..."
+    "systemPromptPlaceholder": "You are a helpful assistant...",
+    "loadFailedHint": "Could not reach the server. Make sure the backend is running, then try again."
   },
   "upload": {
     "title": "Upload Documents",
@@ -264,5 +303,19 @@
     "completed": "completed",
     "error": "error",
     "pending": "pending"
+  },
+  "auth": {
+    "login": "Log in",
+    "register": "Create account",
+    "username": "Username",
+    "password": "Password",
+    "noAccount": "Don't have an account? Sign up",
+    "hasAccount": "Already have an account? Log in",
+    "failed": "Invalid username or password",
+    "usernamePlaceholder": "Enter your username",
+    "passwordPlaceholder": "Enter your password",
+    "subtitle": "Sign in to chat with your documents",
+    "registerSubtitle": "Create an account to get started",
+    "brandTagline": "Private document AI"
   }
 }

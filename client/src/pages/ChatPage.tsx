@@ -1,14 +1,17 @@
 import { useState, useEffect, useRef } from "react"
-import { Send, Bot, User, FileText, Clock, Zap, Brain, Database, AlertTriangle, Paperclip, Loader2, Power } from "lucide-react"
+import {
+  Send, Bot, User, FileText, Clock, Zap, Brain, Database, AlertTriangle,
+  Paperclip, Loader2, Power, Copy, Check, RotateCcw, Square, ArrowDown,
+} from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
-import { ScrollArea } from "@/components/ui/scroll-area"
-import { Separator } from "@/components/ui/separator"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { MarkdownText } from "@/components/chat/MarkdownText"
+import { DocumentViewer } from "@/components/documents/DocumentViewer"
 import { getChatSessionMessages, sendMessageToSession, sendMessageStream } from "@/api/chat"
 import { getDocuments } from "@/api/documents"
 import { getSettings, getAvailableModels, getEffectiveModels, updateSetting, getModelStatus, loadModel, unloadModel, type ModelStatus } from "@/api/settings"
@@ -22,12 +25,14 @@ interface Document {
   name: string
   type: string
   size: number
-  status: string
+  status: "processing" | "processed" | "error"
   uploadedAt: string
   processingProgress?: number
   chunks?: number
   errorMessage?: string
 }
+
+type Source = { document: string; page?: number | null; chunk: string; relevance: number }
 
 interface ChatMessage {
   id?: string
@@ -35,12 +40,7 @@ interface ChatMessage {
   type: "user" | "assistant"
   content: string
   timestamp: string
-  sources?: Array<{
-    document: string
-    page?: number | null
-    chunk: string
-    relevance: number
-  }>
+  sources?: Source[]
   responseTime?: number
   fallback?: boolean
   streaming?: boolean
@@ -58,6 +58,12 @@ function basename(path: string) {
 }
 
 const PREFS_KEY = 'docqai_composer_prefs'
+const SUGGESTION_KEYS = [
+  'chat.suggestionSummary',
+  'chat.suggestionFind',
+  'chat.suggestionCompare',
+  'chat.suggestionAction',
+]
 
 /** Persist composer preferences (toggles + doc selection) across reloads. */
 function loadComposerPrefs(): { useRag?: boolean; think?: boolean; stream?: boolean; docIds?: string[] } {
@@ -76,7 +82,7 @@ function saveComposerPrefs(prefs: { useRag: boolean; think: boolean; stream: boo
 
 export function ChatPage() {
   const { toast } = useToast()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { sessions, activeSessionId, setActiveSessionId, newSession, registerNewSessionHandler } = useSessions()
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState("")
@@ -90,11 +96,19 @@ export function ChatPage() {
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null)
   const [loadingModelPath, setLoadingModelPath] = useState<string | null>(null)
   const [unloadingModel, setUnloadingModel] = useState(false)
+  const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const [showJump, setShowJump] = useState(false)
+  const [viewerDocument, setViewerDocument] = useState<Document | null>(null)
+  const [viewerHighlight, setViewerHighlight] = useState<string | undefined>(undefined)
   const savedPrefs = useRef(loadComposerPrefs())
   const [useRag, setUseRag] = useState(savedPrefs.current.useRag ?? true)
   const [thinkMode, setThinkMode] = useState(savedPrefs.current.think ?? false)
   const [streamMode, setStreamMode] = useState(savedPrefs.current.stream ?? true)
-  const messagesEndRef = useRef<HTMLDivElement>(null)
+
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const abortRef = useRef<AbortController | null>(null)
+  const atBottomRef = useRef(true)
   const selectedDocumentsRef = useRef(selectedDocuments)
   selectedDocumentsRef.current = selectedDocuments
   const streamModeRef = useRef(streamMode)
@@ -103,6 +117,11 @@ export function ChatPage() {
   thinkModeRef.current = thinkMode
   const useRagRef = useRef(useRag)
   useRagRef.current = useRag
+  const activeSessionRef = useRef<string | null>(activeSessionId)
+
+  useEffect(() => {
+    activeSessionRef.current = activeSessionId
+  }, [activeSessionId])
 
   useEffect(() => {
     loadDocuments()
@@ -132,14 +151,32 @@ export function ChatPage() {
   }, [activeSessionId])
 
   useEffect(() => {
-    scrollToBottom()
+    // Markdown tables/code blocks change height after paint, so pin the view twice.
+    if (!atBottomRef.current) return
+    const frame = requestAnimationFrame(() => scrollToBottom(false))
+    const timer = window.setTimeout(() => {
+      if (atBottomRef.current) scrollToBottom(false)
+    }, 120)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.clearTimeout(timer)
+    }
   }, [messages])
+
+  // Auto-grow the composer up to ~5 lines
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = "auto"
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`
+  }, [input])
 
   const loadDocuments = async () => {
     try {
       const response = await getDocuments()
-      setDocuments(response.documents)
-      const ids = response.documents.map((doc: Document) => doc._id)
+      const docs: Document[] = response?.documents || []
+      setDocuments(docs)
+      const ids = docs.map(doc => doc._id)
       const saved = savedPrefs.current.docIds
       if (Array.isArray(saved)) {
         setSelectedDocuments(saved.filter(id => ids.includes(id)))
@@ -193,6 +230,7 @@ export function ChatPage() {
     try {
       const response = await getChatSessionMessages(sessionId)
       setMessages(response.messages || [])
+      atBottomRef.current = true
     } catch {
       toast({
         title: t('common.error'),
@@ -204,8 +242,20 @@ export function ChatPage() {
     }
   }
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
+  const scrollToBottom = (smooth = true) => {
+    const el = scrollRef.current
+    if (!el) return
+    el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" })
+    atBottomRef.current = true
+    setShowJump(false)
+  }
+
+  const handleScroll = () => {
+    const el = scrollRef.current
+    if (!el) return
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+    atBottomRef.current = atBottom
+    setShowJump(!atBottom)
   }
 
   const handleNewSession = async () => {
@@ -297,25 +347,44 @@ export function ChatPage() {
     }
   }
 
-  const handleSendMessage = async () => {
-    if (!input.trim() || loading) return
+  const toastFallback = () => {
+    toast({
+      title: t('chat.fallbackWarningTitle'),
+      description: t('chat.fallbackWarning'),
+      variant: "destructive",
+    })
+  }
 
-    const question = input.trim()
-    setInput("")
+  const sendNonStream = async (sessId: string, question: string, useRag: boolean, think: boolean) => {
+    const response = await sendMessageToSession(sessId, { question, useRag, think: think || undefined })
+
+    // The optimistic user bubble is already rendered; only append the answer.
+    setMessages(prev => {
+      const next = prev.filter(m => !m.streaming)
+      return [...next, response.assistantMessage as ChatMessage]
+    })
+
+    if (response.assistantMessage?.fallback) toastFallback()
+  }
+
+  /** Sends a question: creates a session when needed and renders optimistic bubbles. */
+  const ask = async (question: string) => {
+    const trimmed = question.trim()
+    if (!trimmed || loading) return
+
     setLoading(true)
     const think = thinkModeRef.current && modelStatus?.supportsThinking !== false
 
     try {
       let sessId = activeSessionId
       if (!sessId) {
-        const docIds = useRagRef.current ? selectedDocuments : []
+        const docIds = useRagRef.current ? selectedDocumentsRef.current : []
         if (useRagRef.current && docIds.length === 0) {
           toast({
             title: t('common.error'),
             description: t('chat.selectAtLeastOneDocument'),
             variant: "destructive",
           })
-          setLoading(false)
           return
         }
         sessId = await newSession(docIds)
@@ -325,11 +394,14 @@ export function ChatPage() {
       setMessages(prev => [...prev, {
         id: `u_${Date.now()}`,
         type: "user",
-        content: question,
+        content: trimmed,
         timestamp: new Date().toISOString(),
       }])
+      atBottomRef.current = true
 
       if (streamModeRef.current) {
+        const controller = new AbortController()
+        abortRef.current = controller
         setMessages(prev => [...prev, {
           id: `s_${Date.now()}`,
           type: "assistant",
@@ -337,102 +409,168 @@ export function ChatPage() {
           timestamp: new Date().toISOString(),
           streaming: true,
         }])
+
+        const stillHere = () => activeSessionRef.current === sessId
         let streamed = false
-        await sendMessageStream(sessId, { question, useRag, think: think || undefined }, {
-          onDelta: (text) => {
-            streamed = true
-            setMessages(prev => {
-              const next = [...prev]
-              const last = next[next.length - 1]
-              if (last && last.streaming) {
-                next[next.length - 1] = { ...last, content: last.content + text }
+
+        await sendMessageStream(
+          sessId,
+          { question: trimmed, useRag: useRagRef.current, think: think || undefined },
+          {
+            onDelta: (text) => {
+              streamed = true
+              if (!stillHere()) return
+              setMessages(prev => {
+                const next = [...prev]
+                const last = next[next.length - 1]
+                if (last && last.streaming) {
+                  next[next.length - 1] = { ...last, content: last.content + text }
+                }
+                return next
+              })
+            },
+            onDone: (payload) => {
+              const am = (payload.assistantMessage || {}) as ChatMessage
+              if (!stillHere()) return
+              setMessages(prev => {
+                const next = prev.filter(m => !m.streaming)
+                return [...next, { ...am, fallback: !!(payload.fallback || am?.fallback) }]
+              })
+              if (payload.fallback) toastFallback()
+            },
+            onAbort: () => {
+              // Keep whatever arrived before the user pressed stop.
+              setMessages(prev => {
+                const next = [...prev]
+                const last = next[next.length - 1]
+                if (last?.streaming) {
+                  if (!last.content.trim()) return next.slice(0, -1)
+                  next[next.length - 1] = { ...last, streaming: false }
+                }
+                return next
+              })
+            },
+            onError: (msg) => {
+              if (!streamed) {
+                // Missed the stream: fall back to a plain round-trip.
+                void sendNonStream(sessId!, trimmed, useRagRef.current, think)
+                return
               }
-              return next
-            })
+              if (!stillHere()) return
+              setMessages(prev => {
+                const next = prev.filter(m => !m.streaming)
+                return [...next, {
+                  id: `e_${Date.now()}`,
+                  type: "assistant",
+                  content: t('chat.errorApology'),
+                  timestamp: new Date().toISOString(),
+                }]
+              })
+              toast({
+                title: t('common.error'),
+                description: msg,
+                variant: "destructive",
+              })
+            },
           },
-          onDone: (payload) => {
-            const am = (payload.assistantMessage || {}) as ChatMessage
-            // The optimistic user message is already rendered; only append the answer
-            setMessages(prev => {
-              const next = lastIsStreamingPlaceholderIndex(prev) ? prev.slice(0, -1) : prev
-              return [...next, { ...am, fallback: !!(payload.fallback || am?.fallback) }]
-            })
-            if (payload.fallback) toastFallback()
-          },
-          onError: (msg) => {
-            if (!streamed) {
-              // miss the stream: fall back to plain round-trip
-              void sendNonStream(sessId!, question, useRag, think)
-              return
-            }
-            setMessages(prev => {
-              const next = prev.filter((m, i) => i !== prev.length - 1 || !m.streaming)
-              return [...next, {
-                id: `e_${Date.now()}`,
-                type: "assistant",
-                content: t('chat.errorApology'),
-                timestamp: new Date().toISOString(),
-              }]
-            })
-            toast({
-              title: t('common.error'),
-              description: msg,
-              variant: "destructive",
-            })
-          },
-        })
+          controller.signal,
+        )
+        abortRef.current = null
       } else {
-        await sendNonStream(sessId, question, useRag, think)
+        await sendNonStream(sessId, trimmed, useRagRef.current, think)
       }
-    } catch {
-      toast({
-        title: t('common.error'),
-        description: t('chat.failedToGetResponse'),
-        variant: "destructive",
-      })
+    } catch (error) {
+      const aborted = (error as { name?: string })?.name === 'AbortError'
+      if (!aborted) {
+        toast({
+          title: t('common.error'),
+          description: t('chat.failedToGetResponse'),
+          variant: "destructive",
+        })
 
-      const errorMessage: ChatMessage = {
-        id: (Date.now() + 1).toString(),
-        type: "assistant",
-        content: t('chat.errorApology'),
-        timestamp: new Date().toISOString(),
+        setMessages(prev => [...prev.filter(m => !m.streaming), {
+          id: (Date.now() + 1).toString(),
+          type: "assistant",
+          content: t('chat.errorApology'),
+          timestamp: new Date().toISOString(),
+        }])
       }
-
-      setMessages(prev => [...prev, errorMessage])
     } finally {
+      abortRef.current = null
       setLoading(false)
     }
   }
 
-  function toastFallback() {
-    toast({
-      title: t('chat.fallbackWarningTitle'),
-      description: t('chat.fallbackWarning'),
-      variant: "destructive",
-    })
+  const handleSendMessage = () => {
+    const question = input.trim()
+    if (!question || loading) return
+    setInput("")
+    void ask(question)
   }
 
-  function lastIsStreamingPlaceholderIndex(arr: ChatMessage[]) {
-    const last = arr[arr.length - 1]
-    return !!last && last.streaming === true
+  const stopGeneration = () => {
+    abortRef.current?.abort()
   }
 
-  const sendNonStream = async (sessId: string, question: string, useRag: boolean, think: boolean) => {
-    const response = await sendMessageToSession(sessId, { question, useRag, think: think || undefined })
-
-    // Replace optimistic messages with server-confirmed pair
-    setMessages(prev => {
-      const next = lastIsStreamingPlaceholderIndex(prev) ? prev.slice(0, -1) : prev
-      return [...next, response.userMessage, response.assistantMessage]
-    })
-
-    if (response.assistantMessage?.fallback) toastFallback()
+  const regenerate = () => {
+    if (loading) return
+    let lastUserIndex = -1
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].type === 'user') {
+        lastUserIndex = i
+        break
+      }
+    }
+    if (lastUserIndex === -1) return
+    const question = messages[lastUserIndex].content
+    setMessages(prev => prev.slice(0, lastUserIndex))
+    void ask(question)
   }
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+  const copyMessage = async (message: ChatMessage, key: string) => {
+    try {
+      await navigator.clipboard.writeText(message.content)
+      setCopiedKey(key)
+      window.setTimeout(() => setCopiedKey(prev => (prev === key ? null : prev)), 1600)
+    } catch {
+      toast({ title: t('common.error'), description: t('chat.copyFailed'), variant: 'destructive' })
+    }
+  }
+
+  const findDocument = (name: string) =>
+    documents.find(d => d.name === name) ??
+    documents.find(d => basename(d.name) === basename(name)) ??
+    documents.find(d => d.name.includes(name) || name.includes(d.name))
+
+  const openSource = (source: Source) => {
+    const match = findDocument(source.document)
+    if (!match) {
+      toast({
+        title: t('common.error'),
+        description: t('chat.sourceNotFound', { name: source.document }),
+        variant: 'destructive',
+      })
+      return
+    }
+    setViewerHighlight(source.chunk)
+    setViewerDocument(match)
+  }
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
       handleSendMessage()
+    }
+  }
+
+  const formatTime = (timestamp: string) => {
+    try {
+      return new Date(timestamp).toLocaleTimeString(i18n.language.startsWith('fa') ? 'fa-IR' : 'en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    } catch {
+      return new Date(timestamp).toLocaleTimeString()
     }
   }
 
@@ -451,9 +589,15 @@ export function ChatPage() {
   const effectiveChatLabel = activeChatModelName ? basename(activeChatModelName) : t('chat.selectModel')
   const thinkingSupported = modelStatus?.supportsThinking !== false
   const isModelLoaded = (path: string) => !!modelStatus?.loaded && modelStatus?.modelPath === path
+  const lastAssistantIndex = (() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].type === 'assistant') return i
+    }
+    return -1
+  })()
 
-  const statusDot = (loaded: boolean, loading: boolean) => {
-    if (loading) return <Loader2 className="h-3 w-3 animate-spin text-muted-foreground shrink-0" />
+  const statusDot = (loaded: boolean, isLoading: boolean) => {
+    if (isLoading) return <Loader2 className="h-3 w-3 animate-spin text-muted-foreground shrink-0" />
     return (
       <span
         className={cn("h-2 w-2 rounded-full shrink-0", loaded ? "bg-green-500" : "bg-muted-foreground/30")}
@@ -467,151 +611,312 @@ export function ChatPage() {
       onClick={disabled ? undefined : onClick}
       title={disabled ? t('chat.modelNotSupportThinking', { defaultValue: 'This model does not support thinking' }) : title}
       disabled={disabled}
+      aria-pressed={on}
       className={cn(
-        "px-2.5 py-1 rounded-full text-xs font-medium border transition-colors",
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
         disabled
-          ? "bg-transparent text-muted-foreground/40 border-border/50 cursor-not-allowed line-through"
+          ? "cursor-not-allowed border-border/50 bg-transparent text-muted-foreground/40 line-through"
           : on
-            ? "bg-primary/10 text-primary border-primary/30 hover:bg-primary/20"
-            : "bg-transparent text-muted-foreground border-border hover:bg-accent"
+            ? "border-primary/30 bg-primary/10 text-primary hover:bg-primary/20"
+            : "border-border bg-transparent text-muted-foreground hover:bg-accent",
       )}
     >
-      {label} {on ? "ON" : "OFF"}
+      <span className={cn("h-1.5 w-1.5 rounded-full", on && !disabled ? "bg-primary" : "bg-muted-foreground/40")} />
+      {label}
     </button>
   )
 
   return (
-    <div className="space-y-4 h-full flex flex-col">
-      <div className="flex items-center justify-between">
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <div className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">
+          <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
             {t('chat.aiChatAssistant')}
           </h1>
-          <p className="text-muted-foreground">
+          <p className="hidden text-muted-foreground sm:block">
             {t('chat.askQuestionsAboutDocuments')}
           </p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => { loadSettings(); loadModelList() }}
-          className="text-xs"
-        >
-          {t('common.refresh')}
-        </Button>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => { loadSettings(); loadModelList() }}
+            className="text-xs"
+          >
+            {t('common.refresh')}
+          </Button>
+        </div>
       </div>
 
-      <Card className="flex-1 bg-card border border-border rounded-lg flex flex-col min-h-0">
-        <CardContent className="flex-1 flex flex-col p-0 min-h-0">
-          <ScrollArea className="flex-1 p-6">
-            <div className="space-y-6">
+      <Card className="flex min-h-0 flex-1 flex-col rounded-lg border border-border bg-card">
+        <CardContent className="flex min-h-0 flex-1 flex-col p-0">
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <div
+              ref={scrollRef}
+              onScroll={handleScroll}
+              role="log"
+              className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6"
+            >
               {messages.length === 0 ? (
-                <div className="text-center py-12">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10 mx-auto mb-4">
+                <div className="flex h-full flex-col items-center justify-center py-8 text-center">
+                  <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10">
                     <Bot className="h-6 w-6 text-primary" />
                   </div>
-                  <h3 className="text-lg font-semibold mb-2 text-foreground">{t('chat.startConversation')}</h3>
-                  <p className="text-muted-foreground">
-                    {t('chat.askMeAnything')}
-                  </p>
+                  <h3 className="mb-1 text-lg font-semibold text-foreground">{t('chat.startConversation')}</h3>
+                  <p className="max-w-md text-muted-foreground">{t('chat.askMeAnything')}</p>
+
+                  <div className="mt-6 grid w-full max-w-lg gap-2 sm:grid-cols-2">
+                    {SUGGESTION_KEYS.map((key) => (
+                      <button
+                        key={key}
+                        onClick={() => {
+                          setInput(t(key))
+                          textareaRef.current?.focus()
+                        }}
+                        className="rounded-lg border border-border bg-background px-3 py-2.5 text-start text-xs leading-6 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                      >
+                        {t(key)}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               ) : (
-                messages.filter(m => !!m).map((message, idx) => (
-                  <div key={message.id || message._id || idx} className="space-y-3">
-                    <div className={`flex gap-3 ${message.type === "user" ? "justify-end" : "justify-start"}`}>
-                      {message.type === "assistant" && (
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted">
-                          <Bot className="h-4 w-4 text-primary" />
+                <div className="space-y-6">
+                  {messages.filter(m => !!m).map((message, idx) => {
+                    const isUser = message.type === "user"
+                    const key = message.id || message._id || `m${idx}`
+                    const isLastAssistant = idx === lastAssistantIndex && !message.streaming
+                    const waitingForFirstToken = message.streaming && !message.content
+
+                    return (
+                      <div key={key} className="space-y-2">
+                        <div className={cn("flex gap-3", isUser ? "justify-end" : "justify-start")}>
+                          {!isUser && (
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted">
+                              <Bot className="h-4 w-4 text-primary" />
+                            </div>
+                          )}
+
+                          <div className="min-w-0 max-w-[85%] sm:max-w-[80%]">
+                            <div
+                              className={cn(
+                                "rounded-2xl px-4 py-3",
+                                isUser
+                                  ? "rounded-se-md bg-primary text-primary-foreground"
+                                  : "rounded-ss-md bg-muted text-foreground",
+                              )}
+                            >
+                              {isUser ? (
+                                <p className="whitespace-pre-wrap text-sm leading-7">{message.content}</p>
+                              ) : waitingForFirstToken ? (
+                                <span className="flex items-center gap-2 text-sm text-muted-foreground">
+                                  <Loader2 className="h-4 w-4 animate-spin" />
+                                  {t('chat.thinking')}
+                                </span>
+                              ) : (
+                                <MarkdownText text={message.content} />
+                              )}
+                              {message.streaming && message.content && (
+                                <span className="ms-0.5 inline-block h-4 w-2 animate-pulse rounded-sm bg-primary/50 align-middle" />
+                              )}
+                            </div>
+
+                            {!isUser && message.fallback && (
+                              <div className="mt-2 flex items-center gap-2 rounded-lg border border-amber-200/60 bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:border-amber-700/50 dark:bg-amber-900/20 dark:text-amber-300">
+                                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                                <span>{t('chat.fallbackWarning')}</span>
+                              </div>
+                            )}
+
+                            <div className={cn(
+                              "mt-1.5 flex flex-wrap items-center gap-3 text-xs text-muted-foreground",
+                              isUser ? "justify-end" : "justify-start",
+                            )}>
+                              <span className="inline-flex items-center gap-1">
+                                <Clock className="h-3 w-3" />
+                                {formatTime(message.timestamp)}
+                              </span>
+
+                              {message.responseTime ? (
+                                <span className="inline-flex items-center gap-1">
+                                  <Zap className="h-3 w-3" />
+                                  {message.responseTime}ms
+                                </span>
+                              ) : null}
+
+                              {!isUser && !message.streaming && message.content && (
+                                <button
+                                  onClick={() => copyMessage(message, key)}
+                                  className="inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors hover:text-foreground"
+                                  aria-label={t('chat.copy')}
+                                  title={t('chat.copy')}
+                                >
+                                  {copiedKey === key ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                                  <span className="hidden sm:inline">
+                                    {copiedKey === key ? t('chat.copied') : t('chat.copy')}
+                                  </span>
+                                </button>
+                              )}
+
+                              {isLastAssistant && !loading && (
+                                <button
+                                  onClick={regenerate}
+                                  className="inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors hover:text-foreground"
+                                  aria-label={t('chat.regenerate')}
+                                  title={t('chat.regenerate')}
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  <span className="hidden sm:inline">{t('chat.regenerate')}</span>
+                                </button>
+                              )}
+                            </div>
+
+                            {message.sources && message.sources.length > 0 && (
+                              <div className="mt-3 space-y-2">
+                                <p className="text-xs font-medium text-muted-foreground">
+                                  {t('chat.sources')} ({message.sources.length})
+                                </p>
+                                <div className="grid gap-2">
+                                  {message.sources.map((source, sourceIndex) => {
+                                    const canOpen = !!findDocument(source.document)
+                                    return (
+                                      <button
+                                        key={sourceIndex}
+                                        type="button"
+                                        onClick={() => openSource(source)}
+                                        className="group rounded-lg border border-border bg-primary/5 p-3 text-start transition-colors hover:border-primary/40 hover:bg-primary/10"
+                                      >
+                                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                                          <span className="flex min-w-0 items-center gap-2">
+                                            <FileText className="h-3.5 w-3.5 shrink-0 text-primary" />
+                                            <span className="truncate text-sm font-medium text-foreground">{source.document}</span>
+                                            {source.page ? (
+                                              <Badge variant="outline" className="text-xs">
+                                                {t('chat.page')} {source.page}
+                                              </Badge>
+                                            ) : null}
+                                          </span>
+                                          <span className="flex shrink-0 items-center gap-2">
+                                            <Badge variant="secondary" className="text-xs">
+                                              {Math.round(source.relevance * 100)}%
+                                            </Badge>
+                                            {canOpen && (
+                                              <span className="text-xs text-primary opacity-0 transition-opacity group-hover:opacity-100">
+                                                {t('chat.openSource')}
+                                              </span>
+                                            )}
+                                          </span>
+                                        </div>
+                                        <p className="line-clamp-2 text-xs leading-6 text-muted-foreground">
+                                          {source.chunk}
+                                        </p>
+                                      </button>
+                                    )
+                                  })}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          {isUser && (
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary">
+                              <User className="h-4 w-4 text-primary-foreground" />
+                            </div>
+                          )}
                         </div>
-                      )}
-                      <div className={`max-w-3xl ${message.type === "user" ? "order-first" : ""}`}>
-                        {contentRich(message)}
                       </div>
-                      {message.type === "user" && (
-                        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary">
-                          <User className="h-4 w-4 text-primary-foreground" />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))
+                    )
+                  })}
+                </div>
               )}
-
-              <div ref={messagesEndRef} />
             </div>
-          </ScrollArea>
 
-          {/* Composer: everything lives down here */}
-          <div className="border-t border-border bg-muted/30 p-3 space-y-2">
+            {showJump && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => scrollToBottom()}
+                  className="pointer-events-auto h-8 gap-1.5 rounded-full text-xs shadow-md"
+                >
+                  <ArrowDown className="h-3.5 w-3.5" />
+                  {t('chat.jumpToLatest')}
+                </Button>
+              </div>
+            )}
+          </div>
+
+          {/* Composer */}
+          <div className="space-y-2 border-t border-border bg-muted/30 p-3">
             <div className="flex flex-wrap items-center gap-1.5">
-              {/* Documents picker — only meaningful with RAG on */}
               {useRag && (
                 <Popover>
-                <PopoverTrigger asChild>
-                  <button
-                    title={t('chat.selectedDocuments')}
-                    className={cn(
-                      "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors",
-                      selectedDocuments.length > 0
-                        ? "bg-primary/10 text-primary border-primary/30 hover:bg-primary/20"
-                        : "bg-transparent text-muted-foreground border-border hover:bg-accent"
-                    )}
-                  >
-                    <Paperclip className="h-3.5 w-3.5" />
-                    {t('chat.selectedDocuments')}: {selectedDocuments.length}
-                  </button>
-                </PopoverTrigger>
-                <PopoverContent align="start" className="w-80 max-h-72 overflow-y-auto">
-                  {documents.length > 0 ? (
-                    <div className="space-y-2.5">
-                      {documents.map((document) => (
-                        <div key={document._id} className="flex items-center gap-2">
-                          <Checkbox
-                            id={`doc-${document._id}`}
-                            checked={selectedDocuments.includes(document._id)}
-                            onCheckedChange={(checked) => {
-                              if (checked) {
-                                setSelectedDocuments(prev => [...prev, document._id])
+                  <PopoverTrigger asChild>
+                    <button
+                      title={t('chat.selectedDocuments')}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+                        selectedDocuments.length > 0
+                          ? "border-primary/30 bg-primary/10 text-primary hover:bg-primary/20"
+                          : "border-border bg-transparent text-muted-foreground hover:bg-accent",
+                      )}
+                    >
+                      <Paperclip className="h-3.5 w-3.5" />
+                      {t('chat.selectedDocuments')}: {selectedDocuments.length}
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent align="start" className="max-h-72 w-80 overflow-y-auto">
+                    {documents.length > 0 ? (
+                      <div className="space-y-2.5">
+                        {documents.map((document) => (
+                          <div key={document._id} className="flex items-center gap-2">
+                            <Checkbox
+                              id={`doc-${document._id}`}
+                              checked={selectedDocuments.includes(document._id)}
+                              onCheckedChange={(checked) => {
+                                if (checked) {
+                                  setSelectedDocuments(prev => [...prev, document._id])
+                                } else {
+                                  setSelectedDocuments(prev => prev.filter(id => id !== document._id))
+                                }
+                              }}
+                            />
+                            <label
+                              htmlFor={`doc-${document._id}`}
+                              className="flex-1 cursor-pointer truncate text-sm font-medium leading-none"
+                              title={document.name}
+                            >
+                              {document.name}
+                            </label>
+                            <Badge variant="outline" className="shrink-0 text-xs">
+                              {document.type}
+                            </Badge>
+                          </div>
+                        ))}
+                        <div className="flex items-center justify-between border-t border-border pt-2">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-xs"
+                            onClick={() => {
+                              if (selectedDocuments.length === documents.length) {
+                                setSelectedDocuments([])
                               } else {
-                                setSelectedDocuments(prev => prev.filter(id => id !== document._id))
+                                setSelectedDocuments(documents.map(doc => doc._id))
                               }
                             }}
-                          />
-                          <label
-                            htmlFor={`doc-${document._id}`}
-                            className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer flex-1 truncate"
-                            title={document.name}
                           >
-                            {document.name}
-                          </label>
-                          <Badge variant="outline" className="text-xs shrink-0">
-                            {document.type}
-                          </Badge>
+                            {selectedDocuments.length === documents.length ? t('chat.deselectAll') : t('chat.selectAll')}
+                          </Button>
+                          <span className="text-xs text-muted-foreground">{selectedDocuments.length} {t('chat.selected')}</span>
                         </div>
-                      ))}
-                      <div className="pt-2 border-t border-border flex justify-between items-center">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="text-xs"
-                          onClick={() => {
-                            if (selectedDocuments.length === documents.length) {
-                              setSelectedDocuments([])
-                            } else {
-                              setSelectedDocuments(documents.map(doc => doc._id))
-                            }
-                          }}
-                        >
-                          {selectedDocuments.length === documents.length ? t('chat.deselectAll') : t('chat.selectAll')}
-                        </Button>
-                        <span className="text-xs text-muted-foreground">{selectedDocuments.length} {t('chat.selected')}</span>
                       </div>
-                    </div>
-                  ) : (
-                    <p className="text-sm text-muted-foreground">{t('chat.noDocumentsUploaded')}</p>
-                  )}
-                </PopoverContent>
-              </Popover>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">{t('chat.noDocumentsUploaded')}</p>
+                    )}
+                  </PopoverContent>
+                </Popover>
               )}
 
               {/* Model dropdown (local GGUF models only) */}
@@ -619,14 +924,14 @@ export function ChatPage() {
                 <DropdownMenuTrigger asChild>
                   <button
                     title={t('chat.chatModel')}
-                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border border-border bg-transparent text-muted-foreground hover:bg-accent transition-colors max-w-52"
+                    className="inline-flex max-w-52 items-center gap-1.5 rounded-full border border-border bg-transparent px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent"
                   >
-                    <Brain className="h-3.5 w-3.5 text-primary shrink-0" />
+                    <Brain className="h-3.5 w-3.5 shrink-0 text-primary" />
                     {activeChatModelName && statusDot(isModelLoaded(activeChatModelName), loadingModelPath === activeChatModelName)}
                     <span className="truncate">{effectiveChatLabel}</span>
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-80 max-h-80 overflow-y-auto">
+                <DropdownMenuContent align="start" className="max-h-80 w-80 overflow-y-auto">
                   {localModels.length > 0 ? (
                     localModels.map((m) => (
                       <DropdownMenuItem
@@ -643,14 +948,14 @@ export function ChatPage() {
                     <div className="px-2 py-1.5 text-sm text-muted-foreground">{t('chat.noLocalModels')}</div>
                   )}
                   {modelStatus?.loaded && (
-                    <div className="border-t border-border pt-1 mt-1">
+                    <div className="mt-1 border-t border-border pt-1">
                       <DropdownMenuItem
                         onClick={handleUnloadModel}
                         disabled={unloadingModel}
-                        className={cn("gap-2 text-amber-600 dark:text-amber-400 focus:text-amber-600 dark:focus:text-amber-400")}
+                        className={cn("gap-2 text-amber-600 focus:text-amber-600 dark:text-amber-400 dark:focus:text-amber-400")}
                       >
                         {unloadingModel
-                          ? <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                          ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
                           : <Power className="h-4 w-4 shrink-0" />}
                         <span className="truncate">{t('chat.unloadModel')}</span>
                       </DropdownMenuItem>
@@ -666,7 +971,7 @@ export function ChatPage() {
               {effective?.embeddingModel && useRag && (
                 <span
                   title={effective.embeddingModel}
-                  className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border border-border bg-transparent text-muted-foreground max-w-52"
+                  className="hidden max-w-52 items-center gap-1.5 rounded-full border border-border bg-transparent px-2.5 py-1 text-xs font-medium text-muted-foreground sm:flex"
                 >
                   <Database className="h-3.5 w-3.5 shrink-0" />
                   <span className="truncate">{basename(effective.embeddingModel)}</span>
@@ -674,99 +979,52 @@ export function ChatPage() {
               )}
             </div>
 
-            <div className="flex gap-3">
-              <Input
+            <div className="flex items-end gap-2">
+              <Textarea
+                ref={textareaRef}
+                rows={1}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder={t('chat.sendMessage')}
-                disabled={loading}
-                className="flex-1"
+                aria-label={t('chat.sendMessage')}
+                className="max-h-40 min-h-[44px] flex-1 resize-none py-2.5"
               />
+              {loading && streamMode && (
+                <Button
+                  variant="outline"
+                  onClick={stopGeneration}
+                  aria-label={t('chat.stop')}
+                  title={t('chat.stop')}
+                  className="h-11 w-11 shrink-0"
+                >
+                  <Square className="h-4 w-4" />
+                </Button>
+              )}
               <Button
                 onClick={handleSendMessage}
                 disabled={!input.trim() || loading}
+                aria-label={t('chat.send')}
+                title={t('chat.send')}
+                className="h-11 w-11 shrink-0"
               >
-                <Send className="h-4 w-4" />
+                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
               </Button>
             </div>
           </div>
         </CardContent>
       </Card>
+
+      {viewerDocument && (
+        <DocumentViewer
+          document={viewerDocument}
+          highlight={viewerHighlight}
+          onClose={() => {
+            setViewerDocument(null)
+            setViewerHighlight(undefined)
+          }}
+        />
+      )}
     </div>
   )
-
-  function contentRich(message: ChatMessage) {
-    return (
-      <>
-        <div
-          className={`p-4 rounded-lg ${
-            message.type === "user"
-              ? "bg-primary text-primary-foreground ml-auto"
-              : "bg-muted text-foreground"
-          }`}
-        >
-          <p className="whitespace-pre-wrap">
-            {message.content}
-            {message.streaming && (
-              <span className="inline-block animate-pulse w-2 h-4 bg-primary/50 ml-0.5 align-middle rounded-sm" />
-            )}
-          </p>
-        </div>
-
-        {message.type === "assistant" && message.fallback && (
-          <div className="mt-2 flex items-center gap-2 text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 border border-amber-200/60 dark:border-amber-700/50 rounded-lg px-3 py-2">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-            <span>{t('chat.fallbackWarning')}</span>
-          </div>
-        )}
-
-        <div className={`flex items-center gap-2 mt-2 text-xs text-muted-foreground ${
-          message.type === "user" ? "justify-end" : "justify-start"
-        }`}>
-          <Clock className="h-3 w-3" />
-          <span>{new Date(message.timestamp).toLocaleTimeString()}</span>
-          {message.responseTime && (
-            <>
-              <Separator orientation="vertical" className="h-3" />
-              <Zap className="h-3 w-3" />
-              <span>{message.responseTime}ms</span>
-            </>
-          )}
-        </div>
-
-        {message.sources && message.sources.length > 0 && (
-          <div className="mt-3 space-y-2">
-            <p className="text-sm font-medium text-muted-foreground">{t('chat.sources')}:</p>
-            <div className="space-y-2">
-              {message.sources.map((source, index) => (
-                <div
-                  key={index}
-                  className="p-3 bg-primary/5 rounded-lg border border-border"
-                >
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2">
-                      <FileText className="h-4 w-4 text-primary" />
-                      <span className="text-sm font-medium text-foreground">{source.document}</span>
-                      {source.page && (
-                        <Badge variant="outline" className="text-xs">
-                          {t('chat.page')} {source.page}
-                        </Badge>
-                      )}
-                    </div>
-                    <Badge variant="secondary" className="text-xs">
-                      {Math.round(source.relevance * 100)}% {t('chat.match')}
-                    </Badge>
-                  </div>
-                  <p className="text-sm text-muted-foreground line-clamp-2">
-                    {source.chunk}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </>
-    )
-  }
 }

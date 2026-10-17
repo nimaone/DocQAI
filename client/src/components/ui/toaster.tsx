@@ -1,4 +1,5 @@
 
+import { AlertTriangle } from "lucide-react"
 import { useToast } from "@/hooks/useToast"
 import {
   Toast,
@@ -20,11 +21,16 @@ export function Toaster() {
         }
         return (
           <Toast key={id} {...props}>
-            <div className="grid gap-1 select-text">
-              {title && <ToastTitle>{title}</ToastTitle>}
-              {description && (
-                <ToastDescription>{description}</ToastDescription>
+            <div className="flex min-w-0 items-start gap-2.5">
+              {props.variant === "destructive" && (
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               )}
+              <div className="grid min-w-0 gap-1 select-text">
+                {title && <ToastTitle>{title}</ToastTitle>}
+                {description && (
+                  <ToastDescription className="line-clamp-4 break-words">{description}</ToastDescription>
+                )}
+              </div>
             </div>
             {action}
             <ToastClose />

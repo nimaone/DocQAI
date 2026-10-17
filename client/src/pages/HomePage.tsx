@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { FileText, MessageSquare, Brain, Upload, Shield, TrendingUp } from "lucide-react"
+import { FileText, MessageSquare, Brain, Upload, Shield, HardDrive } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -58,7 +58,7 @@ export function HomePage() {
         console.error("Error loading dashboard data:", error)
         toast({
           title: t('common.error'),
-          description: "Failed to load dashboard data",
+          description: t('dashboard.loadFailed'),
           variant: "destructive",
         })
       } finally {
@@ -69,7 +69,9 @@ export function HomePage() {
     loadDashboardData()
   }, [toast])
 
-  const storagePercentage = stats ? (stats.storageUsed / stats.storageTotal) * 100 : 0
+  const storagePercentage = stats && stats.storageTotal > 0
+    ? Math.min(100, (stats.storageUsed / stats.storageTotal) * 100)
+    : 0
 
   if (loading) {
     return (
@@ -147,7 +149,7 @@ export function HomePage() {
           </CardHeader>
           <CardContent>
             <div className="flex items-center gap-2">
-              <Badge className="bg-emerald-500">
+              <Badge className="border-transparent bg-emerald-600 text-white hover:bg-emerald-600 dark:bg-emerald-500 dark:text-emerald-950">
                 {stats?.modelStatus || t('dashboard.modelsReady')}
               </Badge>
             </div>
@@ -163,7 +165,7 @@ export function HomePage() {
               {t('dashboard.storageUsage')}
             </CardTitle>
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
-              <TrendingUp className="h-4 w-4 text-primary" />
+              <HardDrive className="h-4 w-4 text-primary" />
             </div>
           </CardHeader>
           <CardContent>
@@ -172,7 +174,10 @@ export function HomePage() {
             </div>
             <Progress value={storagePercentage} className="mt-2" />
             <p className="text-xs text-muted-foreground mt-1">
-              {stats?.storageUsed || 0}GB of {stats?.storageTotal || 0}GB
+              {t('dashboard.storageUsedOfTotal', {
+                used: stats?.storageUsed ?? 0,
+                total: stats?.storageTotal ?? 0,
+              })}
             </p>
           </CardContent>
         </Card>
@@ -180,7 +185,10 @@ export function HomePage() {
 
       {/* Quick Actions */}
       <div className="grid gap-6 md:grid-cols-3">
-        <Card className="bg-card border border-border rounded-lg hover:bg-accent transition-colors">
+        <Card
+          onClick={() => navigate("/documents")}
+          className="cursor-pointer bg-card border border-border rounded-lg transition-colors hover:bg-accent"
+        >
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
@@ -198,13 +206,16 @@ export function HomePage() {
               variant="default"
               className="w-full"
             >
-              <Upload className="h-4 w-4 mr-2" />
+              <Upload className="me-2 h-4 w-4" />
               {t('common.upload')}
             </Button>
           </CardContent>
         </Card>
 
-        <Card className="bg-card border border-border rounded-lg hover:bg-accent transition-colors">
+        <Card
+          onClick={() => navigate("/chat")}
+          className="cursor-pointer bg-card border border-border rounded-lg transition-colors hover:bg-accent"
+        >
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
@@ -222,13 +233,13 @@ export function HomePage() {
               variant="default"
               className="w-full"
             >
-              <MessageSquare className="h-4 w-4 mr-2" />
+              <MessageSquare className="me-2 h-4 w-4" />
               {t('dashboard.startNewChat')}
             </Button>
           </CardContent>
         </Card>
 
-        <Card className="bg-card border border-border rounded-lg hover:bg-accent transition-colors">
+        <Card className="bg-card border border-border rounded-lg">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
@@ -242,8 +253,8 @@ export function HomePage() {
           </CardHeader>
           <CardContent>
             <div className="flex items-center gap-2">
-              <Badge className="bg-emerald-500">
-                <Shield className="h-3 w-3 mr-1" />
+              <Badge className="border-transparent bg-emerald-600 text-white hover:bg-emerald-600 dark:bg-emerald-500 dark:text-emerald-950">
+                <Shield className="me-1 h-3 w-3" />
                 {t('dashboard.hundredPercentLocal')}
               </Badge>
             </div>
@@ -313,7 +324,7 @@ export function HomePage() {
                 ))
               ) : (
                 <p className="text-sm text-muted-foreground text-center py-4">
-                  {t('chat.noMessages')}
+                  {t('dashboard.noRecentQuestions')}
                 </p>
               )}
             </div>
