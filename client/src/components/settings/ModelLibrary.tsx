@@ -3,6 +3,7 @@ import { AlertTriangle, Check, Trash2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import { formatFileSize, formatNumber } from "@/lib/format"
 import type { ModelEntry } from "@/api/settings"
 
 interface ModelLibraryProps {
@@ -18,7 +19,7 @@ interface ModelLibraryProps {
  * path stays in the tooltip, where it is useful but not in the way.
  */
 export function ModelLibrary({ models, selectedPath, onSelect, onRemove }: ModelLibraryProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const samePath = (a?: string, b?: string) =>
     String(a || "").replace(/\//g, "\\").toLowerCase() === String(b || "").replace(/\//g, "\\").toLowerCase()
 
@@ -78,10 +79,12 @@ export function ModelLibrary({ models, selectedPath, onSelect, onRemove }: Model
                   {!!model.contextLength && (
                     <span dir="ltr">
                       {t("settings.modelContextLabel")}{" "}
-                      {Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(model.contextLength)}
+                      {formatNumber(model.contextLength, i18n.language, { notation: "compact", maximumFractionDigits: 1 })}
                     </span>
                   )}
-                  {model.size && <span dir="ltr">{model.size}</span>}
+                  {model.size && (
+                    <span dir="ltr">{model.sizeBytes ? formatFileSize(model.sizeBytes, i18n.language) : model.size}</span>
+                  )}
                 </span>
               </span>
             </button>

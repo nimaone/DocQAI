@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { addModelToLibrary, discoverModels, ModelLibraryError, type ModelEntry } from "@/api/settings"
+import { formatFileSize, formatNumber } from "@/lib/format"
 
 const LAST_FOLDER_KEY = "docqai_last_model_folder"
 
@@ -25,7 +26,7 @@ interface AddModelDialogProps {
 
 /** Meta chips shared by the candidate list (name is shown separately). */
 function ModelMeta({ model }: { model: ModelEntry }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
       {model.quantization && (
@@ -36,16 +37,19 @@ function ModelMeta({ model }: { model: ModelEntry }) {
       {model.parameterLabel && <span dir="ltr">{model.parameterLabel}</span>}
       {!!model.contextLength && (
         <span dir="ltr">
-          {t("settings.modelContextLabel")} {Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(model.contextLength)}
+          {t("settings.modelContextLabel")}{" "}
+          {formatNumber(model.contextLength, i18n.language, { notation: "compact", maximumFractionDigits: 1 })}
         </span>
       )}
-      {model.size && <span dir="ltr">{model.size}</span>}
+      {model.size && (
+        <span dir="ltr">{model.sizeBytes ? formatFileSize(model.sizeBytes, i18n.language) : model.size}</span>
+      )}
     </div>
   )
 }
 
 export function AddModelDialog({ open, onOpenChange, onAdded }: AddModelDialogProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [folder, setFolder] = useState("")
   const [scanning, setScanning] = useState(false)
   const [addingPath, setAddingPath] = useState<string | null>(null)
@@ -168,7 +172,7 @@ export function AddModelDialog({ open, onOpenChange, onAdded }: AddModelDialogPr
           {candidates.length > 0 && (
             <div className="space-y-2">
               <p className="text-xs text-muted-foreground">
-                {candidates.length === 1 ? t("settings.detectedModel") : t("settings.foundInFolder", { count: candidates.length })}
+                {candidates.length === 1 ? t("settings.detectedModel") : t("settings.foundInFolder", { count: formatNumber(candidates.length, i18n.language) })}
               </p>
               <ul className="max-h-64 space-y-2 overflow-y-auto pe-1">
                 {candidates.map((model) => (

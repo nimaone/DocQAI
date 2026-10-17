@@ -19,6 +19,7 @@ import { getSettings, updateSettings, getAvailableModels, getModelStatus, unload
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
 import { useSearchParams } from "react-router-dom"
+import { formatNumber } from "@/lib/format"
 
 interface Settings {
   modelName: string
@@ -516,7 +517,7 @@ export function SettingsPage() {
                   <div className="space-y-1">
                     <p className="text-sm font-medium">{t('settings.modelLibrary')}</p>
                     <p className="max-w-xl text-xs text-muted-foreground">
-                      {t('settings.libraryCount', { count: availableModels.filter(m => m.provider === 'local').length })}
+                      {t('settings.libraryCount', { count: formatNumber(availableModels.filter(m => m.provider === 'local').length, i18n.language) })}
                     </p>
                   </div>
                   <Button size="sm" variant="outline" className="shrink-0" onClick={() => setAddModelOpen(true)}>
