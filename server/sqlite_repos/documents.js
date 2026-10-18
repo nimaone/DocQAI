@@ -1,10 +1,36 @@
 const { run, get, all, generateId } = require('../db/sqlite');
 
+/**
+ * Repair mojibake filenames (UTF-8 bytes decoded as latin1 by multer/busboy),
+ * e.g. "Ø¯Ø±Ø³Øª" -> "درست". Applied on read so already-saved broken names
+ * display correctly without a data migration.
+ */
+function repairName(name) {
+  const s = String(name || '');
+  if (!s || /^[\x00-\x7F]*$/.test(s)) return s;
+  // Only attempt repair when the string looks like mojibake (latin1 range
+  // chars typical of mis-decoded UTF-8, e.g. Ø Ù © Ã).
+  if (!/[ÃØÙÞß¤Â]/.test(s)) return s;
+  // Try single decode, then double decode (name may have been mangled twice:
+  // once by multer on upload, once when JSON round-tripped through latin1).
+  let cur = s;
+  for (let i = 0; i < 2; i++) {
+    try {
+      const fixed = Buffer.from(cur, 'latin1').toString('utf8');
+      if (/�/.test(fixed)) break;
+      cur = fixed;
+      // Stop once the text looks like real language, not mojibake.
+      if (!/[ÃØÙÞß]/.test(cur)) break;
+    } catch { break; }
+  }
+  return cur;
+}
+
 const mapRow = (row) => row && ({
   id: row.id,
   user_id: row.user_id,
-  name: row.name,
-  originalName: row.originalName,
+  name: repairName(row.name),
+  originalName: repairName(row.originalName),
   type: row.type,
   size: row.size,
   filePath: row.filePath,

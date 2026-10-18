@@ -48,6 +48,29 @@ const upload = multer({
   // instead of silently saving a partial file.
 });
 
+/**
+ * Multer/busboy decodes multipart filenames as latin1, so non-ASCII names
+ * (e.g. Persian) arrive mojibake like "Ø¯Ø±Ø³Øª". Re-interpreting the bytes
+ * as UTF-8 restores the real name. Already-correct names pass through.
+ */
+function decodeFilename(name) {
+  const s = String(name || '');
+  if (!s) return s;
+  // Fast path: pure ASCII was never mangled.
+  if (/^[\x00-\x7F]*$/.test(s)) return s;
+  try {
+    const fixed = Buffer.from(s, 'latin1').toString('utf8');
+    // Accept only if the round-trip is stable and it looks like real text.
+    if (Buffer.from(fixed, 'utf8').toString('latin1') === s && !/�/.test(fixed)) return fixed;
+  } catch { /* fall through */ }
+  // Repair double-encoded names (UTF-8 bytes decoded twice).
+  try {
+    const twice = Buffer.from(Buffer.from(s, 'latin1').toString('utf8'), 'latin1').toString('utf8');
+    if (!/�/.test(twice)) return twice;
+  } catch { /* fall through */ }
+  return s;
+}
+
 router.get('/test', (req, res) => {
   res.json({ success: true, message: 'Document routes are working' });
 });
@@ -86,10 +109,11 @@ router.post('/upload', (req, res, next) => {
 }, async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ success: false, message: 'No file uploaded' });
-    const ext = path.extname(req.file.originalname).toLowerCase().replace('.', '');
+    const originalName = decodeFilename(req.file.originalname);
+    const ext = path.extname(originalName).toLowerCase().replace('.', '');
     const document = await DocumentRepo.create({
-      userId: req.user.id, name: req.file.originalname,
-      originalName: req.file.originalname, type: ext,
+      userId: req.user.id, name: originalName,
+      originalName, type: ext,
       size: req.file.size, filePath: req.file.path,
     });
     // Sanity: a PDF that arrived without its end-of-file marker was cut off in
