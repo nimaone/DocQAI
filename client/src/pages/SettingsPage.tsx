@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Save, Brain, Database, Sliders, Shield, Download, Upload, Globe, Palette, FileText, Search, Settings2, CircleCheck, Sparkles, Power, Loader2, RefreshCw, Plus } from "lucide-react"
+import { Save, Brain, Database, Sliders, Shield, Download, Upload, Globe, Palette, FileText, Search, Settings2, CircleCheck, Sparkles, Power, Loader2, RefreshCw, Plus, Server } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -15,6 +15,7 @@ import { useTheme } from "@/components/ui/theme-provider"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { AddModelDialog } from "@/components/settings/AddModelDialog"
 import { ModelLibrary } from "@/components/settings/ModelLibrary"
+import { LlamaCppPanel } from "@/components/settings/LlamaCppPanel"
 import { getSettings, updateSettings, getAvailableModels, getModelStatus, unloadModel, removeModelFromLibrary, type ModelEntry, type SettingsPayload, type ModelStatus } from "@/api/settings"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
@@ -579,6 +580,40 @@ export function SettingsPage() {
                   </Select>
                 </div>
               </div>
+            </CardContent>
+          </Card>
+
+          {/* ------------------------------ llama.cpp external server ------------------------------ */}
+          <Card className="bg-card border border-border rounded-lg">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
+                  <Server className="h-4 w-4 text-primary" />
+                </div>
+                {t('settings.llamaCppTitle')}
+              </CardTitle>
+              <CardDescription>
+                {t('settings.llamaCppDescription')}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <LlamaCppPanel
+                serverUrl={settings?.llamaCppUrl ?? ""}
+                onUrlChange={(url) => void updateSetting("llamaCppUrl", url)}
+                selectedModel={settings?.llamaCppModel ?? ""}
+                onModelChange={(model) => void updateSetting("llamaCppModel", model)}
+                onUseServer={async (model) => {
+                  try {
+                    await updateSetting("llamaCppModel", model)
+                    await updateSetting("modelName", `llamacpp:${model}`)
+                    await updateSetting("llmProvider", "llamacpp")
+                    setSettings(prev => prev ? { ...prev, llamaCppModel: model, modelName: `llamacpp:${model}`, llmProvider: "llamacpp" } : prev)
+                    toast({ title: t('chat.modelChanged'), description: `llamacpp:${model}` })
+                  } catch (error) {
+                    toast({ title: t('common.error'), description: error instanceof Error ? error.message : t('settings.failedToSaveSettings'), variant: "destructive" })
+                  }
+                }}
+              />
             </CardContent>
           </Card>
 

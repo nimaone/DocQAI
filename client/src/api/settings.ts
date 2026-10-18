@@ -20,6 +20,8 @@ export const getSettings = async () => {
 export interface SettingsPayload {
   modelName?: string
   llmProvider?: "auto" | "local" | "llamacpp" | "ollama" | "openai" | "anthropic"
+  llamaCppUrl?: string
+  llamaCppModel?: string
   embeddingModel?: string
   chunkSize?: number
   chunkOverlap?: number
@@ -169,6 +171,36 @@ const libraryError = (error: unknown): ModelLibraryError => {
   const data = (error as { response?: { data?: { message?: string; code?: string } } })?.response?.data
   const message = data?.message || (error instanceof Error ? error.message : String(error))
   return new ModelLibraryError(message, data?.code || 'ERROR')
+}
+
+// Description: Test connectivity to an external llama.cpp server
+// Endpoint: POST /api/settings/llamacpp/test
+export const testLlamaCppConnection = async (url?: string): Promise<{
+  success: boolean; base?: string; models?: string[]; health?: string; message?: string
+}> => {
+  try {
+    const response = await api.post('/settings/llamacpp/test', { url });
+    return response.data;
+  } catch (error: unknown) {
+    const data = (error as { response?: { data?: { message?: string } } })?.response?.data
+    const msg = data?.message || (error instanceof Error ? error.message : String(error));
+    return { success: false, message: msg };
+  }
+}
+
+// Description: List models served by the external llama.cpp server
+// Endpoint: GET /api/settings/llamacpp/models
+export const getLlamaCppModels = async (): Promise<{
+  success: boolean; base?: string; models: ModelEntry[]; message?: string
+}> => {
+  try {
+    const response = await api.get('/settings/llamacpp/models');
+    return response.data;
+  } catch (error: unknown) {
+    const data = (error as { response?: { data?: { message?: string } } })?.response?.data
+    const msg = data?.message || (error instanceof Error ? error.message : String(error));
+    return { success: false, models: [], message: msg };
+  }
 }
 
 // Description: Look inside one folder for .gguf files

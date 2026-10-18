@@ -142,9 +142,17 @@ async function sendRequestToOllama(model, message, ollamaUrl = DEFAULT_OLLAMA_UR
 }
 
 async function sendRequestToLlamaCpp(model, message, options = {}) {
-  const baseUrl = (process.env.LLAMA_CPP_URL || DEFAULT_LLAMA_CPP_URL).replace(/\/+$/, '');
+  let baseUrl = 'http://127.0.0.1:8080';
+  try {
+    const { getSettings } = require('../routes/settingsRoutes');
+    const s = getSettings && getSettings();
+    const fromSettings = s && typeof s.llamaCppUrl === 'string' && s.llamaCppUrl.trim();
+    baseUrl = (fromSettings || process.env.LLAMA_CPP_URL || DEFAULT_LLAMA_CPP_URL).replace(/\/+$/, '');
+  } catch {
+    baseUrl = (process.env.LLAMA_CPP_URL || DEFAULT_LLAMA_CPP_URL).replace(/\/+$/, '');
+  }
   const body = {
-    model: model || 'local',
+    model: model || 'default',
     messages: [{ role: 'user', content: message }],
     max_tokens: clampMaxTokens(options.maxTokens, 1024),
     stream: false,
@@ -205,8 +213,9 @@ async function sendRequestToLocal(message, options = {}) {
 
 /**
  * Resolve the effective provider.
- * - modelName selects an existing GGUF file -> always local
- * - LLM_PROVIDER=local  -> always local
+ * - modelName selects an existing GGUF file -> always local (in-process)
+ * - LLM_PROVIDER=local / settings provider local -> always local
+ * - 'llamacpp' (settings or prefix "llamacpp:model") -> external llama.cpp server
  * - LLM_PROVIDER=auto   -> local when a chat model path is configured, else remote
  * - other values        -> remote (openai/anthropic/ollama), with local fallback on failure
  */
@@ -214,6 +223,8 @@ function resolveProviderRequested(provider, model) {
   const p = (provider || '').toLowerCase();
   if (p === 'llamacpp') return 'llamacpp';
   if (p === 'local') return 'local';
+  const prefix = String(model || '').match(/^(llamacpp)\s*:\s*(.+)$/i);
+  if (prefix) return 'llamacpp';
   if (model && /\.(gguf)$/i.test(model)) return 'local'; // explicit GGUF path in settings
   if (LOCAL_LLM_PROVIDER === 'local') return 'local';
   if (LOCAL_LLM_PROVIDER === 'auto' && process.env.LOCAL_MODEL_CHAT_PATH) return 'local';
@@ -228,16 +239,32 @@ async function sendLLMRequest(provider, model, message, options = {}) {
     return sendRequestToLocal(message, { ...options, modelLocalPath: model });
   }
 
+  // Strip the "llamacpp:name" prefix before sending; the server routes by URL.
+  const stripPrefix = (m) => {
+    const hit = String(m || '').match(/^(?:llamacpp|ollama|openai|anthropic)\s*:\s*(.+)$/i);
+    return hit ? hit[1].trim() : m;
+  };
+
   try {
     switch (requested) {
       case 'openai':
-        return await sendRequestToOpenAI(model, message, options);
+        return await sendRequestToOpenAI(stripPrefix(model), message, options);
       case 'anthropic':
-        return await sendRequestToAnthropic(model, message, options);
+        return await sendRequestToAnthropic(stripPrefix(model), message, options);
       case 'ollama':
-        return await sendRequestToOllama(model, message, ollamaUrl, options);
-      case 'llamacpp':
-        return await sendRequestToLlamaCpp(model, message, options);
+        return await sendRequestToOllama(stripPrefix(model), message, ollamaUrl, options);
+      case 'llamacpp': {
+        let remoteModel = stripPrefix(model);
+        if (!remoteModel || /\.gguf$/i.test(remoteModel)) {
+          try {
+            const { getSettings } = require('../routes/settingsRoutes');
+            const s = getSettings && getSettings();
+            if (s && s.llamaCppModel && s.llamaCppModel.trim()) remoteModel = s.llamaCppModel.trim();
+            else remoteModel = 'default';
+          } catch { remoteModel = 'default'; }
+        }
+        return await sendRequestToLlamaCpp(remoteModel, message, options);
+      }
       default:
         throw new Error(`Unsupported LLM provider: ${provider}`);
     }

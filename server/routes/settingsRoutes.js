@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const ollamaService = require('../services/ollamaService');
+const llamaCppService = require('../services/llamaCppService');
 const { get, run } = require('../db/sqlite');
 const localModelService = require('../services/localModelService');
 const modelCatalog = require('../services/modelCatalog');
@@ -10,6 +11,8 @@ const { log } = require('../middleware/security');
 const DEFAULT_SETTINGS = {
   modelName: 'llama2-7b',
   llmProvider: 'auto',
+  llamaCppUrl: '',
+  llamaCppModel: '',
   embeddingModel: 'sentence-transformers/all-MiniLM-L6-v2',
   chunkSize: 1000,
   chunkOverlap: 200,
@@ -146,6 +149,21 @@ function validateSetting(key, value) {
     case 'modelName': {
       if (typeof value !== 'string' || value.trim().length === 0) {
         return 'modelName must be a non-empty string';
+      }
+      return null;
+    }
+    case 'llamaCppUrl': {
+      if (typeof value !== 'string') {
+        return 'llamaCppUrl must be a string';
+      }
+      if (value.trim() && !/^https?:\/\/.+/i.test(value.trim())) {
+        return 'llamaCppUrl must start with http:// or https://';
+      }
+      return null;
+    }
+    case 'llamaCppModel': {
+      if (typeof value !== 'string') {
+        return 'llamaCppModel must be a string';
       }
       return null;
     }
@@ -356,10 +374,40 @@ router.get('/models', authenticate, async (req, res) => {
       log.warn({ err: error.message }, 'Ollama not reachable, listing local models only');
     }
 
-    res.json({ models: [...localModels, ...ollamaModels] });
+    let llamaCppModels = [];
+    try {
+      llamaCppModels = await llamaCppService.getAvailableModels();
+    } catch (error) {
+      log.warn({ err: error.message }, 'llama.cpp server not reachable, skipping remote models');
+    }
+
+    res.json({ models: [...localModels, ...llamaCppModels, ...ollamaModels] });
   } catch (error) {
     log.error({ err: error.message }, 'Error fetching models');
     res.json({ models: [] });
+  }
+});
+
+// Test connectivity to an external llama.cpp server (UI button).
+router.post('/llamacpp/test', authenticate, async (req, res) => {
+  try {
+    const url = (req.body || {}).url;
+    const result = await llamaCppService.checkConnection(url);
+    res.json({ success: true, ...result });
+  } catch (error) {
+    log.warn({ err: error.message }, 'llama.cpp connection test failed');
+    res.status(502).json({ success: false, message: error.message || 'Could not reach llama.cpp server' });
+  }
+});
+
+// List models served by the external llama.cpp server.
+router.get('/llamacpp/models', authenticate, async (req, res) => {
+  try {
+    const models = await llamaCppService.getAvailableModels();
+    res.json({ success: true, base: llamaCppService.baseUrl(), models });
+  } catch (error) {
+    log.warn({ err: error.message }, 'llama.cpp models fetch failed');
+    res.status(502).json({ success: false, message: error.message || 'Could not reach llama.cpp server', models: [] });
   }
 });
 

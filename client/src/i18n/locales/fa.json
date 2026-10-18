@@ -352,7 +352,19 @@
     "libraryCount": "{{count}} مدل",
     "modelContextLabel": "طول متن",
     "modelParametersLabel": "پارامتر",
-    "activeChatModel": "مدل گفتگو"
+    "activeChatModel": "مدل گفتگو",
+    "llamaCppTitle": "سرور llama.cpp",
+    "llamaCppDescription": "اتصال به سرور خارجی llama.cpp (سازگار با OpenAI) و استفاده از مدل‌های آن برای چت.",
+    "llamaCppUrl": "آدرس سرور",
+    "llamaCppTest": "تست اتصال",
+    "llamaCppSaveUrl": "ذخیره آدرس",
+    "llamaCppConnected": "متصل شد",
+    "llamaCppConnectFailed": "اتصال شکست خورد",
+    "llamaCppModels": "مدل‌های در دسترس",
+    "llamaCppSingleModel": "سرور تک‌مدل — مدل لود شده به‌صورت خودکار استفاده می‌شود.",
+    "llamaCppActiveModel": "مدل فعال: {{model}}",
+    "llamaCppUse": "استفاده",
+    "llamaCppNoModel": "هیچ مدلی انتخاب نشده است."
   },
   "upload": {
     "title": "آپلود اسناد",

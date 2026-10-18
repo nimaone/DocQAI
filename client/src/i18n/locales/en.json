@@ -352,7 +352,19 @@
     "libraryCount": "{{count}} models",
     "modelContextLabel": "context",
     "modelParametersLabel": "params",
-    "activeChatModel": "Chat model"
+    "activeChatModel": "Chat model",
+    "llamaCppTitle": "llama.cpp Server",
+    "llamaCppDescription": "Connect to an external llama.cpp server (OpenAI-compatible) and use its models for chat.",
+    "llamaCppUrl": "Server URL",
+    "llamaCppTest": "Test connection",
+    "llamaCppSaveUrl": "Save URL",
+    "llamaCppConnected": "Connected",
+    "llamaCppConnectFailed": "Connection failed",
+    "llamaCppModels": "Available models",
+    "llamaCppSingleModel": "Single-model server — the loaded model is used automatically.",
+    "llamaCppActiveModel": "Active model: {{model}}",
+    "llamaCppUse": "Use",
+    "llamaCppNoModel": "No model selected."
   },
   "upload": {
     "title": "Upload Documents",

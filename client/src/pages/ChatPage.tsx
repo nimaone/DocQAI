@@ -15,7 +15,7 @@ import { ReasoningBlock } from "@/components/chat/ReasoningBlock"
 import { DocumentViewer } from "@/components/documents/DocumentViewer"
 import { getChatSessionMessages, sendMessageToSession, sendMessageStream } from "@/api/chat"
 import { getDocuments } from "@/api/documents"
-import { getSettings, getAvailableModels, getEffectiveModels, updateSetting, getModelStatus, loadModel, unloadModel, type ModelStatus } from "@/api/settings"
+import { getSettings, getAvailableModels, getEffectiveModels, getLlamaCppModels, updateSetting, getModelStatus, loadModel, unloadModel, type ModelStatus } from "@/api/settings"
 import { useSessions } from "@/context/SessionContext"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
@@ -103,6 +103,7 @@ export function ChatPage() {
   const [settings, setSettings] = useState<{ modelName?: string; embeddingModel?: string } | null>(null)
   const [effective, setEffective] = useState<{ chatModel?: string | null; embeddingModel?: string | null } | null>(null)
   const [localModels, setLocalModels] = useState<LocalModel[]>([])
+  const [llamaCppModels, setLlamaCppModels] = useState<LocalModel[]>([])
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null)
   const [loadingModelPath, setLoadingModelPath] = useState<string | null>(null)
   const [unloadingModel, setUnloadingModel] = useState(false)
@@ -137,6 +138,7 @@ export function ChatPage() {
     loadDocuments()
     loadSettings()
     loadModelList()
+    loadLlamaCppModels()
     loadModelStatus()
   }, [])
 
@@ -235,6 +237,16 @@ export function ChatPage() {
     }
   }
 
+  const loadLlamaCppModels = async () => {
+    try {
+      const res = await getLlamaCppModels()
+      const models = (res.models || []).filter((m: LocalModel) => m.provider === 'llamacpp')
+      setLlamaCppModels(models)
+    } catch (error) {
+      console.error("Error loading llama.cpp models:", error)
+    }
+  }
+
   const loadSessionMessages = async (sessionId: string) => {
     setInitialLoading(true)
     try {
@@ -294,28 +306,34 @@ export function ChatPage() {
   }, [])
 
   const applyModel = async (name: string) => {
+    const isLlamaCpp = name.startsWith("llamacpp:")
     setLoadingModelPath(name)
     try {
       await updateSetting('modelName', name)
-      await updateSetting('llmProvider', 'local')
+      await updateSetting('llmProvider', isLlamaCpp ? 'llamacpp' : 'local')
       setSettings(prev => prev ? { ...prev, modelName: name } : prev)
       setEffective(prev => ({ ...prev, chatModel: name }))
-      // Warm the model up so the UI can show it loaded (+ its capabilities)
-      try {
-        const res = await loadModel(name)
-        setModelStatus(res.status)
-        if (res.status.supportsThinking === false) {
-          setThinkMode(false)
+      if (!isLlamaCpp) {
+        // Warm the local model up so the UI can show it loaded (+ its capabilities)
+        try {
+          const res = await loadModel(name)
+          setModelStatus(res.status)
+          if (res.status.supportsThinking === false) {
+            setThinkMode(false)
+          }
+          toast({ title: t('chat.modelChanged'), description: basename(name) })
+        } catch (loadErr) {
+          console.error("Error loading model:", loadErr)
+          await loadModelStatus()
+          toast({
+            title: t('common.error'),
+            description: t('chat.failedToLoadModel', { defaultValue: 'Failed to load the model' }),
+            variant: "destructive",
+          })
         }
+      } else {
+        setModelStatus(null)
         toast({ title: t('chat.modelChanged'), description: basename(name) })
-      } catch (loadErr) {
-        console.error("Error loading model:", loadErr)
-        await loadModelStatus()
-        toast({
-          title: t('common.error'),
-          description: t('chat.failedToLoadModel', { defaultValue: 'Failed to load the model' }),
-          variant: "destructive",
-        })
       }
     } catch (error) {
       console.error("Error switching model:", error)
@@ -947,7 +965,7 @@ export function ChatPage() {
                 </Popover>
               )}
 
-              {/* Model dropdown (local GGUF models only) */}
+              {/* Model dropdown (local GGUF + llama.cpp external models) */}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button
@@ -974,6 +992,23 @@ export function ChatPage() {
                     ))
                   ) : (
                     <div className="px-2 py-1.5 text-sm text-muted-foreground">{t('chat.noLocalModels')}</div>
+                  )}
+                  {llamaCppModels.length > 0 && (
+                    <>
+                      <div className="mt-1 border-t border-border pt-1">
+                        <span className="px-2 py-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">llama.cpp</span>
+                      </div>
+                      {llamaCppModels.map((m) => (
+                        <DropdownMenuItem
+                          key={m.name}
+                          onClick={() => applyModel(`llamacpp:${m.name}`)}
+                          className={cn("gap-2", settings?.modelName === `llamacpp:${m.name}` && "bg-accent")}
+                        >
+                          <span className="truncate">{m.displayName || m.name}</span>
+                          <span className="ms-auto shrink-0 text-[10px] text-muted-foreground font-english" dir="ltr">remote</span>
+                        </DropdownMenuItem>
+                      ))}
+                    </>
                   )}
                   <div className="mt-1 border-t border-border pt-1">
                     <DropdownMenuItem onClick={() => navigate('/settings?tab=models')} className="gap-2">

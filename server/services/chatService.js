@@ -250,12 +250,24 @@ function safeSettings() {
 
 /**
  * Resolve { provider, model } from settings.
- * Supports explicit `llmProvider` ('auto' | 'ollama' | 'openai' | 'anthropic')
- * and the "provider:model" prefix syntax, e.g. "openai:gpt-4o-mini".
+ * Supports explicit `llmProvider` ('auto' | 'local' | 'llamacpp' | 'ollama' |
+ * 'openai' | 'anthropic') and the "provider:model" prefix syntax, e.g.
+ * "openai:gpt-4o-mini" or "llamacpp:qwen3-8b".
  */
 function resolveProvider(settings) {
   let raw = (settings.modelName || 'llama3.1').trim();
   let provider = (settings.llmProvider || 'auto').toLowerCase();
+  // llama.cpp remote models are stored as "llamacpp:<name>" or via settings.llamaCppModel
+  if (raw.toLowerCase().startsWith('llamacpp:')) {
+    provider = 'llamacpp';
+    raw = raw.slice('llamacpp:'.length).trim() || raw;
+  }
+  if (provider === 'llamacpp') {
+    const remote = raw && !/\.gguf$/i.test(raw)
+      ? raw
+      : ((settings.llamaCppModel || '').trim() || 'default');
+    return { provider, model: remote };
+  }
 
   const prefixMatch = raw.match(/^(ollama|openai|anthropic)\s*:\s*(.+)$/i);
   if (prefixMatch) {
