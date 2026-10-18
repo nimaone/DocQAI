@@ -181,7 +181,7 @@ async function sendRequestToLocal(message, options = {}) {
   if (options.modelLocalPath && !localModelService.fileExistsSafe(options.modelLocalPath)) {
     throw new Error(`Local model file not found: ${options.modelLocalPath}`);
   }
-  const answer = await localModelService.chat(message, {
+  const result = await localModelService.chat(message, {
     temperature: options.temperature,
     maxTokens: options.maxTokens,
     modelPath: options.modelLocalPath || undefined, // per-request model switch
@@ -189,10 +189,18 @@ async function sendRequestToLocal(message, options = {}) {
     onReasoning: options.onReasoning, // thinking block, forwarded separately
     think: options.think,       // explicit on/off for thinking-capable models
   });
-  if (answer === null) {
+  if (result === null) {
     throw new Error('No local chat model configured (set LOCAL_MODEL_CHAT_PATH)');
   }
-  return answer;
+  // Non-streaming chat() returns { answer, reasoning } when thinking was emitted;
+  // streaming callers already got reasoning via onReasoning — keep returning text.
+  if (result && typeof result === 'object' && typeof result.answer === 'string') {
+    if (typeof options.onReasoning === 'function' || options.onChunk) return result.answer;
+    const boxed = new String(result.answer);
+    boxed.reasoning = result.reasoning;
+    return boxed;
+  }
+  return result;
 }
 
 /**

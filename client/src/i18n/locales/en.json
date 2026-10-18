@@ -197,7 +197,11 @@
     "suggestionCompare": "What are the differences between these documents?",
     "suggestionAction": "What should I check or do next?",
     "errorApology": "Sorry, something went wrong while processing your question. Please try again.",
-    "reasoningTitle": "Model reasoning"
+    "reasoningTitle": "Model reasoning",
+    "reasoningCopy": "Copy reasoning",
+    "reasoningCopied": "Reasoning copied",
+    "reasoningLive": "Thinking…",
+    "reasoningEmpty": "The model answered without showing its reasoning"
   },
   "settings": {
     "title": "Settings",

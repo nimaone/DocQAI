@@ -307,10 +307,10 @@ function chat(prompt, options = {}) {
 
       // The answer is streamed without its thinking block, while the reasoning text
       // itself is forwarded through onReasoning so the UI can show it separately.
+      const emitReasoning = typeof options.onReasoning === 'function' ? options.onReasoning : null;
       let onChunk = options.onChunk;
       if (typeof onChunk === 'function') {
         const emitChunk = options.onChunk;
-        const emitReasoning = typeof options.onReasoning === 'function' ? options.onReasoning : null;
         let buf = '';
         let state = 'start'; // start | think | answer
         onChunk = (text) => {
@@ -363,10 +363,26 @@ function chat(prompt, options = {}) {
       }
       // Always strip a trace block from the final saved answer
       const rawAnswer = String(answer || '');
-      const cleaned = rawAnswer.includes(THINK_CLOSE)
-        ? rawAnswer.split(THINK_CLOSE).pop().trim()
-        : rawAnswer.trim();
+      let reasoningText = '';
+      let cleaned = rawAnswer.trim();
+      const closeIdx = rawAnswer.indexOf(THINK_CLOSE);
+      if (closeIdx !== -1) {
+        const openIdx = rawAnswer.indexOf(THINK_OPEN);
+        const thought = rawAnswer.slice(openIdx === -1 ? 0 : openIdx + THINK_OPEN.length, closeIdx);
+        if (thought.trim()) {
+          reasoningText = thought.trim();
+          if (emitReasoning) { try { emitReasoning(thought); } catch { /* ignore */ } }
+        }
+        cleaned = rawAnswer.slice(closeIdx + THINK_CLOSE.length).trim();
+      } else if (rawAnswer.startsWith(THINK_OPEN)) {
+        cleaned = rawAnswer.slice(THINK_OPEN.length).trim();
+      }
       try { await context.dispose(); } catch { /* ignore */ }
+      if (reasoningText) {
+        // Non-streaming callers receive thinking attached to the answer object
+        // (streaming callers already got it chunk-by-chunk via onReasoning).
+        return { answer: cleaned, reasoning: reasoningText };
+      }
       return cleaned;
     } finally {
       // Keep the model warm between requests unless the user asked to unload it

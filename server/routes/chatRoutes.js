@@ -194,7 +194,8 @@ router.post('/:id/messages', async (req, res) => {
     });
     const assistantMessage = await ChatMessageRepo.create({
       sessionId, userId: req.user.id, type: 'assistant', content: aiResponse.answer,
-      sources: aiResponse.sources, responseTime: aiResponse.responseTime
+      sources: aiResponse.sources, responseTime: aiResponse.responseTime,
+      reasoning: (aiResponse.reasoning || '').trim() || undefined
     });
     await ChatSessionRepo.update(sessionId, {
       lastMessage: question.trim(),

@@ -35,6 +35,7 @@ class ChatService {
       log.info({ docs: (documentIds || []).length, useRag, think: !!opts.think }, 'Generating AI response');
 
       let answer;
+      let reasoning;
       let sources = [];
       let fallback = false;
 
@@ -45,11 +46,13 @@ class ChatService {
         // Generate AI response based on sources + conversation history
         const result = await this.generateAIAnswerWithRAG(q, sources, history, opts);
         answer = result.answer;
+        reasoning = result.reasoning;
         fallback = result.fallback;
       } else {
         // Generate AI response without RAG (direct LLM call)
         const result = await this.generateAIAnswerWithoutRAG(q, history, opts);
         answer = result.answer;
+        reasoning = result.reasoning;
         fallback = result.fallback;
       }
 
@@ -59,6 +62,7 @@ class ChatService {
 
       return {
         answer,
+        reasoning,
         sources: useRag ? sources.map(source => ({
           document: source.documentName,
           documentId: source.documentId,
@@ -170,7 +174,7 @@ class ChatService {
     try {
       const { provider, model } = resolveProvider(settings);
       log.info({ provider, model, stream: typeof opts.onChunk === 'function' }, 'Sending RAG request');
-      const response = await sendLLMRequest(provider, model, prompt, {
+      const raw = await sendLLMRequest(provider, model, prompt, {
         temperature: settings.temperature,
         topP: settings.topP,
         topK: settings.topK,
@@ -183,7 +187,8 @@ class ChatService {
         onReasoning: opts.onReasoning,
         think: opts.think
       });
-      return { answer: response, fallback: false };
+      const { answer, reasoning } = splitReasoning(raw);
+      return { answer, reasoning, fallback: false };
     } catch (error) {
       log.error({ err: error.message }, 'Error generating AI response with RAG');
       // Honest degraded response: surface retrieved excerpts instead of inventing an answer
@@ -198,7 +203,7 @@ class ChatService {
     try {
       const { provider, model } = resolveProvider(settings);
       log.info({ provider, model }, 'Sending non-RAG request');
-      const response = await sendLLMRequest(provider, model, prompt, {
+      const raw = await sendLLMRequest(provider, model, prompt, {
         temperature: settings.temperature,
         topP: settings.topP,
         topK: settings.topK,
@@ -211,7 +216,8 @@ class ChatService {
         onReasoning: opts.onReasoning,
         think: opts.think
       });
-      return { answer: response, fallback: false };
+      const { answer, reasoning } = splitReasoning(raw);
+      return { answer, reasoning, fallback: false };
     } catch (error) {
       log.error({ err: error.message }, 'Error generating AI response without RAG');
       return {
@@ -318,6 +324,22 @@ function formatHistory(history) {
 function truncateContext(text) {
   if (text.length <= MAX_CONTEXT_CHARS) return text;
   return text.slice(0, MAX_CONTEXT_CHARS) + '\n... [context truncated]';
+}
+
+/**
+ * Normalize an LLM result to { answer, reasoning }.
+ * Local engine returns { answer, reasoning } for non-streaming thinking calls,
+ * a boxed String with .reasoning for some paths, or a plain string otherwise.
+ */
+function splitReasoning(raw) {
+  if (raw && typeof raw === 'object' && typeof raw.answer === 'string') {
+    return { answer: raw.answer, reasoning: raw.reasoning || undefined };
+  }
+  const answer = String(raw == null ? '' : raw);
+  const reasoning = raw && typeof raw.reasoning === 'string' && raw.reasoning.trim()
+    ? raw.reasoning.trim()
+    : undefined;
+  return { answer, reasoning };
 }
 
 /** Honest degraded answer: no invented content, just the retrieved excerpts. */

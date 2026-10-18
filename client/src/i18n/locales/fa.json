@@ -197,7 +197,11 @@
     "suggestionFind": "چه تاریخ‌ها، اعداد و نام‌هایی در اسناد آمده است؟",
     "suggestionCompare": "تفاوت‌های این اسناد چیست؟",
     "suggestionAction": "قدم بعدی چه باید باشد؟",
-    "reasoningTitle": "استدلال مدل"
+    "reasoningTitle": "استدلال مدل",
+    "reasoningCopy": "کپی استدلال",
+    "reasoningCopied": "استدلال کپی شد",
+    "reasoningLive": "در حال تفکر…",
+    "reasoningEmpty": "مدل بدون نمایش استدلال پاسخ داد"
   },
   "settings": {
     "title": "تنظیمات",

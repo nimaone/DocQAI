@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react"
 import {
   Send, Bot, User, FileText, Clock, Zap, Brain, Database, AlertTriangle,
-  Paperclip, Loader2, Power, Copy, Check, RotateCcw, Square, ArrowDown, Sparkles, Plus,
+  Paperclip, Loader2, Power, Copy, Check, RotateCcw, Square, ArrowDown, Plus,
 } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -11,6 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { MarkdownText } from "@/components/chat/MarkdownText"
+import { ReasoningBlock } from "@/components/chat/ReasoningBlock"
 import { DocumentViewer } from "@/components/documents/DocumentViewer"
 import { getChatSessionMessages, sendMessageToSession, sendMessageStream } from "@/api/chat"
 import { getDocuments } from "@/api/documents"
@@ -726,19 +727,12 @@ export function ChatPage() {
                                   : "rounded-ss-md bg-muted text-foreground",
                               )}
                             >
-                              {!isUser && message.reasoning ? (
-                                <details className="mb-3 rounded-md border border-border bg-background/70 px-3 py-2">
-                                  <summary className="flex cursor-pointer select-none items-center gap-1.5 text-xs font-medium text-foreground">
-                                    <Sparkles className="h-3.5 w-3.5 text-primary" />
-                                    {t('chat.reasoningTitle')}
-                                    {message.streaming && !message.content && (
-                                      <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
-                                    )}
-                                  </summary>
-                                  <div className="mt-2 max-h-56 overflow-y-auto whitespace-pre-wrap text-xs leading-6 text-muted-foreground">
-                                    {message.reasoning}
-                                  </div>
-                                </details>
+                              {!isUser && (message.reasoning || (message.streaming && !message.content)) ? (
+                                <ReasoningBlock
+                                  reasoning={message.reasoning}
+                                  streaming={message.streaming}
+                                  hasAnswer={!!message.content}
+                                />
                               ) : null}
 
                               {isUser ? (
