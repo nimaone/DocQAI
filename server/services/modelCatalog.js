@@ -9,7 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const { ModelRepo } = require('../sqlite_repos/models');
-const { inspectGguf } = require('./ggufMetadata');
+const { inspectGguf, inferThinkingSupport } = require('./ggufMetadata');
 const { log } = require('../middleware/security');
 
 const MAX_CANDIDATES = 60;
@@ -58,6 +58,9 @@ function subdirs(dir) {
 
 /** Shape used by both the discover list and the saved library. */
 function toModel(info, extra = {}) {
+  const supportsThinking = info.supportsThinking !== undefined && info.supportsThinking !== null
+    ? info.supportsThinking
+    : inferThinkingSupport({ name: info.displayName || info.fileName, fileName: info.fileName, displayName: info.displayName, kind: info.kind });
   return {
     path: info.path,
     fileName: info.fileName,
@@ -69,6 +72,7 @@ function toModel(info, extra = {}) {
     contextLength: info.contextLength || null,
     parameterLabel: info.parameterLabel || null,
     kind: info.kind || 'chat',
+    supportsThinking,
     ...extra,
   };
 }

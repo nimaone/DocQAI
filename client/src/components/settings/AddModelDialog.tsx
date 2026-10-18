@@ -29,6 +29,16 @@ function ModelMeta({ model }: { model: ModelEntry }) {
   const { t, i18n } = useTranslation()
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+      {(model.kind || "chat") === "chat" && model.supportsThinking === true && (
+        <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/40 px-1.5 py-0 text-[10px]">
+          {t("settings.modelThinkingSupported")}
+        </Badge>
+      )}
+      {(model.kind || "chat") === "chat" && model.supportsThinking === false && (
+        <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+          {t("settings.modelThinkingNotSupported")}
+        </Badge>
+      )}
       {model.quantization && (
         <Badge variant="outline" className="font-english px-1.5 py-0 text-[10px]" dir="ltr">
           {model.quantization}

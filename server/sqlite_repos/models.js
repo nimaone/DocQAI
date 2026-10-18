@@ -12,6 +12,9 @@ function pathKeyOf(p) {
 
 function hydrate(row) {
   if (!row) return null;
+  const supportsThinking = row.supportsThinking === null || row.supportsThinking === undefined
+    ? null
+    : !!row.supportsThinking;
   return {
     id: row.id,
     path: row.path,
@@ -23,6 +26,7 @@ function hydrate(row) {
     contextLength: row.contextLength ? Number(row.contextLength) : null,
     parameterLabel: row.parameterLabel || null,
     kind: row.kind || 'chat',
+    supportsThinking,
     source: row.source || 'manual',
     addedAt: row.addedAt,
     lastSeenAt: row.lastSeenAt || null,
@@ -53,6 +57,9 @@ class ModelRepo {
     const now = new Date().toISOString();
     const key = pathKeyOf(info.path);
     const existing = await get('SELECT id FROM models WHERE pathKey = ?', [key]);
+    const thinking = info.supportsThinking === null || info.supportsThinking === undefined
+      ? null
+      : (info.supportsThinking ? 1 : 0);
     const values = [
       info.path,
       key,
@@ -64,12 +71,13 @@ class ModelRepo {
       info.contextLength || null,
       info.parameterLabel || null,
       info.kind || 'chat',
+      thinking,
       now,
     ];
     if (existing) {
       await run(
         `UPDATE models SET path = ?, pathKey = ?, displayName = ?, fileName = ?, size = ?,
-           architecture = ?, quantization = ?, contextLength = ?, parameterLabel = ?, kind = ?, lastSeenAt = ?
+           architecture = ?, quantization = ?, contextLength = ?, parameterLabel = ?, kind = ?, supportsThinking = ?, lastSeenAt = ?
          WHERE id = ?`,
         [...values, existing.id]
       );
@@ -79,8 +87,8 @@ class ModelRepo {
     values.push(source, now);
     await run(
       `INSERT INTO models (id, path, pathKey, displayName, fileName, size, architecture, quantization,
-         contextLength, parameterLabel, kind, lastSeenAt, source, addedAt)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         contextLength, parameterLabel, kind, supportsThinking, lastSeenAt, source, addedAt)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [id, ...values]
     );
     return this.getById(id);

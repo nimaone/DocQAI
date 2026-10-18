@@ -12,13 +12,17 @@ interface ModelLibraryProps {
   selectedPath: string
   onSelect: (path: string) => void
   onRemove: (model: ModelEntry) => void
+  /** Exact thinking support of the currently loaded model, keyed by path. Overrides the name-based hint. */
+  thinkingByPath?: Record<string, boolean | null>
 }
 
 /**
  * The list of models the user added: only the model name is shown — the full
  * path stays in the tooltip, where it is useful but not in the way.
+ * Next to each chat model a thinking badge shows whether it supports
+ * reasoning (exact value for the loaded model, name-based hint otherwise).
  */
-export function ModelLibrary({ models, selectedPath, onSelect, onRemove }: ModelLibraryProps) {
+export function ModelLibrary({ models, selectedPath, onSelect, onRemove, thinkingByPath }: ModelLibraryProps) {
   const { t, i18n } = useTranslation()
   const samePath = (a?: string, b?: string) =>
     String(a || "").replace(/\//g, "\\").toLowerCase() === String(b || "").replace(/\//g, "\\").toLowerCase()
@@ -37,6 +41,9 @@ export function ModelLibrary({ models, selectedPath, onSelect, onRemove }: Model
       {models.map((model) => {
         const active = samePath(model.name, selectedPath)
         const missing = model.status === "missing"
+        const isChat = (model.kind || "chat") === "chat"
+        const overrideKey = Object.keys(thinkingByPath || {}).find((k) => samePath(k, model.name))
+        const thinking = overrideKey ? (thinkingByPath as Record<string, boolean | null>)[overrideKey] : model.supportsThinking
         return (
           <li
             key={model.id || model.path}
@@ -64,6 +71,16 @@ export function ModelLibrary({ models, selectedPath, onSelect, onRemove }: Model
                   {active && (
                     <Badge className="bg-primary/10 text-primary border-primary/30 text-[10px] py-0">
                       {t("settings.modelInUse")}
+                    </Badge>
+                  )}
+                  {isChat && thinking === true && (
+                    <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/40 text-[10px] py-0">
+                      {t("settings.modelThinkingSupported")}
+                    </Badge>
+                  )}
+                  {isChat && thinking === false && (
+                    <Badge variant="outline" className="text-muted-foreground text-[10px] py-0">
+                      {t("settings.modelThinkingNotSupported")}
                     </Badge>
                   )}
                   {missing && (

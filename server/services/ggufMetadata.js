@@ -203,6 +203,24 @@ function readMetadata(filePath) {
 const QUANT_RE = /(?:^|[-_. ])((?:I?Q\d+(?:_[A-Z0-9]{1,4})*)|BF16|F16|F32|F64|MXFP4)(?=$|[-_. ])/i;
 const EMBED_RE = /(?:^|[-_. ])(?:bge|e5|gte|nomic|jina|minilm|mpnet|sentence|embed|arctic-embed)(?=$|[-_. ])/i;
 
+/**
+ * Heuristic: does this model support thinking/reasoning?
+ * The exact answer is only known after loading (see localModelService
+ * detectThinkingSupport), which is too expensive for a whole library list —
+ * so the list shows a name-based hint: reasoning families (DeepSeek-R1,
+ * Qwen3, QwQ, Magistral, gpt-oss, phi-4-reasoning, …) report true,
+ * everything else reports false. Embedding models return null (not shown).
+ */
+const THINKING_RE = /(?:^|[-_. ])(?:deepseek[-_. ]?r1|\br1\b|qwq|qwen3|magistral|gpt[-_. ]?oss|phi[-_. ]?4[-_. ]?reasoning|exaone[-_. ]?deep|nemotron[-_. ]?(?:nano|super|ultra)|reasoning|think(?:ing)?|cot|magistral)(?=$|[-_. ])/i;
+
+function inferThinkingSupport({ name, fileName, displayName, kind } = {}) {
+  if (String(kind || '').toLowerCase() === 'embed') return null;
+  const hay = [name, fileName, displayName].filter(Boolean).join(' ');
+  if (!hay.trim()) return null;
+  if (EMBED_RE.test(hay)) return null;
+  return THINKING_RE.test(hay);
+}
+
 function quantFromName(fileName) {
   const stem = path.basename(fileName, path.extname(fileName));
   const match = stem.match(QUANT_RE);
@@ -287,6 +305,7 @@ function inspectGguf(filePath) {
     out.name = candidate || cleanName(stem, out.quantization);
     out.displayName = out.name;
     out.kind = /bert/i.test(arch || '') || EMBED_RE.test(out.fileName) ? 'embed' : 'chat';
+    out.supportsThinking = inferThinkingSupport({ name: out.name, fileName: out.fileName, displayName: out.displayName, kind: out.kind });
   } catch (e) {
     out.error = e.message;
     const base = path.basename(out.fileName, path.extname(out.fileName));
@@ -295,6 +314,7 @@ function inspectGguf(filePath) {
     out.displayName = out.name;
     out.parameterLabel = sizeLabelFromName(out.fileName);
     out.kind = EMBED_RE.test(out.fileName) ? 'embed' : 'chat';
+    out.supportsThinking = inferThinkingSupport({ name: out.name, fileName: out.fileName, displayName: out.displayName, kind: out.kind });
   }
   return out;
 }
@@ -303,5 +323,6 @@ module.exports = {
   inspectGguf,
   readMetadata,
   quantFromName,
+  inferThinkingSupport,
   FILE_TYPES,
 };

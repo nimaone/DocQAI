@@ -214,10 +214,12 @@ async function runInitDb() {
     parameterLabel TEXT,
     kind TEXT NOT NULL DEFAULT 'chat',
     source TEXT NOT NULL DEFAULT 'manual',
+    supportsThinking INTEGER,
     addedAt TEXT NOT NULL,
     lastSeenAt TEXT
   )`);
   await run(`CREATE INDEX IF NOT EXISTS idx_models_kind ON models(kind)`);
+  await ensureColumn('models', 'supportsThinking', 'INTEGER');
 }
 
 function generateId(prefix = '') {
