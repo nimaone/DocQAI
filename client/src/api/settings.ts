@@ -36,6 +36,8 @@ export interface SettingsPayload {
   enableCaching?: boolean
   storageLocation?: string
   systemPrompt?: string
+  systemPromptRag?: string
+  systemPromptNonRag?: string
 }
 
 // Description: Update a single setting
@@ -145,6 +147,8 @@ export interface ModelEntry {
   parameterLabel?: string | null
   contextLength?: number | null
   architecture?: string | null
+  /** Thinking/reasoning support: heuristic from the file name, or exact value for the loaded model. null = unknown / not applicable. */
+  supportsThinking?: boolean | null
   source?: string
   status?: 'available' | 'missing'
   alreadyAdded?: boolean

@@ -40,6 +40,8 @@ interface Settings {
   enableCaching: boolean
   storageLocation: string
   systemPrompt: string
+  systemPromptRag: string
+  systemPromptNonRag: string
 }
 
 const FIELD_LABELS: Partial<Record<keyof Settings, string>> = {
@@ -61,6 +63,8 @@ const FIELD_LABELS: Partial<Record<keyof Settings, string>> = {
   enableCaching: 'settings.enableCaching',
   storageLocation: 'settings.storageLocation',
   systemPrompt: 'settings.systemPrompt',
+  systemPromptRag: 'settings.systemPromptRag',
+  systemPromptNonRag: 'settings.systemPromptNonRag',
 }
 
 const LANGUAGE_OPTIONS = [
@@ -97,7 +101,7 @@ export function SettingsPage() {
   const loadSettings = async () => {
     try {
       const response = await getSettings()
-      const next = { ...response.settings, systemPrompt: response.settings.systemPrompt ?? "" }
+      const next = { ...response.settings, systemPrompt: response.settings.systemPrompt ?? "", systemPromptRag: response.settings.systemPromptRag ?? "", systemPromptNonRag: response.settings.systemPromptNonRag ?? "" }
       setSettings(next)
       setSavedSnapshot(JSON.stringify(next))
     } catch (error) {
@@ -276,6 +280,11 @@ export function SettingsPage() {
   const loadedModelName = modelStatus?.loaded
     ? (modelStatus?.info?.name || (modelStatus?.modelPath ? modelStatus.modelPath.split(/[\\/]/).pop() : null))
     : null
+  // Exact thinking support of the loaded model overrides the name-based hint in the list.
+  const thinkingByPath: Record<string, boolean | null> = {}
+  if (modelStatus?.loaded && modelStatus?.modelPath && modelStatus?.supportsThinking !== undefined && modelStatus?.supportsThinking !== null) {
+    thinkingByPath[modelStatus.modelPath] = modelStatus.supportsThinking
+  }
 
   const handleModelAdded = (model: ModelEntry) => {
     toast({
@@ -533,6 +542,7 @@ export function SettingsPage() {
                     selectedPath={settings.modelName}
                     onSelect={(value) => updateSetting("modelName", value)}
                     onRemove={setRemovingModel}
+                    thinkingByPath={thinkingByPath}
                   />
                 </div>
 
@@ -543,6 +553,7 @@ export function SettingsPage() {
                     selectedPath={settings.embeddingModel}
                     onSelect={(value) => updateSetting("embeddingModel", value)}
                     onRemove={setRemovingModel}
+                    thinkingByPath={thinkingByPath}
                   />
                 </div>
               </div>
@@ -1057,15 +1068,29 @@ export function SettingsPage() {
               <Separator />
 
               <div className="space-y-2">
-                <Label htmlFor="systemPrompt">{t('settings.systemPrompt')}</Label>
+                <Label htmlFor="systemPromptRag">{t('settings.systemPromptRag')}</Label>
                 <Textarea
-                  id="systemPrompt"
+                  id="systemPromptRag"
                   rows={6}
-                  value={settings.systemPrompt}
-                  onChange={(e) => updateSetting("systemPrompt", e.target.value)}
-                  placeholder={t('settings.systemPromptPlaceholder')}
+                  value={settings.systemPromptRag}
+                  onChange={(e) => updateSetting("systemPromptRag", e.target.value)}
+                  placeholder={t('settings.systemPromptRagPlaceholder')}
                 />
-                <p className="text-xs text-muted-foreground">{t('settings.systemPromptDescription')}</p>
+                <p className="text-xs text-muted-foreground">{t('settings.systemPromptRagDescription')}</p>
+              </div>
+
+              <Separator />
+
+              <div className="space-y-2">
+                <Label htmlFor="systemPromptNonRag">{t('settings.systemPromptNonRag')}</Label>
+                <Textarea
+                  id="systemPromptNonRag"
+                  rows={6}
+                  value={settings.systemPromptNonRag}
+                  onChange={(e) => updateSetting("systemPromptNonRag", e.target.value)}
+                  placeholder={t('settings.systemPromptNonRagPlaceholder')}
+                />
+                <p className="text-xs text-muted-foreground">{t('settings.systemPromptNonRagDescription')}</p>
               </div>
 
               <Separator />

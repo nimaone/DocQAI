@@ -269,14 +269,14 @@ function resolveProvider(settings) {
 
 function buildRagPrompt(question, sources, history) {
   const settings = safeSettings();
-  const promptKeys = Array.from(new Set(['systemPrompt', ...Object.keys(settings || {}).filter(k => /prompt/i.test(k))]));
+  const promptKeys = Array.from(new Set(['systemPromptRag', 'systemPrompt', ...Object.keys(settings || {}).filter(k => /prompt/i.test(k))]));
   const firstPromptKey = promptKeys.find(k => typeof settings[k] === 'string' && settings[k].trim());
   const systemPrompt = firstPromptKey ? settings[firstPromptKey]
-    : `You are a helpful assistant that answers questions using ONLY the provided document context.
-Rules:
-- Answer in the same language as the question.
-- Base your answer strictly on the Context below. If the context doesn't contain the answer, say so explicitly.
-- Cite the sources you used with markers like [Source 1], [Source 2].`;
+    : `شما یک دستیار هوشمند هستید که پاسخ‌ها را صرفاً با استفاده از محتوای اسناد ارائه‌شده می‌دهید.
+قوانین:
+- پاسخ را به همان زبان سوال بدهید.
+- پاسخ را صرفاً بر اساس محتوای داده شده (Context) بنویسید. اگر پاسخ در اسناد موجود نباشد، صریحاً بگویید.
+- منابع مورد استفاده را با نشانه‌هایی مثل [منبع ۱]، [منبع ۲] ارجاع دهید.`;
   const historyText = formatHistory(history);
   const contextText = truncateContext(
     sources.map((s, i) => `[Source ${i + 1} — ${s.documentName}]\n${s.content}`).join('\\n\\n')
@@ -294,10 +294,10 @@ Answer:`;
 
 function buildPlainPrompt(question, history) {
   const settings = safeSettings();
-  const promptKeys = Array.from(new Set(['systemPrompt', ...Object.keys(settings || {}).filter(k => /prompt/i.test(k))]));
+  const promptKeys = Array.from(new Set(['systemPromptNonRag', 'systemPrompt', ...Object.keys(settings || {}).filter(k => /prompt/i.test(k))]));
   const firstPromptKey = promptKeys.find(k => typeof settings[k] === 'string' && settings[k].trim());
   const systemPrompt = firstPromptKey ? settings[firstPromptKey]
-    : 'You are a helpful assistant. Answer the following question to the best of your ability:';
+    : 'شما یک دستیار هوشمند و مفید هستید. به بهترین توان خود به سوالات پاسخ دهید:';
   const historyText = formatHistory(history);
   return `${systemPrompt}
 ${historyText ? `Conversation history:\n${historyText}\n\n` : ''}

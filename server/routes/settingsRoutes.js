@@ -25,7 +25,9 @@ const DEFAULT_SETTINGS = {
   enableStreaming: true,
   enableCaching: true,
   storageLocation: 'data',
-  systemPrompt: 'You are a helpful assistant that answers questions using ONLY the provided document context.\nRules:\n- Answer in the same language as the question.\n- Base your answer strictly on the Context provided. If the context does not contain the answer, say so explicitly.\n- Cite the sources you used with markers like [Source 1], [Source 2].'
+  systemPrompt: 'شما یک دستیار هوشمند هستید که پاسخ‌ها را صرفاً با استفاده از محتوای اسناد ارائه‌شده می‌دهید.\nقوانین:\n- پاسخ را به همان زبان سوال بدهید.\n- پاسخ را صرفاً بر اساس محتوای داده شده (Context) بنویسید. اگر پاسخ در اسناد موجود نباشد، صریحاً بگویید.\n- منابع مورد استفاده را با نشانه‌هایی مثل [منبع ۱]، [منبع ۲] ارجاع دهید.',
+  systemPromptRag: 'شما یک دستیار هوشمند هستید که پاسخ‌ها را صرفاً با استفاده از محتوای اسناد ارائه‌شده می‌دهید.\nقوانین:\n- پاسخ را به همان زبان سوال بدهید.\n- پاسخ را صرفاً بر اساس محتوای داده شده (Context) بنویسید. اگر پاسخ در اسناد موجود نباشد، صریحاً بگویید.\n- منابع مورد استفاده را با نشانه‌هایی مثل [منبع ۱]، [منبع ۲] ارجاع دهید.',
+  systemPromptNonRag: 'شما یک دستیار هوشمند و مفید هستید. به بهترین توان خود به سوالات پاسخ دهید.',
 };
 
 let settings = { ...DEFAULT_SETTINGS };
@@ -156,6 +158,24 @@ function validateSetting(key, value) {
       }
       return null;
     }
+    case 'systemPromptRag': {
+      if (typeof value !== 'string') {
+        return 'systemPromptRag must be a string';
+      }
+      if (value.length > 10000) {
+        return 'systemPromptRag must be at most 10000 characters';
+      }
+      return null;
+    }
+    case 'systemPromptNonRag': {
+      if (typeof value !== 'string') {
+        return 'systemPromptNonRag must be a string';
+      }
+      if (value.length > 10000) {
+        return 'systemPromptNonRag must be at most 10000 characters';
+      }
+      return null;
+    }
     default:
       return null;
   }
@@ -198,13 +218,6 @@ router.put('/', authenticate, async (req, res) => {
       }
     }
     settings = { ...settings, ...incoming };
-    const touchedPromptValue = Object.keys(incoming).filter(isPromptKey).map(k => incoming[k]).find(v => typeof v === 'string');
-    if (touchedPromptValue !== undefined) {
-      settings.systemPrompt = touchedPromptValue;
-      for (const key of Object.keys(settings)) {
-        if (isPromptKey(key)) settings[key] = touchedPromptValue;
-      }
-    }
     try {
       await saveSettingsToDb();
     } catch (e) {
@@ -239,12 +252,6 @@ router.patch('/:key', authenticate, async (req, res) => {
       return res.status(400).json({ success: false, message: err });
     }
     settings = { ...settings, [key]: value };
-    if (isPromptKey(key) && typeof value === 'string') {
-      settings.systemPrompt = value;
-      for (const k of Object.keys(settings)) {
-        if (isPromptKey(k)) settings[k] = value;
-      }
-    }
     try {
       await saveSettingsToDb();
     } catch (e) {
@@ -330,6 +337,7 @@ router.get('/models', authenticate, async (req, res) => {
       fileName: m.fileName,
       provider: 'local',
       kind: m.kind,
+      supportsThinking: m.supportsThinking ?? null,
       size: m.size,
       sizeBytes: m.sizeBytes,
       quantization: m.quantization,
