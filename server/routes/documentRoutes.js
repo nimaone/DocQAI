@@ -40,7 +40,13 @@ function fileFilter(req, file, cb) {
   cb(null, true);
 }
 
-const upload = multer({ storage, fileFilter, limits: { fileSize: 50 * 1024 * 1024 } });
+const upload = multer({
+  storage,
+  fileFilter,
+  limits: { fileSize: 50 * 1024 * 1024 },
+  // Keep one broken upload from wedging the whole pipeline: fail the request
+  // instead of silently saving a partial file.
+});
 
 router.get('/test', (req, res) => {
   res.json({ success: true, message: 'Document routes are working' });
@@ -61,7 +67,23 @@ router.get('/', async (req, res) => {
   }
 });
 
-router.post('/upload', upload.single('document'), async (req, res) => {
+router.post('/upload', (req, res, next) => {
+  upload.single('document')(req, res, (err) => {
+    if (err) {
+      // Multer errors (LIMIT_FILE_SIZE, truncated multipart, …): remove the
+      // partial file so it can never reach the PDF parser.
+      if (req.file && req.file.path) {
+        fs.unlink(req.file.path, () => {});
+      }
+      log.error({ err: err.message, code: err.code }, 'Upload middleware failed');
+      const message = err.code === 'LIMIT_FILE_SIZE'
+        ? 'File is larger than 50 MB'
+        : 'Upload was interrupted (' + (err.message || 'connection reset') + '). Please try again.';
+      return res.status(400).json({ success: false, message });
+    }
+    next();
+  });
+}, async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ success: false, message: 'No file uploaded' });
     const ext = path.extname(req.file.originalname).toLowerCase().replace('.', '');
@@ -70,6 +92,35 @@ router.post('/upload', upload.single('document'), async (req, res) => {
       originalName: req.file.originalname, type: ext,
       size: req.file.size, filePath: req.file.path,
     });
+    // Sanity: a PDF that arrived without its end-of-file marker was cut off in
+    // transit — fail fast with a clear message instead of "Invalid PDF structure".
+    if (ext === 'pdf') {
+      try {
+        const head = Buffer.alloc(5);
+        const fd = fs.openSync(req.file.path, 'r');
+        fs.readSync(fd, head, 0, 5, 0);
+        const stat = fs.fstatSync(fd);
+        const tailLen = Math.min(2048, stat.size);
+        const tail = Buffer.alloc(tailLen);
+        fs.readSync(fd, tail, 0, tailLen, Math.max(0, stat.size - tailLen));
+        fs.closeSync(fd);
+        const okHeader = head.toString('ascii') === '%PDF-';
+        const okTail = tail.toString('ascii').includes('%%EOF');
+        if (!okHeader || !okTail) {
+          fs.unlink(req.file.path, () => {});
+          await DocumentRepo.delete(document.id).catch(() => {});
+          return res.status(400).json({
+            success: false,
+            message: !okHeader
+              ? 'File is not a valid PDF (missing %PDF header).'
+              : 'PDF upload is incomplete (missing end-of-file marker) — please upload the file again.',
+          });
+        }
+      } catch (e) {
+        // If the check itself fails, let the processing pipeline report it.
+        log.warn({ err: e.message }, 'PDF pre-check skipped');
+      }
+    }
     DocumentService.processDocument(document.id)
       .then(() => log.info('Done processing ' + document.id))
       .catch(e => log.error({ err: e.message }, 'Processing failed ' + document.id));

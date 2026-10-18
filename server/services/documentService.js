@@ -10,6 +10,126 @@ const QUEUE_CONCURRENCY = parseInt(process.env.DOC_PROCESS_CONCURRENCY || '2', 1
 const processQueue = [];
 let activeWorkers = 0;
 
+function formatBytes(n) {
+  if (!Number.isFinite(n) || n <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
+  return `${parseFloat((n / Math.pow(1024, i)).toFixed(1))} ${units[i]}`;
+}
+
+/** A complete PDF ends with %%EOF near the tail; absence means a cut-off upload. */
+function isTruncatedPdf(buf) {
+  if (!buf || buf.length < 8) return true;
+  if (buf.subarray(0, 5).toString('ascii') !== '%PDF-') return false; // not a PDF at all
+  const tail = buf.subarray(Math.max(0, buf.length - 2048)).toString('ascii');
+  return !tail.includes('%%EOF');
+}
+
+/** Reject obviously broken uploads before pdf-parse throws its cryptic error. */
+function assertPdfComplete(buf, filePath) {
+  if (!buf || buf.length === 0) throw new Error('Uploaded PDF is empty (0 bytes)');
+  if (buf.subarray(0, 5).toString('ascii') !== '%PDF-') {
+    throw new Error('File is not a valid PDF (missing %PDF header)');
+  }
+}
+
+/**
+ * Best-effort text salvage from a broken PDF: decode literal (...) and hex
+ * <...> text objects without needing a valid xref table. Handles WinAnsi and
+ * UTF-16BE (with BOM) strings; drops binary noise.
+ */
+function extractRawPdfText(buf) {
+  let raw;
+  try {
+    raw = buf.toString('latin1');
+  } catch {
+    return '';
+  }
+  const parts = [];
+  // Only strings inside text-showing operations (BT ... ET blocks with Tj/TJ)
+  // are real visible text. Other literal strings are metadata/images/noise.
+  const btRe = /BT([\s\S]*?)ET/g;
+  let bt;
+  guard = 0;
+  const litIn = /\((?:\\.|[^\\()])*\)/g;
+  const hexIn = /<([0-9a-fA-F\s]{4,1024})>/g;
+  while ((bt = btRe.exec(raw)) !== null && guard++ < 50000) {
+    const block = bt[1];
+    if (!/T[jJ]/.test(block)) continue;
+    let sm;
+    litIn.lastIndex = 0;
+    let g2 = 0;
+    while ((sm = litIn.exec(block)) !== null && g2++ < 5000) {
+      const inner = sm[0].slice(1, -1).replace(/\\([\\()nrtbf])/g, (_, c) => {
+        switch (c) {
+          case 'n': return '\n';
+          case 'r': return '\r';
+          case 't': return '\t';
+          case 'b': return '\b';
+          case 'f': return '\f';
+          default: return c;
+        }
+      }).replace(/\\([0-7]{1,3})/g, (_, o) => String.fromCharCode(parseInt(o, 8)));
+      if (inner) parts.push(decodePdfChunk(inner));
+    }
+    hexIn.lastIndex = 0;
+    g2 = 0;
+    while ((sm = hexIn.exec(block)) !== null && g2++ < 5000) {
+      const hex = sm[1].replace(/\s+/g, '');
+      if (hex.length < 4 || hex.length % 2 !== 0 || /[^0-9a-fA-F]/.test(hex)) continue;
+      try {
+        parts.push(decodePdfChunk(Buffer.from(hex, 'hex').toString('latin1')));
+      } catch { /* skip bad hex */ }
+    }
+  }
+  return parts
+    .map((p) => String(p || '').trim())
+    // keep only chunks that look like real text (letters dominate, little noise)
+    .filter((p) => {
+      if (p.length < 8) return false;
+      const letters = (p.match(/[\p{L}]/gu) || []).length;
+      const noise = (p.match(/[^ \p{L}\p{N}\p{P}\p{Zs}\n\r\t]/gu) || []).length;
+      return letters >= 5 && letters / p.length > 0.45 && noise / p.length < 0.1;
+    })
+    .join('\n')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function decodePdfChunk(s) {
+  if (!s) return '';
+  // UTF-16BE with BOM (þÿ in latin1)
+  if (s.charCodeAt(0) === 0xFE && s.charCodeAt(1) === 0xFF) {
+    let out = '';
+    for (let i = 2; i + 1 < s.length; i += 2) {
+      const code = (s.charCodeAt(i) << 8) | s.charCodeAt(i + 1);
+      if (code === 0) continue;
+      out += String.fromCharCode(code);
+    }
+    return out;
+  }
+  return s;
+}
+
+/**
+ * Is the salvaged text actually readable (not compressed garbage)?
+ * Requires enough natural-language words: letters dominate AND the average
+ * word looks like language (letters only, reasonable length). Random base64-ish
+ * tokens like "ljs.bRe@7]-Cg3I" fail the second check.
+ */
+function isReadableText(s, minChars = 200) {
+  if (!s || typeof s !== 'string') return false;
+  const t = s.trim();
+  if (t.length < minChars) return false;
+  const letters = (t.match(/[\p{L}]/gu) || []).length;
+  if (letters / t.length < 0.5) return false;
+  const words = t.split(/\s+/).filter(Boolean);
+  const clean = words.filter((w) => /^[\p{L}\p{M}]{2,24}$/u.test(w));
+  // enough real words and they must be the clear majority of tokens
+  return clean.length >= 20 && clean.length / words.length > 0.6;
+}
+
 function enqueueProcess(documentId, runner) {
   return new Promise((resolve, reject) => {
     processQueue.push({ documentId, runner, resolve, reject });
@@ -44,8 +164,29 @@ class DocumentService {
     switch (fileType.toLowerCase()) {
       case 'pdf': {
         const buf = await fs.readFile(filePath);
-        const data = await pdfParse(buf);
-        return data.text;
+        assertPdfComplete(buf, filePath);
+        try {
+          const data = await pdfParse(buf);
+          if (data && typeof data.text === 'string' && data.text.trim().length > 0) return data.text;
+          throw new Error('pdf-parse returned empty text');
+        } catch (err) {
+          // Broken PDFs (e.g. truncated uploads) kill pdf-parse with
+          // "Invalid PDF structure". Salvage what we can; refuse garbage.
+          log.warn({ err: err.message }, 'pdf-parse failed, trying raw text fallback');
+          const salvaged = extractRawPdfText(buf);
+          if (isReadableText(salvaged, 200)) {
+            log.warn({ chars: salvaged.length }, 'Salvaged partial text from broken PDF');
+            return salvaged;
+          }
+          if (isTruncatedPdf(buf)) {
+            throw new Error(
+              'این PDF ناقص آپلود شده (فقط ' + formatBytes(buf.length) +
+              ' رسیده و نشان پایان فایل (%%EOF) وجود ندارد). ' +
+              'لطفاً فایل کامل را دوباره آپلود کنید. (' + err.message + ')'
+            );
+          }
+          throw new Error('این PDF خوانده نشد (' + err.message + '). آن را دوباره به‌صورت PDF ذخیره و آپلود کنید.');
+        }
       }
       case 'txt':
         return await fs.readFile(filePath, 'utf8');
