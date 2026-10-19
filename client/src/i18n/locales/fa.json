@@ -414,7 +414,9 @@
     "llamaCppLoad": "بارگذاری در حافظه",
     "llamaCppUnload": "خارج کردن از حافظه",
     "llamaCppModelLoaded": "مدل {{model}} در حافظه بارگذاری شد",
-    "llamaCppModelUnloaded": "مدل {{model}} از حافظه خارج شد"
+    "llamaCppModelUnloaded": "مدل {{model}} از حافظه خارج شد",
+    "modelSwitchedToMemory": "مدل {{model}} در حافظه بارگذاری شد و مدل قبلی از حافظه خارج شد",
+    "modelsClickHint": "با کلیک روی یک مدل، همان لحظه در حافظه بارگذاری می‌شود و مدل قبلی از حافظه خارج می‌شود."
   },
   "upload": {
     "title": "آپلود اسناد",

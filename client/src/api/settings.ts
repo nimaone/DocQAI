@@ -111,6 +111,20 @@ export const loadModel = async (value: string): Promise<{ success: boolean; stat
   }
 }
 
+// Description: Switch the in-process model — the model in memory leaves it and
+// the new one is loaded right away (one click, no extra button)
+// Endpoint: POST /api/settings/switch-local-model
+export const switchLocalModel = async (value: string): Promise<{ success: boolean; status?: ModelStatus; message?: string }> => {
+  try {
+    const response = await api.post('/settings/switch-local-model', { value });
+    return response.data;
+  } catch (error: unknown) {
+    const data = (error as { response?: { data?: { message?: string } } })?.response?.data
+    const msg = data?.message || (error instanceof Error ? error.message : String(error));
+    return { success: false, message: msg };
+  }
+}
+
 // Description: Release a loaded model from memory (chat or embedding)
 // Endpoint: POST /api/settings/unload-model
 export const unloadModel = async (kind: "chat" | "embed" = "chat"): Promise<{ success: boolean; loaded?: boolean; busy?: boolean; modelPath?: string | null }> => {

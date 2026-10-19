@@ -414,7 +414,9 @@
     "llamaCppLoad": "Load into memory",
     "llamaCppUnload": "Unload from memory",
     "llamaCppModelLoaded": "Model {{model}} loaded into memory",
-    "llamaCppModelUnloaded": "Model {{model}} unloaded from memory"
+    "llamaCppModelUnloaded": "Model {{model}} unloaded from memory",
+    "modelSwitchedToMemory": "Model {{model}} loaded into memory, the previous one left it",
+    "modelsClickHint": "Clicking a model loads it into memory right away and frees the model that was loaded before."
   },
   "upload": {
     "title": "Upload Documents",

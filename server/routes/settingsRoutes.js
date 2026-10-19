@@ -343,6 +343,46 @@ router.post('/load-model', authenticate, async (req, res) => {
   }
 });
 
+/**
+ * Unload every model of a router server except the one we are about to load.
+ * Only one model stays in the RAM: switching is a single click.
+ */
+async function freeRouterMemory(base, keep) {
+  let models = [];
+  try {
+    models = await llamaCppService.listServerModels(base);
+  } catch (error) {
+    log.warn({ err: error.message }, 'Could not read the model list of the llama.cpp server');
+    return;
+  }
+  for (const m of models) {
+    if (!['loaded', 'loading'].includes(m.loadState) || m.name === keep) continue;
+    try {
+      await llamaCppService.unloadModel(m.name, base);
+      log.info({ model: m.name }, 'Unloaded the previous llama.cpp model from memory');
+      await waitUntilUnloaded(base, m.name);
+    } catch (error) {
+      log.warn({ err: error.message, model: m.name }, 'Could not unload the previous llama.cpp model');
+    }
+  }
+}
+
+/**
+ * The router stops an instance in the background: wait until the model is
+ * really gone, otherwise the next load is refused (no free slot).
+ */
+async function waitUntilUnloaded(base, model, timeoutMs = 20000) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const models = await llamaCppService.listServerModels(base).catch(() => []);
+    const entry = models.find((m) => m.name === model);
+    if (!entry || !['loaded', 'loading'].includes(entry.loadState)) return true;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  log.warn({ model }, 'The llama.cpp server still reports the model as loaded');
+  return false;
+}
+
 // Unload the in-process model from memory (chat / embedding)
 router.post('/unload-model', authenticate, (req, res) => {
   const kind = ((req.body || {}).kind || 'chat').toLowerCase();
@@ -360,6 +400,41 @@ router.post('/unload-model', authenticate, (req, res) => {
 const samePath = (a, b) =>
   String(a || '').replace(/\//g, '\\').trim().toLowerCase() ===
   String(b || '').replace(/\//g, '\\').trim().toLowerCase();
+
+/**
+ * Switch the in-process model: the model that is in memory now leaves it and
+ * the new one is loaded right away — one click in the settings is enough.
+ */
+router.post('/switch-local-model', authenticate, async (req, res) => {
+  try {
+    const value = (req.body || {}).value || (req.body || {}).path;
+    if (!value || typeof value !== 'string') {
+      return res.status(400).json({ success: false, message: 'Model path (value) is required' });
+    }
+    if (!localModelService.fileExistsSafe(value)) {
+      return res.status(404).json({ success: false, message: 'Model file not found' });
+    }
+    // Free the memory of the model that is loaded now (a running chat keeps it
+    // until it is finished).
+    const before = localModelService.chatModelStatus();
+    if (before.loaded && !samePath(before.modelPath || before.activePath || '', value)) {
+      localModelService.unloadChatModel();
+    }
+    const status = await localModelService.preloadChatModel(value);
+    if (!status.loaded) {
+      return res.status(500).json({ success: false, message: status.error || 'Failed to load model', status });
+    }
+    // In the llama.cpp mode the server owns the name of the active model.
+    if (settings.llmProvider !== 'llamacpp') {
+      settings = { ...settings, modelName: value };
+      await saveSettingsToDb();
+    }
+    res.json({ success: true, status, settings: publicSettings() });
+  } catch (error) {
+    log.error({ err: error.message }, 'Error switching the local model');
+    res.status(500).json({ success: false, message: error.message || 'Failed to switch the model' });
+  }
+});
 
 /** Models the user added to the library (plus Ollama, when it happens to run). */
 router.get('/models', authenticate, async (req, res) => {
@@ -476,6 +551,8 @@ router.post('/llamacpp/load-model', authenticate, async (req, res) => {
         message: 'The server serves a single model. Restart it with another model to switch.',
       });
     }
+    // Only one model stays in the memory of the server.
+    await freeRouterMemory(url, name);
     await llamaCppService.loadModel(name, url);
     const updated = await activateLlamaCppModel(name);
     return res.json({ success: true, model: name, settings: updated });
@@ -529,6 +606,8 @@ router.post('/llamacpp/switch-model', authenticate, async (req, res) => {
 
     // 1) Router server: load on demand, no restart, the old model leaves RAM.
     if (await llamaCppService.isRouter(target)) {
+      // Only one model stays in the memory of the server.
+      await freeRouterMemory(target, name);
       await llamaCppService.loadModel(name, target);
       const updated = await activateLlamaCppModel(name);
       return res.json({ success: true, mode: 'router', model: name, settings: updated });

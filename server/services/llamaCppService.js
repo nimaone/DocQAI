@@ -30,6 +30,11 @@ function resolveBase(url) {
   return (raw || llamaCppBaseUrl()).replace(/\/+$/, '');
 }
 
+/** Wait a bit (ms). */
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 class LlamaCppService {
   baseUrl() {
     return llamaCppBaseUrl();
@@ -175,19 +180,30 @@ class LlamaCppService {
   /** Load a model into memory (router servers only). */
   async loadModel(model, base) {
     const url = resolveBase(base);
-    const res = await axios.post(
-      `${url}/models/load`,
-      { model },
-      { timeout: 300000, validateStatus: () => true }
-    );
-    if (res.status === 200) return res.data;
-    if (res.status === 400) {
-      // The server refuses a model that is already in memory — that is not an error.
-      const models = await this.listServerModels(url).catch(() => []);
-      const entry = models.find((m) => m.name === model);
-      if (entry && entry.loadState === 'loaded') return { success: true, alreadyLoaded: true };
+    let lastError = null;
+    // The router frees the slot of the previous model in the background: a load
+    // that comes too early is refused, so we wait and try again.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const res = await axios.post(
+        `${url}/models/load`,
+        { model },
+        { timeout: 300000, validateStatus: () => true }
+      );
+      if (res.status === 200) return res.data;
+      if (res.status === 400) {
+        // The server refuses a model that is already in memory — that is not an error.
+        const models = await this.listServerModels(url).catch(() => []);
+        const entry = models.find((m) => m.name === model);
+        if (entry && entry.loadState === 'loaded') return { success: true, alreadyLoaded: true };
+      }
+      lastError = new Error(`The server refused to load "${model}" (HTTP ${res.status})`);
+      if (res.status === 500 || res.status === 503 || res.status === 429) {
+        await delay(800 * (attempt + 1));
+        continue;
+      }
+      break;
     }
-    throw new Error(`The server refused to load "${model}" (HTTP ${res.status})`);
+    throw lastError || new Error(`Could not load "${model}"`);
   }
 
   /** Unload a model from memory (router servers only). */

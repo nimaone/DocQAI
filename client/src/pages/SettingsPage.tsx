@@ -462,6 +462,21 @@ export function SettingsPage() {
             onRefresh={loadAvailableModels}
             onRemoveModel={setRemovingModel}
             onAddModel={() => setAddModelOpen(true)}
+            onModelActivated={(value) => {
+              // The server already saved the model: it is not an unsaved edit.
+              updateSetting("modelName", value)
+              setSavedSnapshot((prev) => {
+                if (!prev) return prev
+                try {
+                  const parsed = JSON.parse(prev) as Settings
+                  if (parsed.modelName === value) return prev
+                  parsed.modelName = value
+                  return JSON.stringify(parsed)
+                } catch {
+                  return prev
+                }
+              })
+            }}
           />
 
           <Card className="bg-card border border-border rounded-lg">

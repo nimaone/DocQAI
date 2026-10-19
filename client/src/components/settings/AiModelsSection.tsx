@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils"
 import { formatFileSize, formatNumber } from "@/lib/format"
 import {
   getLlamaCppModels, loadLlamaCppModel, unloadLlamaCppModel, switchLlamaCppModel,
-  testLlamaCppConnection, unloadModel, loadModel,
+  testLlamaCppConnection, unloadModel, loadModel, switchLocalModel,
   type LlamaCppModel, type ModelEntry, type ModelStatus,
 } from "@/api/settings"
 
@@ -44,6 +44,8 @@ export interface AiModelsSectionProps {
   onRefresh: () => void
   onRemoveModel: (model: ModelEntry) => void
   onAddModel: () => void
+  /** The model was activated (and saved on the server): keep the page in sync. */
+  onModelActivated?: (modelName: string) => void
 }
 
 /** One row of the model list — every engine renders the same shape. */
@@ -86,7 +88,7 @@ const ENGINES: { id: Engine; icon: typeof Cpu }[] = [
 export function AiModelsSection({
   provider, onProviderChange, llamaCpp, onLlamaCppChange, modelName, embeddingModel,
   onModelNameChange, onEmbeddingModelChange, library, ollamaModels, modelStatus,
-  onRefresh, onRemoveModel, onAddModel,
+  onRefresh, onRemoveModel, onAddModel, onModelActivated,
 }: AiModelsSectionProps) {
   const { t, i18n } = useTranslation()
   const { toast } = useToast()
@@ -99,6 +101,8 @@ export function AiModelsSection({
 
   const isLlamaCpp = provider === "llamacpp"
   const serverUrl = llamaCpp.mode === "bundled" ? BUNDLED_URL : llamaCpp.url.trim()
+  /** The model became the active one (and was saved on the server). */
+  const activateModel = onModelActivated ?? onModelNameChange
 
   const refreshServer = useCallback(async () => {
     if (!serverUrl) return
@@ -153,8 +157,8 @@ export function AiModelsSection({
           sizeBytes: lib?.sizeBytes,
           state: m.loadState === "loaded" ? "loaded" : m.loadState === "loading" ? "loading" : "unloaded",
           onSelect: () => void activateServerModel(id),
-          onLoad: serverRouter && m.loadState !== "loaded" ? () => void loadServerModel(id) : undefined,
-          onUnload: serverRouter && m.loadState === "loaded" ? () => void unloadServerModel(id) : undefined,
+          onLoad: serverRouter && !["loaded", "loading"].includes(m.loadState ?? "") ? () => void loadServerModel(id) : undefined,
+          onUnload: serverRouter && ["loaded", "loading"].includes(m.loadState ?? "") ? () => void unloadServerModel(id) : undefined,
         }
       })
     }
@@ -191,7 +195,9 @@ export function AiModelsSection({
           sizeBytes: m.sizeBytes,
           state: m.status === "missing" ? "missing" : isLoaded ? "loaded" : "unloaded",
           onSelect: () => {
-            if (kind === "chat") onModelNameChange(m.path)
+            // One click: the model goes into the memory and the one that is
+            // loaded now leaves it.
+            if (kind === "chat") void activateLocalModel(m.path)
             else onEmbeddingModelChange(m.path)
           },
           onLoad: kind === "chat" && !isLoaded ? () => void loadLocalModel(m.path) : undefined,
@@ -209,7 +215,7 @@ export function AiModelsSection({
       const res = await switchLlamaCppModel(id, serverUrl)
       if (res.success) {
         onLlamaCppChange({ model: id })
-        onModelNameChange(`llamacpp:${id}`)
+        activateModel(`llamacpp:${id}`)
         toast({ title: t("settings.llamaCppModelSwitched", { model: id }) })
         await refreshServer()
       } else {
@@ -228,7 +234,7 @@ export function AiModelsSection({
       const res = await loadLlamaCppModel(id, serverUrl)
       if (res.success) {
         onLlamaCppChange({ model: id })
-        onModelNameChange(`llamacpp:${id}`)
+        activateModel(`llamacpp:${id}`)
         toast({ title: t("settings.llamaCppModelLoaded", { model: id }) })
         await refreshServer()
       } else {
@@ -267,6 +273,28 @@ export function AiModelsSection({
         onRefresh()
       } else {
         toast({ title: t("common.error"), description: res.status?.error || t("settings.failedToLoadModels"), variant: "destructive" })
+      }
+    } catch (error) {
+      toast({ title: t("common.error"), description: error instanceof Error ? error.message : String(error), variant: "destructive" })
+    } finally {
+      setBusyKey(null)
+    }
+  }
+
+  /**
+   * Clicking a model of the library: it goes into the memory right away and
+   * the model that is loaded now leaves it (no extra button to press).
+   */
+  const activateLocalModel = async (path: string) => {
+    setBusyKey(path)
+    try {
+      const res = await switchLocalModel(path)
+      if (res.success) {
+        activateModel(path)
+        toast({ title: t("settings.modelSwitchedToMemory", { model: res.status?.modelPath || path }) })
+        onRefresh()
+      } else {
+        toast({ title: t("common.error"), description: res.message || t("settings.llamaCppSwitchFailed"), variant: "destructive" })
       }
     } catch (error) {
       toast({ title: t("common.error"), description: error instanceof Error ? error.message : String(error), variant: "destructive" })
@@ -476,6 +504,7 @@ export function AiModelsSection({
               {t("settings.modelsTitle")}
             </h3>
             <p className="max-w-2xl text-xs text-muted-foreground">{t("settings.modelsDescription")}</p>
+            <p className="max-w-2xl text-[11px] text-muted-foreground/80">{t("settings.modelsClickHint")}</p>
           </div>
           <div className="flex items-center gap-2">
             <div className="flex rounded-lg border border-border p-0.5">
@@ -531,7 +560,11 @@ export function AiModelsSection({
                       )}
                       aria-hidden
                     >
-                      {row.active && <Check className="h-3 w-3" />}
+                      {busyKey === row.key ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : row.active ? (
+                        <Check className="h-3 w-3" />
+                      ) : null}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-2">
@@ -589,9 +622,9 @@ export function AiModelsSection({
                     {row.onLoad && (
                       <Button
                         type="button"
-                        variant="ghost"
+                        variant="outline"
                         size="icon"
-                        className="h-8 w-8"
+                        className="h-8 w-8 border-emerald-500/50 bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/20 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300"
                         disabled={busyKey === row.key}
                         title={t("settings.llamaCppLoad")}
                         onClick={row.onLoad}
@@ -603,9 +636,9 @@ export function AiModelsSection({
                     {row.onUnload && (
                       <Button
                         type="button"
-                        variant="ghost"
+                        variant="outline"
                         size="icon"
-                        className="h-8 w-8"
+                        className="h-8 w-8 border-destructive/50 bg-destructive/10 text-destructive hover:bg-destructive/20 hover:text-destructive"
                         disabled={busyKey === row.key}
                         title={t("settings.llamaCppUnload")}
                         onClick={row.onUnload}
