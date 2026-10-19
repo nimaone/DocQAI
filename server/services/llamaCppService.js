@@ -65,8 +65,53 @@ class LlamaCppService {
       const list = models.data && (models.data.data || models.data.models) || [];
       return { ok: true, base, models: list.map((m) => m.id || m.name).filter(Boolean) };
     } catch {
-      const health = await axios.get(`${base}/health`, { timeout: 8000 });
-      return { ok: true, base, models: [], health: health.status === 200 ? 'ok' : String(health.status) };
+      // /v1/models failed, try /health as fallback
+      try {
+        const health = await axios.get(`${base}/health`, { timeout: 8000 });
+        return { ok: true, base, models: [], health: health.status === 200 ? 'ok' : String(health.status) };
+      } catch {
+        // Both endpoints failed
+        return { ok: false, base, models: [], health: 'failed' };
+      }
+    }
+  }
+
+  /**
+   * Generate embeddings using the external llama.cpp server (OpenAI-compatible /v1/embeddings).
+   * @param {string[]} texts - Array of texts to embed
+   * @param {string} [model] - Optional model name (defaults to configured llamaCppModel)
+   * @returns {Promise<number[][]>} Array of embedding vectors
+   */
+  async embedTexts(texts, model) {
+    const base = llamaCppBaseUrl();
+    const embedModel = model || (() => {
+      try {
+        const { getSettings } = require('../routes/settingsRoutes');
+        const s = getSettings && getSettings();
+        const m = s && s.llamaCppModel && s.llamaCppModel.trim() ? s.llamaCppModel.trim() : 'default';
+        // External llama.cpp server uses model names/aliases, not local GGUF file paths
+        return /\.gguf$/i.test(m) ? 'default' : m;
+      } catch { return 'default'; }
+    })();
+
+    if (!Array.isArray(texts) || texts.length === 0) return [];
+
+    log.info(`llamaCppService: embedding ${texts.length} texts via ${base}/v1/embeddings (model=${embedModel})`);
+
+    try {
+      const response = await axios.post(
+        `${base}/v1/embeddings`,
+        { input: texts, model: embedModel },
+        { timeout: 60000 }
+      );
+      const data = response.data;
+      if (Array.isArray(data.data) && data.data.length === texts.length) {
+        return data.data.map(d => d.embedding).filter(e => Array.isArray(e));
+      }
+      throw new Error('Unexpected embeddings response shape');
+    } catch (err) {
+      log.error({ err: err.message, base, model: embedModel }, 'llama.cpp embeddings failed');
+      throw err;
     }
   }
 }

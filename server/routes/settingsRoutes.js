@@ -1,7 +1,9 @@
 const express = require('express');
 const router = express.Router();
+const path = require('path');
 const ollamaService = require('../services/ollamaService');
 const llamaCppService = require('../services/llamaCppService');
+const llamaServerManager = require('../services/llamaServerManager');
 const { get, run } = require('../db/sqlite');
 const localModelService = require('../services/localModelService');
 const modelCatalog = require('../services/modelCatalog');
@@ -13,6 +15,7 @@ const DEFAULT_SETTINGS = {
   llmProvider: 'auto',
   llamaCppUrl: '',
   llamaCppModel: '',
+  llamaCppMode: 'bundled',
   embeddingModel: 'sentence-transformers/all-MiniLM-L6-v2',
   chunkSize: 1000,
   chunkOverlap: 200,
@@ -28,9 +31,9 @@ const DEFAULT_SETTINGS = {
   enableStreaming: true,
   enableCaching: true,
   storageLocation: 'data',
-  systemPrompt: 'شما یک دستیار هوشمند هستید که پاسخ‌ها را صرفاً با استفاده از محتوای اسناد ارائه‌شده می‌دهید.\nقوانین:\n- پاسخ را به همان زبان سوال بدهید.\n- پاسخ را صرفاً بر اساس محتوای داده شده (Context) بنویسید. اگر پاسخ در اسناد موجود نباشد، صریحاً بگویید.\n- منابع مورد استفاده را با نشانه‌هایی مثل [منبع ۱]، [منبع ۲] ارجاع دهید.',
-  systemPromptRag: 'شما یک دستیار هوشمند هستید که پاسخ‌ها را صرفاً با استفاده از محتوای اسناد ارائه‌شده می‌دهید.\nقوانین:\n- پاسخ را به همان زبان سوال بدهید.\n- پاسخ را صرفاً بر اساس محتوای داده شده (Context) بنویسید. اگر پاسخ در اسناد موجود نباشد، صریحاً بگویید.\n- منابع مورد استفاده را با نشانه‌هایی مثل [منبع ۱]، [منبع ۲] ارجاع دهید.',
-  systemPromptNonRag: 'شما یک دستیار هوشمند و مفید هستید. به بهترین توان خود به سوالات پاسخ دهید.',
+  systemPrompt: 'You are a helpful assistant that answers questions using ONLY the provided document context.\nRules:\n- Answer in the same language as the question.\n- Base your answer strictly on the Context provided. If the context does not contain the answer, say so explicitly.\n- Cite the sources you used with markers like [Source 1], [Source 2].',
+  systemPromptRag: 'You are a helpful assistant that answers questions using ONLY the provided document context.\nRules:\n- Answer in the same language as the question.\n- Base your answer strictly on the Context provided. If the context does not contain the answer, say so explicitly.\n- Cite the sources you used with markers like [Source 1], [Source 2].',
+  systemPromptNonRag: 'You are a helpful and smart assistant. Answer questions to the best of your ability.',
 };
 
 let settings = { ...DEFAULT_SETTINGS };
@@ -158,6 +161,12 @@ function validateSetting(key, value) {
       }
       if (value.trim() && !/^https?:\/\/.+/i.test(value.trim())) {
         return 'llamaCppUrl must start with http:// or https://';
+      }
+      return null;
+    }
+    case 'llamaCppMode': {
+      if (typeof value !== 'string' || !['bundled', 'external'].includes(value)) {
+        return "llamaCppMode must be 'bundled' or 'external'";
       }
       return null;
     }
@@ -408,6 +417,21 @@ router.get('/llamacpp/models', authenticate, async (req, res) => {
   } catch (error) {
     log.warn({ err: error.message }, 'llama.cpp models fetch failed');
     res.status(502).json({ success: false, message: error.message || 'Could not reach llama.cpp server', models: [] });
+  }
+});
+
+// Switch the bundled llama.cpp server to a different model at runtime.
+router.post('/llamacpp/switch-bundled-model', authenticate, async (req, res) => {
+  try {
+    const modelPath = (req.body || {}).modelPath;
+    if (typeof modelPath !== 'string' || !modelPath.trim()) {
+      return res.status(400).json({ success: false, message: 'modelPath is required' });
+    }
+    const result = await llamaServerManager.switchModel(modelPath);
+    res.json({ success: true, ...result, model: path.basename(modelPath) });
+  } catch (error) {
+    log.error({ err: error.message }, 'Failed to switch bundled llama.cpp model');
+    res.status(500).json({ success: false, message: error.message || 'Could not switch model' });
   }
 });
 

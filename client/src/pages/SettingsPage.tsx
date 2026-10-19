@@ -25,6 +25,9 @@ import { formatNumber } from "@/lib/format"
 interface Settings {
   modelName: string
   llmProvider: "auto" | "local" | "llamacpp" | "ollama" | "openai" | "anthropic"
+  llamaCppMode: "bundled" | "external"
+  llamaCppUrl: string
+  llamaCppModel: string
   embeddingModel: string
   chunkSize: number
   chunkOverlap: number
@@ -602,6 +605,8 @@ export function SettingsPage() {
                 onUrlChange={(url) => void updateSetting("llamaCppUrl", url)}
                 selectedModel={settings?.llamaCppModel ?? ""}
                 onModelChange={(model) => void updateSetting("llamaCppModel", model)}
+                onModeChange={(mode) => void updateSetting("llamaCppMode", mode)}
+                mode={settings?.llamaCppMode ?? "bundled"}
                 onUseServer={async (model) => {
                   try {
                     await updateSetting("llamaCppModel", model)
@@ -613,6 +618,7 @@ export function SettingsPage() {
                     toast({ title: t('common.error'), description: error instanceof Error ? error.message : t('settings.failedToSaveSettings'), variant: "destructive" })
                   }
                 }}
+                modelLibrary={availableModels}
               />
             </CardContent>
           </Card>

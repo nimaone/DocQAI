@@ -364,7 +364,22 @@
     "llamaCppSingleModel": "Single-model server — the loaded model is used automatically.",
     "llamaCppActiveModel": "Active model: {{model}}",
     "llamaCppUse": "Use",
-    "llamaCppNoModel": "No model selected."
+    "llamaCppNoModel": "No model selected.",
+    "llamaCppMode": "Server mode",
+    "llamaCppModeBundled": "Bundled (local)",
+    "llamaCppModeBundledDesc": "Run llama-server from project llama-server folder",
+    "llamaCppModeExternal": "External remote",
+    "llamaCppModeExternalDesc": "Connect to external llama.cpp server at custom URL",
+    "llamaCppCurrentModel": "Current model",
+    "llamaCppAvailableModels": "Available models",
+    "llamaCppNoModelsInLibrary": "No GGUF models found in library. Use 'Add model' to add some.",
+    "llamaCppManageLibrary": "Manage library",
+    "llamaCppModelSwitched": "Model switched to {{model}}",
+    "llamaCppSwitchFailed": "Failed to switch model",
+    "llamaCppReady": "Ready",
+    "llamaCppNotRunning": "Not running",
+    "llamaCppChecking": "Checking",
+    "llamaCppSwitch": "Switch"
   },
   "upload": {
     "title": "Upload Documents",

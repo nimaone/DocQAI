@@ -21,6 +21,7 @@ export interface SettingsPayload {
   modelName?: string
   llmProvider?: "auto" | "local" | "llamacpp" | "ollama" | "openai" | "anthropic"
   llamaCppUrl?: string
+  llamaCppMode?: "bundled" | "external"
   llamaCppModel?: string
   embeddingModel?: string
   chunkSize?: number
@@ -237,5 +238,25 @@ export const removeModelFromLibrary = async (id: string): Promise<{
     return response.data
   } catch (error: unknown) {
     throw libraryError(error)
+  }
+}
+
+// Description: Switch the bundled llama.cpp server to a different model at runtime
+// Endpoint: POST /api/settings/llamacpp/switch-bundled-model
+export const switchBundledLlamaCppModel = async (modelPath: string): Promise<{
+  success: boolean
+  started?: boolean
+  reused?: boolean
+  base?: string
+  model?: string
+  message?: string
+}> => {
+  try {
+    const response = await api.post('/settings/llamacpp/switch-bundled-model', { modelPath })
+    return response.data
+  } catch (error: unknown) {
+    const data = (error as { response?: { data?: { message?: string } } })?.response?.data
+    const msg = data?.message || (error instanceof Error ? error.message : String(error))
+    return { success: false, message: msg }
   }
 }

@@ -364,7 +364,22 @@
     "llamaCppSingleModel": "سرور تک‌مدل — مدل لود شده به‌صورت خودکار استفاده می‌شود.",
     "llamaCppActiveModel": "مدل فعال: {{model}}",
     "llamaCppUse": "استفاده",
-    "llamaCppNoModel": "هیچ مدلی انتخاب نشده است."
+    "llamaCppNoModel": "هیچ مدلی انتخاب نشده است.",
+    "llamaCppMode": "حالت سرور",
+    "llamaCppModeBundled": "باندل شده (محلی)",
+    "llamaCppModeBundledDesc": "llama-server را از پوشه llama-server پروژه اجرا می‌کند",
+    "llamaCppModeExternal": "مجازی externali",
+    "llamaCppModeExternalDesc": "به سرور llama.cpp خارجی در آدرس دلخواه متصل می‌شود",
+    "llamaCppCurrentModel": "مدل فعلی",
+    "llamaCppAvailableModels": "مدلهای در دسترس",
+    "llamaCppNoModelsInLibrary": "هیچ modulo GGUFی در کتابخانه یافت نشد. برای افزودن مدل از گزینه «افزودن مدل» استفاده کنید.",
+    "llamaCppManageLibrary": "مدیریت کتابخانه",
+    "llamaCppModelSwitched": "مدول به {{model}} تغییر یافت",
+    "llamaCppSwitchFailed": "تغییر مدل با شکست مواجه شد",
+    "llamaCppReady": "آماده",
+    "llamaCppNotRunning": "در حال کار نیست",
+    "llamaCppChecking": "بررسی وضعیت",
+    "llamaCppSwitch": "تغییر"
   },
   "upload": {
     "title": "آپلود اسناد",

@@ -266,6 +266,8 @@ function resolveProvider(settings) {
     const remote = raw && !/\.gguf$/i.test(raw)
       ? raw
       : ((settings.llamaCppModel || '').trim() || 'default');
+    // External llama.cpp server uses model names/aliases, not local GGUF file paths
+    if (/\.gguf$/i.test(remote)) remote = 'default';
     return { provider, model: remote };
   }
 

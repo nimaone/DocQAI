@@ -1,12 +1,30 @@
 const axios = require('axios');
 const { log } = require('../middleware/security');
 const localModelService = require('./localModelService');
+const llamaCppService = require('./llamaCppService');
 
 const DEFAULT_OLLAMA_URL = 'http://localhost:11434';
 const MAX_CONCURRENCY = parseInt(process.env.EMBEDDING_CONCURRENCY || '4', 10);
 // In-process GGUF mode: env path OR a .gguf selected in settings
 const LOCAL_EMBED_ACTIVE = () => process.env.NODE_ENV !== 'test' &&
   !!localModelService.embedModelPath();
+
+/** Check if external llama.cpp server is configured for embeddings. 
+ * Only use external server if explicitly configured with a dedicated embedding model name.
+ * Since external llama.cpp servers typically only serve chat models, default to local GGUF embeddings. */
+function EXTERNAL_LLAMACPP_EMBED_ACTIVE() {
+  if (process.env.NODE_ENV === 'test') return false;
+  try {
+    const { getSettings } = require('../routes/settingsRoutes');
+    const s = getSettings && getSettings();
+    const url = s && s.llamaCppUrl && s.llamaCppUrl.trim();
+    if (!url) return false;
+    // Only use external for embeddings if a dedicated embedding model is configured
+    // (llamaCppModel is typically a chat model name, not an embedding model)
+    const embedModel = s && s.llamaCppEmbeddingModel && s.llamaCppEmbeddingModel.trim();
+    return !!embedModel && !/\.gguf$/i.test(embedModel);
+  } catch { return false; }
+}
 
 /**
  * Serialize a Float32 embedding vector into a Buffer (BLOB).
@@ -93,13 +111,26 @@ class EmbeddingService {
       return [];
     }
 
+    // Priority 1: External llama.cpp server (if configured)
+    if (EXTERNAL_LLAMACPP_EMBED_ACTIVE()) {
+      log.info(`EmbeddingService: using external llama.cpp for ${texts.length} texts`);
+      try {
+        return await llamaCppService.embedTexts(texts);
+      } catch (err) {
+        log.warn({ err: err.message }, 'External llama.cpp embeddings failed, falling back');
+        // Fall through to local/Ollama
+      }
+    }
+
+    // Priority 2: In-process GGUF embeddings
     if (LOCAL_EMBED_ACTIVE()) {
       log.info(`EmbeddingService: in-process GGUF embeddings for ${texts.length} texts`);
       const results = await localModelService.embedTexts(texts);
       return results;
     }
 
-    log.info(`EmbeddingService: embedding ${texts.length} texts (concurrency=${this.maxConcurrency})`);
+    // Priority 3: Ollama embeddings (fallback)
+    log.info(`EmbeddingService: embedding ${texts.length} texts via Ollama (concurrency=${this.maxConcurrency})`);
 
     // Process with bounded concurrency instead of serial axios.post loop
     const results = new Array(texts.length);

@@ -263,6 +263,8 @@ async function sendLLMRequest(provider, model, message, options = {}) {
             else remoteModel = 'default';
           } catch { remoteModel = 'default'; }
         }
+        // External llama.cpp server uses model names/aliases, not local GGUF file paths
+        if (/\.gguf$/i.test(remoteModel)) remoteModel = 'default';
         return await sendRequestToLlamaCpp(remoteModel, message, options);
       }
       default:

@@ -8,6 +8,7 @@ const dashboardRoutes = require('./routes/dashboardRoutes');
 const authRoutes = require('./routes/auth');
 const { initDb, enableForeignKeys } = require('./db/sqlite');
 const { log, rateLimiter, securityHeaders, bodySanitiser } = require('./middleware/security');
+const llamaServerManager = require('./services/llamaServerManager');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -68,8 +69,28 @@ initDb()
   .then(() => settingsRoutes.initSettings())
   .then(() => {
     if (process.env.NODE_ENV !== 'test') {
-      app.listen(port, () => {
-        log.info(`Server running at http://localhost:${port}`);
+      const startPort = port;
+      const tryListen = (p) => new Promise((resolve, reject) => {
+        const srv = app.listen(p, () => {
+          log.info(`Server running at http://localhost:${p}`);
+          resolve(srv);
+        });
+        srv.once('error', (err) => {
+          if (err.code === 'EADDRINUSE' && p < startPort + 10) {
+            log.warn({ port: p }, 'Port in use, trying next');
+            resolve(tryListen(p + 1));
+          } else {
+            reject(err);
+          }
+        });
+      });
+      tryListen(startPort).then(() => {
+        llamaServerManager.maybeStart().then((r) => {
+          log.info({ result: r }, 'Bundled llama.cpp server startup result');
+        });
+      }).catch((e) => {
+        log.error({ err: e.message }, 'Failed to start server');
+        process.exit(1);
       });
     }
   })
