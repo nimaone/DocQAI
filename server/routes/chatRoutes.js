@@ -174,7 +174,8 @@ router.post('/:id/messages', async (req, res) => {
         const assistantMessage = await ChatMessageRepo.create({
           sessionId, userId: req.user.id, type: 'assistant', content: aiResponse.answer,
           sources: aiResponse.sources, responseTime: Date.now() - startedAt,
-          reasoning: reasoning.trim() || undefined
+          reasoning: reasoning.trim() || undefined,
+          model: aiResponse.model || undefined
         });
         await ChatSessionRepo.update(sessionId, {
           lastMessage: question.trim(),
@@ -192,11 +193,12 @@ router.post('/:id/messages', async (req, res) => {
     const aiResponse = await chatService.generateResponse(question.trim(), documentIds, useRag, history, {
       think: typeof think === 'boolean' ? think : undefined
     });
-    const assistantMessage = await ChatMessageRepo.create({
-      sessionId, userId: req.user.id, type: 'assistant', content: aiResponse.answer,
-      sources: aiResponse.sources, responseTime: aiResponse.responseTime,
-      reasoning: (aiResponse.reasoning || '').trim() || undefined
-    });
+      const assistantMessage = await ChatMessageRepo.create({
+        sessionId, userId: req.user.id, type: 'assistant', content: aiResponse.answer,
+        sources: aiResponse.sources, responseTime: aiResponse.responseTime,
+        reasoning: (aiResponse.reasoning || '').trim() || undefined,
+        model: aiResponse.model || undefined
+      });
     await ChatSessionRepo.update(sessionId, {
       lastMessage: question.trim(),
       lastMessageAt: new Date().toISOString(),

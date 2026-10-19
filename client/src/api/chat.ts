@@ -55,9 +55,13 @@ export const getChatSessionMessages = async (sessionId: string) => {
 }
 
 // Non-streaming send (existing behaviour, used when the Stream toggle is off)
-export const sendMessageToSession = async (sessionId: string, data: { question: string; useRag?: boolean; think?: boolean }) => {
+export const sendMessageToSession = async (
+  sessionId: string,
+  data: { question: string; useRag?: boolean; think?: boolean },
+  signal?: AbortSignal
+) => {
   try {
-    const response = await api.post(`/chat-sessions/${sessionId}/messages`, data);
+    const response = await api.post(`/chat-sessions/${sessionId}/messages`, data, { signal });
     return response.data;
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);

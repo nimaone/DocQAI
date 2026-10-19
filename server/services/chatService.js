@@ -38,6 +38,7 @@ class ChatService {
       let reasoning;
       let sources = [];
       let fallback = false;
+      let usedModel;
 
       if (useRag) {
         // Find relevant document chunks (honors maxRetrievalResults/similarityThreshold)
@@ -48,12 +49,14 @@ class ChatService {
         answer = result.answer;
         reasoning = result.reasoning;
         fallback = result.fallback;
+        usedModel = result.model;
       } else {
         // Generate AI response without RAG (direct LLM call)
         const result = await this.generateAIAnswerWithoutRAG(q, history, opts);
         answer = result.answer;
         reasoning = result.reasoning;
         fallback = result.fallback;
+        usedModel = result.model;
       }
 
       const responseTime = Date.now() - startTime;
@@ -72,7 +75,8 @@ class ChatService {
           relevance: round2(source.relevance)
         })) : [],
         responseTime,
-        fallback
+        fallback,
+        model: usedModel
       };
     } catch (error) {
       log.error({ err: error.message }, 'Error generating AI response');
@@ -188,7 +192,7 @@ class ChatService {
         think: opts.think
       });
       const { answer, reasoning } = splitReasoning(raw);
-      return { answer, reasoning, fallback: false };
+      return { answer, reasoning, fallback: false, model: `${provider}:${model}` };
     } catch (error) {
       log.error({ err: error.message }, 'Error generating AI response with RAG');
       // Honest degraded response: surface retrieved excerpts instead of inventing an answer
@@ -217,7 +221,7 @@ class ChatService {
         think: opts.think
       });
       const { answer, reasoning } = splitReasoning(raw);
-      return { answer, reasoning, fallback: false };
+      return { answer, reasoning, fallback: false, model: `${provider}:${model}` };
     } catch (error) {
       log.error({ err: error.message }, 'Error generating AI response without RAG');
       return {

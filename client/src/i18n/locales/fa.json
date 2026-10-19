@@ -201,7 +201,22 @@
     "reasoningCopy": "کپی استدلال",
     "reasoningCopied": "استدلال کپی شد",
     "reasoningLive": "در حال تفکر…",
-    "reasoningEmpty": "مدل بدون نمایش استدلال پاسخ داد"
+    "reasoningEmpty": "مدل بدون نمایش استدلال پاسخ داد",
+    "llamaCppModels": "مدل‌های روی سرور llama.cpp",
+    "engineInSettings": "تغییر موتور در تنظیمات",
+    "remoteModelHint": "نام مدلی که سرویس شما باید استفاده کند، برای مثال gpt-4o-mini.",
+    "searchDocuments": "جست‌وجوی اسناد",
+    "noMatchingDocuments": "سندی با این جست‌وجو پیدا نشد",
+    "processing": "در حال پردازش",
+    "copyConversation": "کپی گفتگو",
+    "conversationCopied": "گفتگو کپی شد",
+    "retry": "تلاش دوباره",
+    "answeredBy": "پاسخ‌داده‌شده توسط {{model}}",
+    "documentsInScope": "{{count}} سند در محدوده",
+    "ragOff": "حالت RAG خاموش است",
+    "user": "شما",
+    "assistant": "دستیار",
+    "composerHint": "Enter ارسال می‌کند · Shift+Enter خط جدید · ↑ روی کادر خالی، پرسش قبلی را ویرایش می‌کند · Esc پاسخ را متوقف می‌کند"
   },
   "settings": {
     "title": "تنظیمات",

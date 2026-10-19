@@ -1,0 +1,244 @@
+import { AlertTriangle, Bot, Check, Clock, Copy, FileText, RotateCcw, User, Zap } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { MarkdownText } from "@/components/chat/MarkdownText"
+import { ReasoningBlock } from "@/components/chat/ReasoningBlock"
+import { useTranslation } from "react-i18next"
+import { formatNumber, formatTime as formatClock } from "@/lib/format"
+import { cn } from "@/lib/utils"
+
+export interface ChatSource {
+  document: string
+  page?: number | null
+  chunk: string
+  relevance: number
+}
+
+export interface ChatMessage {
+  id?: string
+  _id?: string
+  type: "user" | "assistant"
+  content: string
+  timestamp: string
+  sources?: ChatSource[]
+  responseTime?: number
+  fallback?: boolean
+  streaming?: boolean
+  /** Thinking block emitted before the answer (thinking-capable models). */
+  reasoning?: string
+  /** Model that produced the answer ("provider:model"). */
+  model?: string
+  /** The answer failed — offer a retry. */
+  error?: boolean
+}
+
+interface Props {
+  messages: ChatMessage[]
+  language: string
+  loading: boolean
+  copiedKey: string | null
+  onCopy: (message: ChatMessage, key: string) => void
+  onRegenerate: () => void
+  onRetry: (question: string) => void
+  onOpenSource: (source: ChatSource) => void
+  canOpenSource: (name: string) => boolean
+}
+
+/** The conversation itself: user bubbles, answers, reasoning and sources. */
+export function ChatMessageList({
+  messages, language, loading, copiedKey, onCopy, onRegenerate, onRetry, onOpenSource, canOpenSource,
+}: Props) {
+  const { t } = useTranslation()
+
+  let lastAssistantIndex = -1
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].type === "assistant" && !messages[i].error) { lastAssistantIndex = i; break }
+  }
+
+  return (
+    <div className="space-y-6">
+      {messages.filter(Boolean).map((message, idx) => {
+        const isUser = message.type === "user"
+        const key = message.id || message._id || `m${idx}`
+        const isLastAssistant = idx === lastAssistantIndex && !message.streaming
+        const waitingForFirstToken = message.streaming && !message.content && !message.reasoning
+        const previousQuestion = (() => {
+          for (let i = idx - 1; i >= 0; i--) if (messages[i].type === "user") return messages[i].content
+          return ""
+        })()
+
+        return (
+          <div key={key} className="space-y-2">
+            <div className={cn("flex gap-3", isUser ? "justify-end" : "justify-start")}>
+              {!isUser && (
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted">
+                  {message.error
+                    ? <AlertTriangle className="h-4 w-4 text-destructive" />
+                    : <Bot className="h-4 w-4 text-primary" />}
+                </div>
+              )}
+
+              <div className="min-w-0 max-w-[85%] sm:max-w-[80%]">
+                <div
+                  className={cn(
+                    "rounded-2xl px-4 py-3",
+                    isUser
+                      ? "rounded-se-md bg-primary text-primary-foreground"
+                      : message.error
+                        ? "rounded-ss-md border border-destructive/40 bg-destructive/10 text-foreground"
+                        : "rounded-ss-md bg-muted text-foreground",
+                  )}
+                >
+                  {!isUser && (message.reasoning || (message.streaming && !message.content)) ? (
+                    <ReasoningBlock
+                      reasoning={message.reasoning}
+                      streaming={message.streaming}
+                      hasAnswer={!!message.content}
+                    />
+                  ) : null}
+
+                  {isUser ? (
+                    <p className="whitespace-pre-wrap text-sm leading-7">{message.content}</p>
+                  ) : waitingForFirstToken ? (
+                    <span className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary/30 border-t-primary" />
+                      {t("chat.thinking")}
+                    </span>
+                  ) : (
+                    <MarkdownText text={message.content} />
+                  )}
+                  {message.streaming && message.content && (
+                    <span className="ms-0.5 inline-block h-4 w-2 animate-pulse rounded-sm bg-primary/50 align-middle" />
+                  )}
+                </div>
+
+                {!isUser && message.fallback && (
+                  <div className="mt-2 flex items-center gap-2 rounded-lg border border-amber-200/60 bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:border-amber-700/50 dark:bg-amber-900/20 dark:text-amber-300">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    <span>{t("chat.fallbackWarning")}</span>
+                  </div>
+                )}
+
+                {message.error && previousQuestion && (
+                  <div className="mt-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 gap-1.5 text-xs"
+                      onClick={() => onRetry(previousQuestion)}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      {t("chat.retry")}
+                    </Button>
+                  </div>
+                )}
+
+                <div className={cn(
+                  "mt-1.5 flex flex-wrap items-center gap-3 text-xs text-muted-foreground",
+                  isUser ? "justify-end" : "justify-start",
+                )}>
+                  <span className="inline-flex items-center gap-1">
+                    <Clock className="h-3 w-3" />
+                    {formatClock(message.timestamp, language)}
+                  </span>
+
+                  {!!message.responseTime && (
+                    <span className="inline-flex items-center gap-1">
+                      <Zap className="h-3 w-3" />
+                      {formatNumber(message.responseTime, language)} ms
+                    </span>
+                  )}
+
+                  {!isUser && message.model && !message.streaming && (
+                    <Badge variant="outline" className="font-english text-[10px]" dir="ltr" title={t("chat.answeredBy", { model: message.model })}>
+                      {message.model}
+                    </Badge>
+                  )}
+
+                  {!isUser && !message.streaming && message.content && (
+                    <button
+                      type="button"
+                      onClick={() => onCopy(message, key)}
+                      className="inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors hover:text-foreground"
+                      aria-label={t("chat.copy")}
+                      title={t("chat.copy")}
+                    >
+                      {copiedKey === key ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                      <span className="hidden sm:inline">
+                        {copiedKey === key ? t("chat.copied") : t("chat.copy")}
+                      </span>
+                    </button>
+                  )}
+
+                  {isLastAssistant && !loading && (
+                    <button
+                      type="button"
+                      onClick={onRegenerate}
+                      className="inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors hover:text-foreground"
+                      aria-label={t("chat.regenerate")}
+                      title={t("chat.regenerate")}
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span className="hidden sm:inline">{t("chat.regenerate")}</span>
+                    </button>
+                  )}
+                </div>
+
+                {!!message.sources?.length && (
+                  <div className="mt-3 space-y-2">
+                    <p className="text-xs font-medium text-muted-foreground">
+                      {t("chat.sources")} ({message.sources.length})
+                    </p>
+                    <div className="grid gap-2">
+                      {message.sources.map((source, sourceIndex) => {
+                        const canOpen = canOpenSource(source.document)
+                        return (
+                          <button
+                            key={`${source.document}-${sourceIndex}`}
+                            type="button"
+                            onClick={() => onOpenSource(source)}
+                            className="group rounded-lg border border-border bg-primary/5 p-3 text-start transition-colors hover:border-primary/40 hover:bg-primary/10"
+                          >
+                            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                              <span className="flex min-w-0 items-center gap-2">
+                                <FileText className="h-3.5 w-3.5 shrink-0 text-primary" />
+                                <span className="truncate text-sm font-medium text-foreground">{source.document}</span>
+                                {source.page ? (
+                                  <Badge variant="outline" className="text-xs">
+                                    {t("chat.page")} {formatNumber(source.page, language)}
+                                  </Badge>
+                                ) : null}
+                              </span>
+                              <span className="flex shrink-0 items-center gap-2">
+                                <Badge variant="secondary" className="text-xs">
+                                  {Math.round(source.relevance * 100)}%
+                                </Badge>
+                                {canOpen && (
+                                  <span className="text-xs text-primary opacity-0 transition-opacity group-hover:opacity-100">
+                                    {t("chat.openSource")}
+                                  </span>
+                                )}
+                              </span>
+                            </div>
+                            <p className="line-clamp-2 text-xs leading-6 text-muted-foreground">{source.chunk}</p>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {isUser && (
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary">
+                  <User className="h-4 w-4 text-primary-foreground" />
+                </div>
+              )}
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}

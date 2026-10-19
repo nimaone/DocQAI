@@ -201,7 +201,22 @@
     "reasoningCopy": "Copy reasoning",
     "reasoningCopied": "Reasoning copied",
     "reasoningLive": "Thinking…",
-    "reasoningEmpty": "The model answered without showing its reasoning"
+    "reasoningEmpty": "The model answered without showing its reasoning",
+    "llamaCppModels": "Models on the llama.cpp server",
+    "engineInSettings": "Change the engine in settings",
+    "remoteModelHint": "The name of the model your provider should use, for example gpt-4o-mini.",
+    "searchDocuments": "Search documents",
+    "noMatchingDocuments": "No document matches your search",
+    "processing": "processing",
+    "copyConversation": "Copy conversation",
+    "conversationCopied": "Conversation copied",
+    "retry": "Try again",
+    "answeredBy": "Answered by {{model}}",
+    "documentsInScope": "{{count}} documents in scope",
+    "ragOff": "RAG is off",
+    "user": "You",
+    "assistant": "Assistant",
+    "composerHint": "Enter sends the message · Shift+Enter adds a line · ↑ on an empty box edits the last question · Esc stops the answer"
   },
   "settings": {
     "title": "Settings",

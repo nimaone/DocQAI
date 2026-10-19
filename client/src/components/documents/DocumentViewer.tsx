@@ -11,7 +11,7 @@ import { useTranslation } from "react-i18next"
 import { formatDate, formatFileSize, formatNumber } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
-interface Document {
+export interface DocumentViewerDocument {
   _id: string
   name: string
   type: string
@@ -34,7 +34,7 @@ interface DocumentChunk {
 }
 
 interface DocumentViewerProps {
-  document: Document
+  document: DocumentViewerDocument
   onClose: () => void
   /** When set, the matching chunk is highlighted and scrolled into view. */
   highlight?: string

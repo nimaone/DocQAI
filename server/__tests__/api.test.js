@@ -302,6 +302,32 @@ describe('Chat & Query System (EPIC 4)', () => {
     expect(delRes.status).toBe(200);
     expect(delRes.body.success).toBe(true);
   });
+
+  test('The answer keeps the model that produced it', async () => {
+    const { ChatMessageRepo } = require('../sqlite_repos/chatMessages');
+    const createRes = await request(app)
+      .post('/api/chat-sessions')
+      .set(authHeader)
+      .send({ name: 'Model attribution', documentIds: [] })
+      .set('Content-Type', 'application/json');
+    const sessionId = createRes.body.session.id || createRes.body.session._id;
+    const userId = createRes.body.session.user_id;
+
+    const created = await ChatMessageRepo.create({
+      sessionId,
+      userId,
+      type: 'assistant',
+      content: 'Hi',
+      model: 'llamacpp:Qwen3-4B-Thinking-2507-Q8_0',
+    });
+    expect(created.model).toBe('llamacpp:Qwen3-4B-Thinking-2507-Q8_0');
+
+    const messages = await ChatMessageRepo.listBySessionId(sessionId, userId);
+    const assistant = messages.find((m) => m.type === 'assistant');
+    expect(assistant?.model).toBe('llamacpp:Qwen3-4B-Thinking-2507-Q8_0');
+
+    await request(app).delete(`/api/chat-sessions/${sessionId}`).set(authHeader);
+  });
 });
 
 
