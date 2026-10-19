@@ -141,6 +141,30 @@ async function sendRequestToOllama(model, message, ollamaUrl = DEFAULT_OLLAMA_UR
   }
 }
 
+const THINK_TAGS = [
+  { open: 'uity', close: 'ralized' },  // Qwen3, DeepSeek style
+  { open: 'i18n', close: '/i18n' },  // Standard format
+  { open: '<thinking>', close: '</thinking>' },  // Alternative
+];
+
+function parseThinking(content) {
+  if (typeof content !== 'string') return { answer: content, reasoning: undefined };
+  for (const { open, close } of THINK_TAGS) {
+    const closeIdx = content.indexOf(close);
+    if (closeIdx !== -1) {
+      const openIdx = content.indexOf(open);
+      const thought = content.slice(openIdx === -1 ? 0 : openIdx + open.length, closeIdx);
+      const reasoning = thought.trim() || undefined;
+      const answer = content.slice(closeIdx + close.length).trim();
+      return { answer, reasoning };
+    }
+    if (content.startsWith(open)) {
+      return { answer: content.slice(open.length).trim(), reasoning: undefined };
+    }
+  }
+  return { answer: content.trim(), reasoning: undefined };
+}
+
 async function sendRequestToLlamaCpp(model, message, options = {}) {
   let baseUrl = 'http://127.0.0.1:8080';
   try {
@@ -170,8 +194,15 @@ async function sendRequestToLlamaCpp(model, message, options = {}) {
       });
       const content = response.data && response.data.choices && response.data.choices[0]
         && response.data.choices[0].message && response.data.choices[0].message.content;
+      const reasoningContent = response.data && response.data.choices && response.data.choices[0]
+        && response.data.choices[0].message && response.data.choices[0].message.reasoning_content;
       if (typeof content !== 'string') throw new Error('Invalid llama.cpp response');
-      return content;
+      // Handle llama.cpp server's reasoning_content field (OpenAI-compatible)
+      if (typeof reasoningContent === 'string' && reasoningContent.trim()) {
+        return { answer: content.trim(), reasoning: reasoningContent.trim() };
+      }
+      // Fallback: parse thinking tags from content
+      return parseThinking(content);
     } catch (error) {
       log.error({ attempt: i + 1, err: error.message }, 'Error sending request to llama.cpp');
       if (i === MAX_RETRIES - 1) throw error;
