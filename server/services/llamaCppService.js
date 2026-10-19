@@ -1,7 +1,15 @@
 const { log } = require('../middleware/security');
 const axios = require('axios');
+const path = require('path');
 
 const DEFAULT_OLLAMA_URL = 'http://localhost:11434';
+
+/** Pull the model path out of the router preset text of a `/models` entry. */
+function modelPathFromPreset(preset) {
+  if (typeof preset !== 'string') return null;
+  const match = preset.match(/^\s*model\s*=\s*(.+)$/m);
+  return match ? match[1].trim() : null;
+}
 
 /** Base URL of the external llama.cpp server (settings override .env). */
 function llamaCppBaseUrl() {
@@ -16,9 +24,24 @@ function llamaCppBaseUrl() {
   return 'http://127.0.0.1:8080';
 }
 
+/** Normalise a server address (falls back to the configured one). */
+function resolveBase(url) {
+  const raw = String(url || '').trim();
+  return (raw || llamaCppBaseUrl()).replace(/\/+$/, '');
+}
+
 class LlamaCppService {
   baseUrl() {
     return llamaCppBaseUrl();
+  }
+
+  /** Current settings (empty object when settings are not loaded yet). */
+  settings() {
+    try {
+      const { getSettings } = require('../routes/settingsRoutes');
+      const s = getSettings && getSettings();
+      return s && typeof s === 'object' ? s : {};
+    } catch { return {}; }
   }
 
   /**
@@ -26,10 +49,10 @@ class LlamaCppService {
    * `GET /v1/models` is the OpenAI-compatible endpoint; older builds expose
    * only `/health` — then we report the single loaded model as "default".
    */
-  async getAvailableModels() {
-    const base = llamaCppBaseUrl();
+  async getAvailableModels(base) {
+    const url = resolveBase(base);
     try {
-      const res = await axios.get(`${base}/v1/models`, { timeout: 8000 });
+      const res = await axios.get(`${url}/v1/models`, { timeout: 8000 });
       const list = res.data && (res.data.data || res.data.models) || [];
       return list.map((m) => ({
         name: m.id || m.name || 'default',
@@ -41,10 +64,13 @@ class LlamaCppService {
       }));
     } catch (err) {
       // Fallback: is anything listening at all?
-      await axios.get(`${base}/health`, { timeout: 8000 });
-      const { getSettings } = require('../routes/settingsRoutes');
-      const s = getSettings && getSettings();
-      const configured = (s && s.llamaCppModel && s.llamaCppModel.trim()) || 'default';
+      const health = await axios.get(`${url}/health`, {
+        timeout: 8000,
+        validateStatus: () => true,
+      });
+      if (health.status !== 200) throw err;
+      const s = this.settings();
+      const configured = (s.llamaCppModel && s.llamaCppModel.trim()) || 'default';
       return [{
         name: configured,
         displayName: configured,
@@ -67,8 +93,23 @@ class LlamaCppService {
     } catch {
       // /v1/models failed, try /health as fallback
       try {
-        const health = await axios.get(`${base}/health`, { timeout: 8000 });
-        return { ok: true, base, models: [], health: health.status === 200 ? 'ok' : String(health.status) };
+        const health = await axios.get(`${base}/health`, {
+          timeout: 8000,
+          validateStatus: () => true,
+        });
+        if (health.status !== 200) {
+          return { ok: false, base, models: [], health: `http_${health.status}` };
+        }
+        // llama.cpp reports {"status":"ok"} when the model is loaded and
+        // {"status":"loading model"} (HTTP 503) while it is still loading.
+        const body = health.data;
+        const reported = body && typeof body === 'object' && typeof body.status === 'string'
+          ? body.status.trim()
+          : null;
+        if (reported && reported.toLowerCase() !== 'ok') {
+          return { ok: false, base, models: [], health: reported };
+        }
+        return { ok: true, base, models: [], health: reported || 'ok' };
       } catch {
         // Both endpoints failed
         return { ok: false, base, models: [], health: 'failed' };
@@ -77,22 +118,101 @@ class LlamaCppService {
   }
 
   /**
+   * Server properties (llama.cpp `/props`).
+   * `role: "router"` means the server can serve several models and load them
+   * on demand; anything else is a single-model server.
+   */
+  async getProps(base) {
+    const url = resolveBase(base);
+    try {
+      const res = await axios.get(`${url}/props`, { timeout: 8000, validateStatus: () => true });
+      if (res.status !== 200 || !res.data || typeof res.data !== 'object') return null;
+      return res.data;
+    } catch {
+      return null;
+    }
+  }
+
+  /** True when the server runs in llama.cpp router (multi-model) mode. */
+  async isRouter(base) {
+    const props = await this.getProps(base);
+    return !!props && props.role === 'router';
+  }
+
+  /**
+   * Models the server knows about, with their load state.
+   * Router servers expose `GET /models` with a status per model; a plain
+   * server only serves one model and is reported as a single entry.
+   */
+  async listServerModels(base) {
+    const url = resolveBase(base);
+    try {
+      const res = await axios.get(`${url}/models`, { timeout: 8000, validateStatus: () => true });
+      if (res.status === 200 && res.data && Array.isArray(res.data.data)) {
+        return res.data.data.map((m) => {
+          const status = m.status && typeof m.status === 'object' ? m.status.value : (m.status || null);
+          const preset = (m.status && typeof m.status === 'object' && m.status.preset) || m.preset;
+          return {
+            name: m.id || m.name || 'default',
+            displayName: m.id || m.name || 'default',
+            provider: 'llamacpp',
+            kind: 'chat',
+            status: status === 'loaded' ? 'available' : 'unloaded',
+            loadState: status || 'unloaded',
+            path: modelPathFromPreset(preset) || null,
+            description: `Router model (${status || 'unloaded'})`,
+          };
+        });
+      }
+    } catch {
+      // fall through to the OpenAI-compatible listing
+    }
+
+    const legacy = await this.getAvailableModels(base);
+    return legacy.map((m) => ({ ...m, loadState: 'loaded', status: 'available' }));
+  }
+
+  /** Load a model into memory (router servers only). */
+  async loadModel(model, base) {
+    const url = resolveBase(base);
+    const res = await axios.post(
+      `${url}/models/load`,
+      { model },
+      { timeout: 300000, validateStatus: () => true }
+    );
+    if (res.status === 200) return res.data;
+    if (res.status === 400) {
+      // The server refuses a model that is already in memory — that is not an error.
+      const models = await this.listServerModels(url).catch(() => []);
+      const entry = models.find((m) => m.name === model);
+      if (entry && entry.loadState === 'loaded') return { success: true, alreadyLoaded: true };
+    }
+    throw new Error(`The server refused to load "${model}" (HTTP ${res.status})`);
+  }
+
+  /** Unload a model from memory (router servers only). */
+  async unloadModel(model, base) {
+    const url = resolveBase(base);
+    const res = await axios.post(
+      `${url}/models/unload`,
+      { model },
+      { timeout: 60000, validateStatus: () => true }
+    );
+    if (res.status !== 200) {
+      throw new Error(`The server refused to unload "${model}" (HTTP ${res.status})`);
+    }
+    return res.data;
+  }
+
+  /**
    * Generate embeddings using the external llama.cpp server (OpenAI-compatible /v1/embeddings).
    * @param {string[]} texts - Array of texts to embed
-   * @param {string} [model] - Optional model name (defaults to configured llamaCppModel)
+   * @param {string} [model] - Optional model name (defaults to the configured embedding model)
    * @returns {Promise<number[][]>} Array of embedding vectors
    */
   async embedTexts(texts, model) {
     const base = llamaCppBaseUrl();
-    const embedModel = model || (() => {
-      try {
-        const { getSettings } = require('../routes/settingsRoutes');
-        const s = getSettings && getSettings();
-        const m = s && s.llamaCppModel && s.llamaCppModel.trim() ? s.llamaCppModel.trim() : 'default';
-        // External llama.cpp server uses model names/aliases, not local GGUF file paths
-        return /\.gguf$/i.test(m) ? 'default' : m;
-      } catch { return 'default'; }
-    })();
+    const embedModel = model || this.embeddingModelName();
 
     if (!Array.isArray(texts) || texts.length === 0) return [];
 
@@ -113,6 +233,56 @@ class LlamaCppService {
       log.error({ err: err.message, base, model: embedModel }, 'llama.cpp embeddings failed');
       throw err;
     }
+  }
+
+  /**
+   * Name of the embedding model served by the external llama.cpp server.
+   * Falls back to the chat model when no dedicated embedding model is set.
+   */
+  embeddingModelName() {
+    const s = this.settings();
+    const configured = (s.llamaCppEmbeddingModel && s.llamaCppEmbeddingModel.trim())
+      || (s.llamaCppModel && s.llamaCppModel.trim())
+      || 'default';
+    // External llama.cpp server uses model names/aliases, not local GGUF file paths
+    return /\.gguf$/i.test(configured) ? 'default' : configured;
+  }
+
+  /**
+   * The model name to put in a request.
+   * A router server only knows its own model ids, so "default" (or a local
+   * GGUF path) is replaced by the configured model or by the first model the
+   * server offers.
+   */
+  async resolveModelName(model) {
+    const name = String(model || '').trim();
+    if (name && name !== 'default' && !/\.gguf$/i.test(name)) return name;
+
+    const s = this.settings();
+    const configured = (s.llamaCppModel && s.llamaCppModel.trim()) || '';
+    if (configured && configured !== 'default') {
+      // A GGUF path becomes the router id (the file name without extension)
+      return /\.gguf$/i.test(configured)
+        ? path.basename(configured).replace(/\.gguf$/i, '')
+        : configured;
+    }
+
+    try {
+      const models = await this.listServerModels();
+      const loaded = models.find((m) => m.loadState === 'loaded');
+      if (loaded) return loaded.name;
+      // The model configured for the bundled server wins over an arbitrary one
+      const envModel = (process.env.LLAMA_SERVER_MODEL || '').trim();
+      if (envModel) {
+        const id = path.basename(envModel).replace(/\.gguf$/i, '');
+        if (models.some((m) => m.name === id)) return id;
+      }
+      const first = models[0];
+      if (first) return first.name;
+    } catch (err) {
+      log.warn({ err: err.message }, 'Could not list the llama.cpp models');
+    }
+    return 'default';
   }
 }
 

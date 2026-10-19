@@ -141,28 +141,92 @@ async function sendRequestToOllama(model, message, ollamaUrl = DEFAULT_OLLAMA_UR
   }
 }
 
+/**
+ * Thinking blocks some models emit inline in `content` (instead of the
+ * separate `reasoning_content` field). Only literal XML-ish tags belong here —
+ * a plain word would match ordinary prose and silently truncate the answer.
+ */
 const THINK_TAGS = [
-  { open: 'uity', close: 'ralized' },  // Qwen3, DeepSeek style
-  { open: 'i18n', close: '/i18n' },  // Standard format
-  { open: '<thinking>', close: '</thinking>' },  // Alternative
+  { open: '<think>', close: '</think>' },            // Qwen3, DeepSeek style
+  { open: '<thinking>', close: '</thinking>' },      // Alternative
 ];
 
+/**
+ * Split `content` into { answer, reasoning }.
+ * - `<think>…</think>` → reasoning between the tags, answer after them.
+ * - A closing tag without an opening one → everything before it is reasoning
+ *   (the server already split the block off for us).
+ * - An opening tag without a closing one → the rest is the answer.
+ */
 function parseThinking(content) {
   if (typeof content !== 'string') return { answer: content, reasoning: undefined };
   for (const { open, close } of THINK_TAGS) {
-    const closeIdx = content.indexOf(close);
-    if (closeIdx !== -1) {
-      const openIdx = content.indexOf(open);
-      const thought = content.slice(openIdx === -1 ? 0 : openIdx + open.length, closeIdx);
-      const reasoning = thought.trim() || undefined;
+    const openIdx = content.indexOf(open);
+    if (openIdx !== -1) {
+      const closeIdx = content.indexOf(close, openIdx + open.length);
+      if (closeIdx === -1) {
+        return { answer: content.slice(openIdx + open.length).trim(), reasoning: undefined };
+      }
+      const reasoning = content.slice(openIdx + open.length, closeIdx).trim() || undefined;
       const answer = content.slice(closeIdx + close.length).trim();
       return { answer, reasoning };
     }
-    if (content.startsWith(open)) {
-      return { answer: content.slice(open.length).trim(), reasoning: undefined };
+    const closeIdx = content.indexOf(close);
+    if (closeIdx !== -1) {
+      const reasoning = content.slice(0, closeIdx).trim() || undefined;
+      const answer = content.slice(closeIdx + close.length).trim();
+      return { answer, reasoning };
     }
   }
   return { answer: content.trim(), reasoning: undefined };
+}
+
+/** Network-level failures (server down / wrong host) as opposed to HTTP errors. */
+const CONNECTION_ERROR_CODES = new Set([
+  'ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN',
+  'EHOSTUNREACH', 'ENETUNREACH', 'EPIPE', 'ETIMEDOUT',
+]);
+
+function isConnectionError(error) {
+  if (!error) return false;
+  if (error.response) return false; // the server answered — not a connection problem
+  const code = error.code || error.errno;
+  if (code && CONNECTION_ERROR_CODES.has(code)) return true;
+  return /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|socket hang up/i.test(error.message || '');
+}
+
+/** Parse a URL into { host, port } (default port inferred from the protocol). */
+function urlHostPort(url) {
+  try {
+    const u = new URL(String(url));
+    const port = u.port || (u.protocol === 'https:' ? '443' : '80');
+    return { host: u.hostname, port: String(port) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Best-effort: bring the bundled llama.cpp server back up when the request
+ * failed because nothing was listening. Never awaited by the caller (starting
+ * a model can take minutes) — the retry loop gives it time to come up.
+ */
+function nudgeBundledServer(baseUrl) {
+  if (process.env.NODE_ENV === 'test') return;
+  try {
+    const manager = require('./llamaServerManager');
+    const bundled = urlHostPort(manager.baseUrl());
+    const target = urlHostPort(baseUrl);
+    if (!bundled || !target) return;
+    if (bundled.host !== target.host || bundled.port !== target.port) return;
+    if (manager.isRunning()) return;
+    log.warn({ base: baseUrl }, 'llama.cpp server is not running — starting the bundled server');
+    manager.start().catch((err) => {
+      log.warn({ err: err.message }, 'Could not start the bundled llama.cpp server');
+    });
+  } catch (err) {
+    log.warn({ err: err.message }, 'Bundled llama.cpp restart skipped');
+  }
 }
 
 async function sendRequestToLlamaCpp(model, message, options = {}) {
@@ -194,8 +258,9 @@ async function sendRequestToLlamaCpp(model, message, options = {}) {
       });
       const content = response.data && response.data.choices && response.data.choices[0]
         && response.data.choices[0].message && response.data.choices[0].message.content;
-      const reasoningContent = response.data && response.data.choices && response.data.choices[0]
-        && response.data.choices[0].message && response.data.choices[0].message.reasoning_content;
+      const msg = response.data && response.data.choices && response.data.choices[0]
+        && response.data.choices[0].message;
+      const reasoningContent = msg && (msg.reasoning_content || msg.reasoning);
       if (typeof content !== 'string') throw new Error('Invalid llama.cpp response');
       // Handle llama.cpp server's reasoning_content field (OpenAI-compatible)
       if (typeof reasoningContent === 'string' && reasoningContent.trim()) {
@@ -204,9 +269,23 @@ async function sendRequestToLlamaCpp(model, message, options = {}) {
       // Fallback: parse thinking tags from content
       return parseThinking(content);
     } catch (error) {
-      log.error({ attempt: i + 1, err: error.message }, 'Error sending request to llama.cpp');
-      if (i === MAX_RETRIES - 1) throw error;
-      await sleep(RETRY_DELAY);
+      const offline = isConnectionError(error);
+      log.error({ attempt: i + 1, err: error.message, offline }, 'Error sending request to llama.cpp');
+      if (i === MAX_RETRIES - 1) {
+        if (offline) {
+          const err = new Error(`llama.cpp server at ${baseUrl} is unreachable (${error.code || error.message}). Make sure the server is running and the URL is correct.`);
+          err.cause = error;
+          throw err;
+        }
+        throw error;
+      }
+      if (offline) {
+        nudgeBundledServer(baseUrl);
+        // The server may still be starting up — wait longer before retrying.
+        await sleep(RETRY_DELAY * (2 ** i));
+      } else {
+        await sleep(RETRY_DELAY);
+      }
     }
   }
 }
@@ -296,6 +375,11 @@ async function sendLLMRequest(provider, model, message, options = {}) {
         }
         // External llama.cpp server uses model names/aliases, not local GGUF file paths
         if (/\.gguf$/i.test(remoteModel)) remoteModel = 'default';
+        // A router server only knows its own model ids — resolve "default" to one of them
+        try {
+          const llamaCppService = require('./llamaCppService');
+          remoteModel = await llamaCppService.resolveModelName(remoteModel);
+        } catch { /* keep the current name */ }
         return await sendRequestToLlamaCpp(remoteModel, message, options);
       }
       default:
@@ -310,7 +394,8 @@ async function sendLLMRequest(provider, model, message, options = {}) {
   }
 }
 module.exports = {
-  sendLLMRequest
+  sendLLMRequest,
+  parseThinking,
 };
 
 

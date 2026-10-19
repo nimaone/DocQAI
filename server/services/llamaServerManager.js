@@ -8,6 +8,8 @@ const axios = require('axios');
 
 const SERVER_DIR = path.join(__dirname, '..', '..', 'llama-server');
 const DEFAULT_EXE = path.join(SERVER_DIR, 'llama-server.exe');
+const DATA_DIR = path.join(__dirname, '..', 'data');
+const DEFAULT_PRESET = path.join(DATA_DIR, 'llama-models.ini');
 
 const cfg = {
   exe: process.env.LLAMA_SERVER_EXE || DEFAULT_EXE,
@@ -18,6 +20,11 @@ const cfg = {
   ngl: (process.env.LLAMA_SERVER_NGL ?? '0').trim(),
   readyTimeoutMs: parseInt(process.env.LLAMA_SERVER_READY_TIMEOUT || '300000', 10),
   autostart: process.env.LLAMA_SERVER_AUTOSTART !== 'false',
+  // Router mode: the server serves every model of the library and loads them
+  // on demand. modelsMax = 1 keeps a single model in memory at a time, so
+  // switching models frees the RAM of the previous one.
+  modelsMax: parseInt(process.env.LLAMA_SERVER_MODELS_MAX || '1', 10),
+  presetPath: (process.env.LLAMA_SERVER_MODELS_PRESET || DEFAULT_PRESET).trim(),
 };
 
 let child = null;
@@ -35,6 +42,88 @@ function baseUrl() {
 
 function isRunning() {
   return !!child && child.exitCode === null && child.pid != null;
+}
+
+/**
+ * Router-mode model id: the GGUF file name without its extension.
+ * It is also the name of the preset section, so the same string identifies
+ * the model for the server (GET /models) and for the app.
+ */
+function presetId(modelPath) {
+  const base = path.basename(String(modelPath || '')).replace(/\.gguf$/i, '');
+  return base.replace(/[\]\r\n]/g, '_').trim();
+}
+
+/** Build the llama.cpp router preset (INI) from a list of model paths. */
+function buildPreset(models) {
+  const lines = [];
+  for (const model of models || []) {
+    const modelPath = typeof model === 'string' ? model : model.path;
+    if (!modelPath) continue;
+    const id = presetId(modelPath);
+    if (!id) continue;
+    lines.push(`[${id}]`);
+    lines.push(`model = ${modelPath}`);
+    if (cfg.ctx) lines.push(`ctx-size = ${cfg.ctx}`);
+    if (cfg.ngl) lines.push(`n-gpu-layers = ${cfg.ngl}`);
+    lines.push('');
+  }
+  return lines.join('\n');
+}
+
+/** Write the preset file; returns the ids that were written. */
+function writePreset(models) {
+  const content = buildPreset(models);
+  try {
+    fs.mkdirSync(path.dirname(cfg.presetPath), { recursive: true });
+    fs.writeFileSync(cfg.presetPath, content, 'utf8');
+  } catch (err) {
+    log.error({ err: err.message, path: cfg.presetPath }, 'Could not write the llama.cpp models preset');
+    return [];
+  }
+  return (models || [])
+    .map((m) => presetId(typeof m === 'string' ? m : m.path))
+    .filter(Boolean);
+}
+
+/** Models the bundled server can serve (the chat models of the library). */
+async function libraryModels() {
+  try {
+    const modelCatalog = require('./modelCatalog');
+    const models = await modelCatalog.listModels();
+    return models.filter((m) => m.kind !== 'embed' && m.exists);
+  } catch (err) {
+    log.warn({ err: err.message }, 'Could not read the model library for the llama.cpp preset');
+    return [];
+  }
+}
+
+/** True when the preset file holds at least one model (router mode). */
+function routerMode() {
+  try {
+    return fs.readFileSync(cfg.presetPath, 'utf8').trim().length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Rewrite the preset from the model library and let a running server re-read
+ * it, so models added in the UI become available without a restart.
+ */
+async function refreshPreset() {
+  const models = await libraryModels();
+  const ids = writePreset(models);
+  if (isRunning() && routerMode()) {
+    try {
+      // llama.cpp re-reads the preset on GET /models?reload=1
+      await axios.get(`${baseUrl()}/models?reload=1`, { timeout: 10000, validateStatus: () => true });
+      log.info({ count: ids.length }, 'llama.cpp models preset reloaded');
+    } catch (err) {
+      log.warn({ err: err.message }, 'Could not reload the llama.cpp models preset');
+    }
+  }
+  return ids;
 }
 
 function pushLogLine(line, stream) {
@@ -56,11 +145,15 @@ function pipeStream(stream, streamName) {
 }
 
 function spawnArgs() {
-  const args = [
-    '-m', cfg.model,
-    '--host', cfg.host,
-    '--port', String(cfg.port),
-  ];
+  const args = ['--host', cfg.host, '--port', String(cfg.port)];
+  if (routerMode()) {
+    // Router mode: every model of the preset is listed by the server and
+    // loaded on demand — switching models no longer needs a restart.
+    args.push('--models-preset', cfg.presetPath);
+    args.push('--models-max', String(cfg.modelsMax));
+  } else {
+    args.push('-m', cfg.model);
+  }
   if (cfg.ctx) args.push('-c', cfg.ctx);
   if (cfg.ngl) args.push('-ngl', cfg.ngl);
   return args;
@@ -149,12 +242,16 @@ async function start() {
       log.error({ exe: cfg.exe }, 'llama-server executable not found');
       throw new Error(`llama-server executable not found: ${cfg.exe}`);
     }
-    if (!cfg.model) {
+    const router = routerMode();
+    if (!router && !cfg.model) {
       log.warn('LLAMA_SERVER_MODEL is not set — skipping bundled llama.cpp server startup');
       throw new Error('LLAMA_SERVER_MODEL is not set');
     }
 
-    log.info({ exe: cfg.exe, model: cfg.model, url: baseUrl() }, 'Starting bundled llama.cpp server');
+    log.info(
+      { exe: cfg.exe, model: router ? 'library' : cfg.model, url: baseUrl(), mode: router ? 'router' : 'single' },
+      'Starting bundled llama.cpp server'
+    );
     child = spawn(cfg.exe, spawnArgs(), {
       cwd: path.dirname(cfg.exe),
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -175,8 +272,11 @@ async function start() {
 
     await waitForReady(cfg.readyTimeoutMs);
     restartAttempts = 0;
-    log.info({ url: baseUrl(), model: path.basename(cfg.model) }, 'llama.cpp server is ready');
-    return { started: true, reused: false, base: baseUrl() };
+    log.info(
+      { url: baseUrl(), model: router ? 'library (loaded on demand)' : path.basename(cfg.model) },
+      'llama.cpp server is ready'
+    );
+    return { started: true, reused: false, base: baseUrl(), mode: router ? 'router' : 'single' };
   })();
 
   try {
@@ -240,13 +340,31 @@ function updateEnvModel(modelPath) {
   fs.writeFileSync(envPath, lines.join('\n'), 'utf8');
 }
 
-/** Switch the bundled llama.cpp server to a different model at runtime. */
+/**
+ * Switch the bundled llama.cpp server to a different model.
+ * In router mode the server serves the whole library, so the model is loaded
+ * on demand — no restart, and the previous model leaves the memory.
+ */
 async function switchModel(modelPath) {
   if (reusedExternal) {
     throw new Error('Cannot switch model: currently using an external llama.cpp server');
   }
   if (!fs.existsSync(modelPath)) {
     throw new Error(`Model file not found: ${modelPath}`);
+  }
+
+  if (routerMode()) {
+    const id = presetId(modelPath);
+    log.info({ model: id }, 'Loading model on the bundled llama.cpp server');
+    const response = await axios.post(
+      `${baseUrl()}/models/load`,
+      { model: id },
+      { timeout: 120000, validateStatus: () => true }
+    );
+    if (response.status !== 200) {
+      throw new Error(`Could not load the model (HTTP ${response.status})`);
+    }
+    return { started: false, reused: false, base: baseUrl(), mode: 'router', model: id };
   }
 
   log.info({ newModel: modelPath }, 'Switching bundled llama.cpp model');
@@ -267,6 +385,9 @@ function status() {
     model: path.basename(cfg.model || ''),
     url: baseUrl(),
     exe: cfg.exe,
+    mode: routerMode() ? 'router' : 'single',
+    modelsMax: cfg.modelsMax,
+    presetPath: cfg.presetPath,
   };
 }
 
@@ -282,4 +403,7 @@ function maybeStart() {
   });
 }
 
-module.exports = { start, stop, status, maybeStart, baseUrl, isRunning, switchModel, updateEnvModel };
+module.exports = {
+  start, stop, status, maybeStart, baseUrl, isRunning, switchModel, updateEnvModel,
+  refreshPreset, writePreset, buildPreset, presetId, libraryModels, routerMode,
+};

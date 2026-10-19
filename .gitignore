@@ -9,6 +9,8 @@ package-lock.json
 server/uploads/*
 !server/uploads/.gitkeep
 server/data/*.sqlite3
+# llama.cpp router preset, generated from the model library on every start
+server/data/llama-models.ini
 client/dist/
 
 # Local ML models

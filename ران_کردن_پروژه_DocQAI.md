@@ -28,17 +28,23 @@ npm install
 
 ### 2. اجرای پروژه
 
-#### روش اول: ران کردن همزمان Client و Server
+#### روش اول (پیشنهادی): یک دستور، همه‌چیز
 ```bash
-npm start
+npm run dev
 ```
 
-یا
-```bash
-npm run start
-```
+این دستور همزمان این‌ها را بالا می‌آورد:
+- **Client** (Vite) روی `http://localhost:5173`
+- **Server** (Express) روی `http://localhost:3000`
+- **سرور داخلی llama.cpp** (پوشه `llama-server/`) روی `http://127.0.0.1:8080`
+
+سرور داخلی llama.cpp را خودِ سرور Node بالا می‌آورد (به کمک `llamaServerManager`)، پس نیازی به اجرای جداگانه‌ی آن در پوشه‌ی خودش نیست. با `Ctrl+C` همه‌ی پروسه‌ها (شامل llama-server) بسته می‌شوند.
 
 #### روش دوم: ران کردن جداگانه
+```bash
+npm run client   # فقط client
+npm run server   # فقط server (سرور داخلی llama.cpp همچنان بالا می‌آید)
+```
 
 **ران کردن فقط Client:**
 ```bash
@@ -52,16 +58,30 @@ npm run server
 ```
 - آدرس: `http://localhost:3000` (پیش‌فرض Express)
 
+## سرور داخلی llama.cpp و تعویض مدل
+
+سرور داخلی در **حالت router** بالا می‌آید: همه‌ی مدل‌های گفت‌وگویی که در «کتابخانه مدل‌ها» اضافه کرده‌اید در دسترس اوست و هر بار فقط **یک مدل در حافظه** نگه داشته می‌شود (`LLAMA_SERVER_MODELS_MAX=1`).
+
+- فایل preset هر بار در `server/data/llama-models.ini` از روی کتابخانه مدل‌ها ساخته می‌شود؛ مدل جدیدی که اضافه کنید بدون ری‌استارت در سرور دیده می‌شود.
+- در `Settings → AI Models → llama.cpp`:
+  - **مدل فعال** با «تعویض» عوض می‌شود: مدل قبلی از حافظه خارج و مدل جدید بارگذاری می‌شود (بدون ری‌استارت سرور).
+  - دکمه‌های **بارگذاری / خارج کردن از حافظه** برای مدل‌های سرور خارجی (اگر سرور با `--models-dir` یا `--models-preset` بالا آمده باشد).
+- برای **سرور خارجی**:
+  - اگر در حالت router باشد (`GET /props` → `role: "router"`)، همین تعویض مدل و unload از حافظه از داخل برنامه کار می‌کند.
+  - اگر تک‌مدلی باشد، تعویض مدل از داخل برنامه ممکن نیست؛ باید سرور را با مدل دیگری ری‌استارت کنید (یا آن را در حالت router اجرا کنید).
+
 ## اسکریپت‌های موجود
 
 | اسکریپت | توضیحات |
 |---------|---------|
-| `npm start` | ران کردن همزمان client و server |
+| `npm run dev` | ران کردن همزمان client، server و سرور داخلی llama.cpp |
+| `npm start` | ران کردن همزمان client و server (بدون `--watch`) |
 | `npm run client` | ران کردن فقط client |
 | `npm run server` | ران کردن فقط server |
 | `npm run debug` | ران کردن با حالت debug |
 | `npm run client-install` | نصب dependencies client |
 | `npm run server-install` | نصب dependencies server |
+| `npm run llama` | ران کردن دستی llama-server (معمولاً لازم نیست) |
 
 ## ساختار پروژه
 
@@ -154,6 +174,14 @@ JWT_SECRET=your_jwt_secret_here
 
 # Server Configuration
 PORT=3000
+
+# Bundled llama.cpp server (started automatically by the server)
+LLAMA_SERVER_AUTOSTART=true
+LLAMA_SERVER_PORT=8080
+LLAMA_SERVER_MODEL=path/to/your/model.gguf   # only used when there is no model in the library
+LLAMA_SERVER_CTX=4096
+LLAMA_SERVER_NGL=0
+LLAMA_SERVER_MODELS_MAX=1                    # how many models stay in memory at the same time
 ```
 
 ## نکات مهم

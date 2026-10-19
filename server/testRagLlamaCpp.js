@@ -142,7 +142,8 @@ async function main() {
     console.log('\n🎉 All tests passed! RAG with external llama.cpp should work.');
     console.log('   Configure in DocQAI Settings:');
     console.log('   - llamaCppUrl: http://localhost:8080');
-    console.log('   - llamaCppModel: <your-embedding-model-alias>');
+    console.log('   - llamaCppModel: <your-chat-model-alias>');
+    console.log('   - llamaCppEmbeddingModel: <your-embedding-model-alias>');
     console.log('   - llmProvider: llamacpp');
   } else {
     console.log('\n⚠️  Some tests failed. Check server logs and model configuration.');

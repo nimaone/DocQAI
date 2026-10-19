@@ -131,6 +131,28 @@ describe('Settings API', () => {
     expect(res.status).toBe(400);
     expect(res.body.success).toBe(false);
   });
+
+  test('PATCH /api/settings/llamaCppEmbeddingModel persists the value', async () => {
+    const res = await request(app)
+      .patch('/api/settings/llamaCppEmbeddingModel')
+      .set(authHeader)
+      .send({ value: 'nomic-embed-text' })
+      .set('Content-Type', 'application/json');
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    const getRes = await request(app).get('/api/settings').set(authHeader);
+    expect(getRes.body.settings.llamaCppEmbeddingModel).toBe('nomic-embed-text');
+  });
+
+  test('PATCH /api/settings/llamaCppEmbeddingModel rejects a .gguf path', async () => {
+    const res = await request(app)
+      .patch('/api/settings/llamaCppEmbeddingModel')
+      .set(authHeader)
+      .send({ value: 'C:/models/embed.gguf' })
+      .set('Content-Type', 'application/json');
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
+  });
 });
 
 describe('Document API', () => {

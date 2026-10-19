@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Save, Brain, Database, Sliders, Shield, Download, Upload, Globe, Palette, FileText, Search, Settings2, CircleCheck, Sparkles, Power, Loader2, RefreshCw, Plus, Server } from "lucide-react"
+import { Save, Brain, Database, Sliders, Shield, Download, Upload, Globe, Palette, FileText, Search, Settings2, CircleCheck, Loader2, RefreshCw } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -9,18 +9,15 @@ import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { Separator } from "@/components/ui/separator"
-import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useTheme } from "@/components/ui/theme-provider"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { AddModelDialog } from "@/components/settings/AddModelDialog"
-import { ModelLibrary } from "@/components/settings/ModelLibrary"
-import { LlamaCppPanel } from "@/components/settings/LlamaCppPanel"
-import { getSettings, updateSettings, getAvailableModels, getModelStatus, unloadModel, removeModelFromLibrary, type ModelEntry, type SettingsPayload, type ModelStatus } from "@/api/settings"
+import { AiModelsSection } from "@/components/settings/AiModelsSection"
+import { getSettings, updateSettings, getAvailableModels, getModelStatus, removeModelFromLibrary, type ModelEntry, type SettingsPayload, type ModelStatus } from "@/api/settings"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
 import { useSearchParams } from "react-router-dom"
-import { formatNumber } from "@/lib/format"
 
 interface Settings {
   modelName: string
@@ -28,6 +25,7 @@ interface Settings {
   llamaCppMode: "bundled" | "external"
   llamaCppUrl: string
   llamaCppModel: string
+  llamaCppEmbeddingModel: string
   embeddingModel: string
   chunkSize: number
   chunkOverlap: number
@@ -92,7 +90,6 @@ export function SettingsPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null)
-  const [unloading, setUnloading] = useState(false)
   const [addModelOpen, setAddModelOpen] = useState(false)
   const [removingModel, setRemovingModel] = useState<ModelEntry | null>(null)
   const importInputRef = useRef<HTMLInputElement>(null)
@@ -209,35 +206,6 @@ export function SettingsPage() {
     })
   }
 
-  const unloadLoadedModel = async () => {
-    setUnloading(true)
-    try {
-      const res = await unloadModel("chat")
-      const status = await getModelStatus().catch(() => null)
-      setModelStatus(status)
-      if (res.busy) {
-        toast({
-          title: t('settings.modelUnloadQueued'),
-          description: t('settings.modelUnloadQueuedDescription'),
-        })
-      } else {
-        toast({
-          title: t('common.success'),
-          description: t('settings.modelUnloaded'),
-        })
-      }
-    } catch (error) {
-      console.error("Error unloading model:", error)
-      toast({
-        title: t('common.error'),
-        description: t('settings.unloadModelFailed'),
-        variant: "destructive",
-      })
-    } finally {
-      setUnloading(false)
-    }
-  }
-
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ""
@@ -266,29 +234,19 @@ export function SettingsPage() {
   }
 
   const updateSetting = <K extends keyof Settings>(key: K, value: Settings[K]) => {
-    if (!settings) return
-    setSettings({ ...settings, [key]: value })
+    setSettings((prev) => (prev ? { ...prev, [key]: value } : prev))
   }
 
-  const isChatModel = (name: string) =>
-    !name.includes("embedding") &&
-    !name.includes("sentence-transformers") &&
-    !name.includes("nomic-embed") &&
-    !name.includes("bge-") &&
-    !name.includes("dengcao")
-
-  // Registry entries carry an explicit kind; Ollama names fall back to heuristics.
-  const chatModels = availableModels.filter(m => (m.kind ? m.kind === 'chat' : isChatModel(m.name)))
-  const embedModels = availableModels.filter(m => (m.kind ? m.kind === 'embed' : !isChatModel(m.name)))
+  // The library holds the GGUF files the user added; Ollama contributes its own models.
+  const libraryModels = useMemo(
+    () => availableModels.filter((m) => m.provider === "local"),
+    [availableModels]
+  )
+  const ollamaModels = useMemo(
+    () => availableModels.filter((m) => m.provider === "ollama"),
+    [availableModels]
+  )
   const modelDefaultsOn = !!settings?.useModelDefaults
-  const loadedModelName = modelStatus?.loaded
-    ? (modelStatus?.info?.name || (modelStatus?.modelPath ? modelStatus.modelPath.split(/[\\/]/).pop() : null))
-    : null
-  // Exact thinking support of the loaded model overrides the name-based hint in the list.
-  const thinkingByPath: Record<string, boolean | null> = {}
-  if (modelStatus?.loaded && modelStatus?.modelPath && modelStatus?.supportsThinking !== undefined && modelStatus?.supportsThinking !== null) {
-    thinkingByPath[modelStatus.modelPath] = modelStatus.supportsThinking
-  }
 
   const handleModelAdded = (model: ModelEntry) => {
     toast({
@@ -479,149 +437,32 @@ export function SettingsPage() {
 
         {/* ------------------------------- Models ------------------------------- */}
         <TabsContent value="models" className="mt-4 space-y-4">
-          <Card className="bg-card border border-border rounded-lg">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
-                  <Brain className="h-4 w-4 text-primary" />
-                </div>
-                {t('settings.tabModels')}
-              </CardTitle>
-              <CardDescription>
-                {t('settings.modelLibraryDescription')}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              {modelStatus?.loaded && (
-                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2">
-                  <span className="flex h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-500" aria-hidden />
-                  <span className="text-sm font-medium font-english" dir="ltr">{loadedModelName}</span>
-                  {modelStatus?.supportsThinking === false ? (
-                    <Badge variant="outline" className="text-muted-foreground">{t('settings.modelNoThinking')}</Badge>
-                  ) : (
-                    <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/40">{t('settings.modelThinking')}</Badge>
-                  )}
-                  {!!modelStatus?.info?.contextLength && (
-                    <Badge variant="outline" className="font-english" dir="ltr">
-                      ctx {Math.round(Number(modelStatus.info.contextLength) / 1024 * 100) / 100}k
-                    </Badge>
-                  )}
-                  {modelDefaultsOn && (
-                    <Badge className="bg-primary/10 text-primary border-primary/40">
-                      <Sparkles className="h-3 w-3 ms-1" />
-                      {t('settings.modelDefaultsActive')}
-                    </Badge>
-                  )}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="ms-auto shrink-0 h-7 text-xs border-amber-500/40 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10"
-                    disabled={unloading}
-                    onClick={unloadLoadedModel}
-                  >
-                    {unloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Power className="h-3.5 w-3.5 ms-1" />}
-                    {t('settings.unloadModel')}
-                  </Button>
-                </div>
-              )}
-
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-1">
-                    <p className="text-sm font-medium">{t('settings.modelLibrary')}</p>
-                    <p className="max-w-xl text-xs text-muted-foreground">
-                      {t('settings.libraryCount', { count: formatNumber(availableModels.filter(m => m.provider === 'local').length, i18n.language) })}
-                    </p>
-                  </div>
-                  <Button size="sm" variant="outline" className="shrink-0" onClick={() => setAddModelOpen(true)}>
-                    <Plus className="me-1 h-4 w-4" />
-                    {t('settings.addModel')}
-                  </Button>
-                </div>
-
-                <div className="space-y-2">
-                  <Label>{t('settings.chatModels')}</Label>
-                  <ModelLibrary
-                    models={chatModels}
-                    selectedPath={settings.modelName}
-                    onSelect={(value) => updateSetting("modelName", value)}
-                    onRemove={setRemovingModel}
-                    thinkingByPath={thinkingByPath}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label>{t('settings.embeddingModels')}</Label>
-                  <ModelLibrary
-                    models={embedModels}
-                    selectedPath={settings.embeddingModel}
-                    onSelect={(value) => updateSetting("embeddingModel", value)}
-                    onRemove={setRemovingModel}
-                    thinkingByPath={thinkingByPath}
-                  />
-                </div>
-              </div>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="llmProvider">{t('settings.llmProvider')}</Label>
-                  <Select
-                    value={settings.llmProvider || "auto"}
-                    onValueChange={(value) => updateSetting("llmProvider", value as Settings["llmProvider"])}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder={t('settings.selectLlmProvider')} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="local">{t('settings.providerLocal')}</SelectItem>
-                      <SelectItem value="llamacpp">{t('settings.providerLlamacpp')}</SelectItem>
-                      <SelectItem value="auto">{t('settings.providerAuto')}</SelectItem>
-                      <SelectItem value="ollama">{t('settings.providerOllama')}</SelectItem>
-                      <SelectItem value="openai">{t('settings.providerOpenai')}</SelectItem>
-                      <SelectItem value="anthropic">{t('settings.providerAnthropic')}</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* ------------------------------ llama.cpp external server ------------------------------ */}
-          <Card className="bg-card border border-border rounded-lg">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
-                  <Server className="h-4 w-4 text-primary" />
-                </div>
-                {t('settings.llamaCppTitle')}
-              </CardTitle>
-              <CardDescription>
-                {t('settings.llamaCppDescription')}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <LlamaCppPanel
-                serverUrl={settings?.llamaCppUrl ?? ""}
-                onUrlChange={(url) => void updateSetting("llamaCppUrl", url)}
-                selectedModel={settings?.llamaCppModel ?? ""}
-                onModelChange={(model) => void updateSetting("llamaCppModel", model)}
-                onModeChange={(mode) => void updateSetting("llamaCppMode", mode)}
-                mode={settings?.llamaCppMode ?? "bundled"}
-                onUseServer={async (model) => {
-                  try {
-                    await updateSetting("llamaCppModel", model)
-                    await updateSetting("modelName", `llamacpp:${model}`)
-                    await updateSetting("llmProvider", "llamacpp")
-                    setSettings(prev => prev ? { ...prev, llamaCppModel: model, modelName: `llamacpp:${model}`, llmProvider: "llamacpp" } : prev)
-                    toast({ title: t('chat.modelChanged'), description: `llamacpp:${model}` })
-                  } catch (error) {
-                    toast({ title: t('common.error'), description: error instanceof Error ? error.message : t('settings.failedToSaveSettings'), variant: "destructive" })
-                  }
-                }}
-                modelLibrary={availableModels}
-              />
-            </CardContent>
-          </Card>
+          <AiModelsSection
+            provider={settings.llmProvider}
+            onProviderChange={(provider) => updateSetting("llmProvider", provider)}
+            llamaCpp={{
+              mode: settings.llamaCppMode,
+              url: settings.llamaCppUrl,
+              model: settings.llamaCppModel,
+              embeddingModel: settings.llamaCppEmbeddingModel,
+            }}
+            onLlamaCppChange={(patch) => {
+              if (patch.mode !== undefined) updateSetting("llamaCppMode", patch.mode)
+              if (patch.url !== undefined) updateSetting("llamaCppUrl", patch.url)
+              if (patch.model !== undefined) updateSetting("llamaCppModel", patch.model)
+              if (patch.embeddingModel !== undefined) updateSetting("llamaCppEmbeddingModel", patch.embeddingModel)
+            }}
+            modelName={settings.modelName}
+            embeddingModel={settings.embeddingModel}
+            onModelNameChange={(value) => updateSetting("modelName", value)}
+            onEmbeddingModelChange={(value) => updateSetting("embeddingModel", value)}
+            library={libraryModels}
+            ollamaModels={ollamaModels}
+            modelStatus={modelStatus}
+            onRefresh={loadAvailableModels}
+            onRemoveModel={setRemovingModel}
+            onAddModel={() => setAddModelOpen(true)}
+          />
 
           <Card className="bg-card border border-border rounded-lg">
             <CardHeader>

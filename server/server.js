@@ -85,9 +85,16 @@ initDb()
         });
       });
       tryListen(startPort).then(() => {
-        llamaServerManager.maybeStart().then((r) => {
-          log.info({ result: r }, 'Bundled llama.cpp server startup result');
-        });
+        // Write the llama.cpp router preset from the model library first, so the
+        // bundled server can serve (and switch between) every model of it.
+        llamaServerManager.refreshPreset()
+          .then(() => llamaServerManager.maybeStart())
+          .then((r) => {
+            log.info({ result: r }, 'Bundled llama.cpp server startup result');
+          })
+          .catch((e) => {
+            log.error({ err: e.message }, 'Failed to start the bundled llama.cpp server');
+          });
       }).catch((e) => {
         log.error({ err: e.message }, 'Failed to start server');
         process.exit(1);

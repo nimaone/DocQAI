@@ -9,7 +9,7 @@ const MAX_CONCURRENCY = parseInt(process.env.EMBEDDING_CONCURRENCY || '4', 10);
 const LOCAL_EMBED_ACTIVE = () => process.env.NODE_ENV !== 'test' &&
   !!localModelService.embedModelPath();
 
-/** Check if external llama.cpp server is configured for embeddings. 
+/** Check if external llama.cpp server is configured for embeddings.
  * Only use external server if explicitly configured with a dedicated embedding model name.
  * Since external llama.cpp servers typically only serve chat models, default to local GGUF embeddings. */
 function EXTERNAL_LLAMACPP_EMBED_ACTIVE() {
@@ -17,7 +17,8 @@ function EXTERNAL_LLAMACPP_EMBED_ACTIVE() {
   try {
     const { getSettings } = require('../routes/settingsRoutes');
     const s = getSettings && getSettings();
-    const url = s && s.llamaCppUrl && s.llamaCppUrl.trim();
+    // The server address must be explicit: settings first, then the env var.
+    const url = ((s && s.llamaCppUrl) || process.env.LLAMA_CPP_URL || '').trim();
     if (!url) return false;
     // Only use external for embeddings if a dedicated embedding model is configured
     // (llamaCppModel is typically a chat model name, not an embedding model)
@@ -115,7 +116,7 @@ class EmbeddingService {
     if (EXTERNAL_LLAMACPP_EMBED_ACTIVE()) {
       log.info(`EmbeddingService: using external llama.cpp for ${texts.length} texts`);
       try {
-        return await llamaCppService.embedTexts(texts);
+        return await llamaCppService.embedTexts(texts, llamaCppService.embeddingModelName());
       } catch (err) {
         log.warn({ err: err.message }, 'External llama.cpp embeddings failed, falling back');
         // Fall through to local/Ollama

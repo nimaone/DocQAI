@@ -15,6 +15,7 @@ const DEFAULT_SETTINGS = {
   llmProvider: 'auto',
   llamaCppUrl: '',
   llamaCppModel: '',
+  llamaCppEmbeddingModel: '',
   llamaCppMode: 'bundled',
   embeddingModel: 'sentence-transformers/all-MiniLM-L6-v2',
   chunkSize: 1000,
@@ -173,6 +174,15 @@ function validateSetting(key, value) {
     case 'llamaCppModel': {
       if (typeof value !== 'string') {
         return 'llamaCppModel must be a string';
+      }
+      return null;
+    }
+    case 'llamaCppEmbeddingModel': {
+      if (typeof value !== 'string') {
+        return 'llamaCppEmbeddingModel must be a string';
+      }
+      if (value.trim() && /\.gguf$/i.test(value.trim())) {
+        return 'llamaCppEmbeddingModel must be a model name served by the external server, not a .gguf file path';
       }
       return null;
     }
@@ -409,14 +419,138 @@ router.post('/llamacpp/test', authenticate, async (req, res) => {
   }
 });
 
-// List models served by the external llama.cpp server.
+// List models served by a llama.cpp server (the configured one, or ?url=...).
 router.get('/llamacpp/models', authenticate, async (req, res) => {
   try {
-    const models = await llamaCppService.getAvailableModels();
-    res.json({ success: true, base: llamaCppService.baseUrl(), models });
+    const url = (req.query && req.query.url) || '';
+    const [props, models] = await Promise.all([
+      llamaCppService.getProps(url),
+      llamaCppService.listServerModels(url),
+    ]);
+    res.json({
+      success: true,
+      base: url ? String(url).replace(/\/+$/, '') : llamaCppService.baseUrl(),
+      router: !!props && props.role === 'router',
+      maxInstances: props && typeof props.max_instances === 'number' ? props.max_instances : null,
+      models,
+    });
   } catch (error) {
     log.warn({ err: error.message }, 'llama.cpp models fetch failed');
     res.status(502).json({ success: false, message: error.message || 'Could not reach llama.cpp server', models: [] });
+  }
+});
+
+// Status of the bundled and the external llama.cpp server.
+router.get('/llamacpp/status', authenticate, async (req, res) => {
+  const bundled = llamaServerManager.status();
+  const external = { base: llamaCppService.baseUrl(), reachable: false, router: false, maxInstances: null };
+  try {
+    const props = await llamaCppService.getProps();
+    external.reachable = !!props;
+    external.router = !!props && props.role === 'router';
+    external.maxInstances = props && typeof props.max_instances === 'number' ? props.max_instances : null;
+  } catch (error) {
+    log.warn({ err: error.message }, 'llama.cpp status probe failed');
+  }
+  res.json({ success: true, bundled, external });
+});
+
+/** Make a llama.cpp model the active chat model. */
+async function activateLlamaCppModel(model) {
+  settings = { ...settings, llamaCppModel: model, modelName: `llamacpp:${model}`, llmProvider: 'llamacpp' };
+  await saveSettingsToDb();
+  return publicSettings();
+}
+
+// Load a model into the memory of a router server (llama.cpp "models/load").
+router.post('/llamacpp/load-model', authenticate, async (req, res) => {
+  try {
+    const { model, url } = req.body || {};
+    if (!model || typeof model !== 'string' || !model.trim()) {
+      return res.status(400).json({ success: false, message: 'model is required' });
+    }
+    const name = model.trim();
+    if (!(await llamaCppService.isRouter(url))) {
+      return res.status(400).json({
+        success: false,
+        message: 'The server serves a single model. Restart it with another model to switch.',
+      });
+    }
+    await llamaCppService.loadModel(name, url);
+    const updated = await activateLlamaCppModel(name);
+    return res.json({ success: true, model: name, settings: updated });
+  } catch (error) {
+    log.warn({ err: error.message }, 'llama.cpp model load failed');
+    return res.status(502).json({ success: false, message: error.message || 'Could not load the model' });
+  }
+});
+
+// Unload a model from the memory of a router server (llama.cpp "models/unload").
+router.post('/llamacpp/unload-model', authenticate, async (req, res) => {
+  try {
+    const { model, url } = req.body || {};
+    if (!model || typeof model !== 'string' || !model.trim()) {
+      return res.status(400).json({ success: false, message: 'model is required' });
+    }
+    const name = model.trim();
+    if (!(await llamaCppService.isRouter(url))) {
+      return res.status(400).json({
+        success: false,
+        message: 'The server serves a single model and cannot unload it.',
+      });
+    }
+    await llamaCppService.unloadModel(name, url);
+    return res.json({ success: true, model: name });
+  } catch (error) {
+    log.warn({ err: error.message }, 'llama.cpp model unload failed');
+    return res.status(502).json({ success: false, message: error.message || 'Could not unload the model' });
+  }
+});
+
+const sameServer = (a, b) => {
+  const norm = (u) => String(u || '').replace(/\/+$/, '').toLowerCase();
+  return norm(a) === norm(b);
+};
+
+/**
+ * Switch the active model.
+ * - A router server loads the model on demand (the previous one leaves RAM).
+ * - The bundled server that the app manages is restarted with the new model.
+ * - A single-model external server cannot be switched from here.
+ */
+router.post('/llamacpp/switch-model', authenticate, async (req, res) => {
+  try {
+    const { model, url } = req.body || {};
+    if (!model || typeof model !== 'string' || !model.trim()) {
+      return res.status(400).json({ success: false, message: 'model is required' });
+    }
+    const name = model.trim();
+    const target = String(url || llamaCppService.baseUrl()).replace(/\/+$/, '');
+
+    // 1) Router server: load on demand, no restart, the old model leaves RAM.
+    if (await llamaCppService.isRouter(target)) {
+      await llamaCppService.loadModel(name, target);
+      const updated = await activateLlamaCppModel(name);
+      return res.json({ success: true, mode: 'router', model: name, settings: updated });
+    }
+
+    // 2) The bundled server the app manages: restart it with the new model.
+    const bundled = llamaServerManager.status();
+    const isPath = /\.gguf$/i.test(name) || /[\\/]/.test(name);
+    if (!bundled.reusedExternal && isPath && sameServer(target, bundled.url)) {
+      const result = await llamaServerManager.switchModel(name);
+      const updated = await activateLlamaCppModel(path.basename(name).replace(/\.gguf$/i, ''));
+      return res.json({ success: true, mode: 'bundled', model: name, result, settings: updated });
+    }
+
+    // 3) Single-model external server: nothing we can do from here.
+    return res.status(400).json({
+      success: false,
+      message: 'This llama.cpp server serves a single model. Restart it with another model, or start it with --models-dir / --models-preset to switch models at runtime.',
+    });
+  } catch (error) {
+    log.error({ err: error.message }, 'Failed to switch the llama.cpp model');
+    return res.status(500).json({ success: false, message: error.message || 'Could not switch the model' });
   }
 });
 
@@ -428,7 +562,8 @@ router.post('/llamacpp/switch-bundled-model', authenticate, async (req, res) => 
       return res.status(400).json({ success: false, message: 'modelPath is required' });
     }
     const result = await llamaServerManager.switchModel(modelPath);
-    res.json({ success: true, ...result, model: path.basename(modelPath) });
+    const updated = await activateLlamaCppModel(path.basename(modelPath).replace(/\.gguf$/i, ''));
+    res.json({ success: true, ...result, model: path.basename(modelPath), settings: updated });
   } catch (error) {
     log.error({ err: error.message }, 'Failed to switch bundled llama.cpp model');
     res.status(500).json({ success: false, message: error.message || 'Could not switch model' });
@@ -457,13 +592,15 @@ router.post('/models/discover', authenticate, async (req, res) => {
 router.post('/models', authenticate, async (req, res) => {
   try {
     const modelPath = (req.body || {}).path;
-    if (typeof modelPath !== 'string' || !modelPath.trim()) {
+    if (!modelPath || typeof modelPath !== 'string' || !modelPath.trim()) {
       return res.status(400).json({ success: false, code: 'EMPTY', message: 'path is required' });
     }
     const result = await modelCatalog.addModel(modelPath);
     if (!result.ok) {
       return res.status(result.code === 'NOT_FOUND' ? 404 : 400).json({ success: false, code: result.code, message: result.message });
     }
+    // The bundled llama.cpp server serves the library — pick the new model up.
+    await llamaServerManager.refreshPreset().catch(() => []);
     return res.status(201).json({ success: true, model: result.model });
   } catch (error) {
     log.error({ err: error.message }, 'Error adding model');
@@ -491,6 +628,8 @@ router.delete('/models/:id', authenticate, async (req, res) => {
       changed = true;
     }
     if (changed) await saveSettingsToDb();
+    // Keep the bundled llama.cpp server in sync with the library.
+    await llamaServerManager.refreshPreset().catch(() => []);
     return res.json({ success: true, removed: removedPath, settings: publicSettings() });
   } catch (error) {
     log.error({ err: error.message }, 'Error removing model');

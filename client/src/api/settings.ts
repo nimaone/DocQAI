@@ -23,6 +23,7 @@ export interface SettingsPayload {
   llamaCppUrl?: string
   llamaCppMode?: "bundled" | "external"
   llamaCppModel?: string
+  llamaCppEmbeddingModel?: string
   embeddingModel?: string
   chunkSize?: number
   chunkOverlap?: number
@@ -191,16 +192,100 @@ export const testLlamaCppConnection = async (url?: string): Promise<{
 
 // Description: List models served by the external llama.cpp server
 // Endpoint: GET /api/settings/llamacpp/models
-export const getLlamaCppModels = async (): Promise<{
-  success: boolean; base?: string; models: ModelEntry[]; message?: string
+export interface LlamaCppModel {
+  /** Model id used by the server (router mode) or the model name. */
+  name: string
+  displayName?: string
+  provider: string
+  kind?: 'chat' | 'embed'
+  /** "available" when loaded, "unloaded" when the server keeps it on disk only. */
+  status?: string
+  /** Raw llama.cpp state: loaded | unloaded | loading | downloading. */
+  loadState?: string
+  /** Path of the GGUF file behind the model (router mode). */
+  path?: string | null
+  description?: string
+}
+
+export const getLlamaCppModels = async (url?: string): Promise<{
+  success: boolean
+  base?: string
+  /** True when the server can serve several models (llama.cpp router mode). */
+  router?: boolean
+  maxInstances?: number | null
+  models: LlamaCppModel[]
+  message?: string
 }> => {
   try {
-    const response = await api.get('/settings/llamacpp/models');
+    const response = await api.get('/settings/llamacpp/models', { params: url ? { url } : undefined });
     return response.data;
   } catch (error: unknown) {
     const data = (error as { response?: { data?: { message?: string } } })?.response?.data
     const msg = data?.message || (error instanceof Error ? error.message : String(error));
     return { success: false, models: [], message: msg };
+  }
+}
+
+// Description: Load a model into the memory of a router llama.cpp server
+// Endpoint: POST /api/settings/llamacpp/load-model
+export const loadLlamaCppModel = async (model: string, url?: string): Promise<{
+  success: boolean; model?: string; message?: string
+}> => {
+  try {
+    const response = await api.post('/settings/llamacpp/load-model', { model, url });
+    return response.data;
+  } catch (error: unknown) {
+    const data = (error as { response?: { data?: { message?: string } } })?.response?.data
+    const msg = data?.message || (error instanceof Error ? error.message : String(error));
+    return { success: false, message: msg };
+  }
+}
+
+// Description: Unload a model from the memory of a router llama.cpp server
+// Endpoint: POST /api/settings/llamacpp/unload-model
+export const unloadLlamaCppModel = async (model: string, url?: string): Promise<{
+  success: boolean; model?: string; message?: string
+}> => {
+  try {
+    const response = await api.post('/settings/llamacpp/unload-model', { model, url });
+    return response.data;
+  } catch (error: unknown) {
+    const data = (error as { response?: { data?: { message?: string } } })?.response?.data
+    const msg = data?.message || (error instanceof Error ? error.message : String(error));
+    return { success: false, message: msg };
+  }
+}
+
+// Description: Switch the active model (load on demand, or restart the bundled server)
+// Endpoint: POST /api/settings/llamacpp/switch-model
+export const switchLlamaCppModel = async (model: string, url?: string): Promise<{
+  success: boolean; mode?: string; model?: string; message?: string
+}> => {
+  try {
+    const response = await api.post('/settings/llamacpp/switch-model', { model, url });
+    return response.data;
+  } catch (error: unknown) {
+    const data = (error as { response?: { data?: { message?: string } } })?.response?.data
+    const msg = data?.message || (error instanceof Error ? error.message : String(error));
+    return { success: false, message: msg };
+  }
+}
+
+// Description: Status of the bundled and the external llama.cpp server
+// Endpoint: GET /api/settings/llamacpp/status
+export const getLlamaCppStatus = async (): Promise<{
+  success: boolean
+  bundled?: { running?: boolean; reusedExternal?: boolean; url?: string; mode?: string; modelsMax?: number }
+  external?: { base?: string; reachable?: boolean; router?: boolean; maxInstances?: number | null }
+  message?: string
+}> => {
+  try {
+    const response = await api.get('/settings/llamacpp/status');
+    return response.data;
+  } catch (error: unknown) {
+    const data = (error as { response?: { data?: { message?: string } } })?.response?.data
+    const msg = data?.message || (error instanceof Error ? error.message : String(error));
+    return { success: false, message: msg };
   }
 }
 
