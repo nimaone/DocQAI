@@ -54,6 +54,17 @@ export const getChatSessionMessages = async (sessionId: string) => {
   }
 }
 
+// Description: Delete a message and everything after it (used when a question is edited)
+// Endpoint: DELETE /api/chat-sessions/:id/messages/:messageId
+export const deleteMessagesFrom = async (sessionId: string, messageId: string) => {
+  try {
+    const response = await api.delete(`/chat-sessions/${sessionId}/messages/${messageId}`);
+    return response.data as { success: boolean; removed?: number };
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
+  }
+}
+
 // Non-streaming send (existing behaviour, used when the Stream toggle is off)
 export const sendMessageToSession = async (
   sessionId: string,

@@ -97,6 +97,22 @@ router.delete('/:id', async (req, res) => {
   }
 });
 
+// DELETE /api/chat-sessions/:id/messages/:messageId
+// Removes a message and everything that came after it (editing a question).
+router.delete('/:id/messages/:messageId', async (req, res) => {
+  try {
+    const sessionId = req.params.id;
+    const messageId = req.params.messageId;
+    const session = await ChatSessionRepo.getById(sessionId, req.user.id);
+    if (!session) return res.status(404).json({ success: false, message: 'Chat session not found' });
+    const removed = await ChatMessageRepo.deleteFrom(sessionId, req.user.id, messageId);
+    res.json({ success: true, removed });
+  } catch (error) {
+    log.error({ err: error.message }, 'Error deleting chat messages');
+    res.status(500).json({ success: false, message: 'Failed to delete the message' });
+  }
+});
+
 // GET /api/chat-sessions/:id/messages
 router.get('/:id/messages', async (req, res) => {
   try {

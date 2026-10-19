@@ -45,6 +45,28 @@ class ChatMessageRepo {
   static async deleteBySessionId(sessionId) {
     await run('DELETE FROM chat_messages WHERE sessionId = ?', [sessionId]);
   }
+
+  /**
+   * Remove a message and everything that came after it (used when a question
+   * is edited: the old turn must not stay in the model context).
+   */
+  static async deleteFrom(sessionId, userId, messageId) {
+    const rows = await all(
+      'SELECT id, createdAt FROM chat_messages WHERE sessionId = ? AND id = ?',
+      [sessionId, messageId]
+    );
+    if (!rows || rows.length === 0) return 0;
+    const target = rows[0];
+    // The timestamps are ISO strings, so a lexicographic comparison is exact.
+    const after = await all(
+      'SELECT id FROM chat_messages WHERE sessionId = ? AND createdAt >= ? ORDER BY datetime(createdAt) ASC',
+      [sessionId, target.createdAt]
+    );
+    for (const row of after) {
+      await run('DELETE FROM chat_messages WHERE id = ?', [row.id]);
+    }
+    return after.length;
+  }
 }
 
 module.exports = { ChatMessageRepo };

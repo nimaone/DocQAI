@@ -211,6 +211,7 @@
     "copyConversation": "کپی گفتگو",
     "conversationCopied": "گفتگو کپی شد",
     "retry": "تلاش دوباره",
+    "editMessage": "ویرایش",
     "answeredBy": "پاسخ‌داده‌شده توسط {{model}}",
     "documentsInScope": "{{count}} سند در محدوده",
     "ragOff": "حالت RAG خاموش است",

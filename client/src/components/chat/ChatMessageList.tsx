@@ -1,4 +1,4 @@
-import { AlertTriangle, Bot, Check, Clock, Copy, FileText, Gauge, RotateCcw, User, Zap } from "lucide-react"
+import { AlertTriangle, Bot, Check, Clock, Copy, FileText, Gauge, Pencil, RotateCcw, User, Zap } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { MarkdownText } from "@/components/chat/MarkdownText"
@@ -44,6 +44,8 @@ interface Props {
   /** The thinking block is only shown when the explicit thinking mode is on. */
   showReasoning?: boolean
   onCopy: (message: ChatMessage, key: string) => void
+  /** Put a question back into the composer so it can be edited. */
+  onEdit: (index: number) => void
   onRegenerate: () => void
   onRetry: (question: string) => void
   onOpenSource: (source: ChatSource) => void
@@ -52,7 +54,7 @@ interface Props {
 
 /** The conversation itself: user bubbles, answers, reasoning and sources. */
 export function ChatMessageList({
-  messages, language, loading, copiedKey, showReasoning = true, onCopy, onRegenerate, onRetry, onOpenSource, canOpenSource,
+  messages, language, loading, copiedKey, showReasoning = true, onCopy, onEdit, onRegenerate, onRetry, onOpenSource, canOpenSource,
 }: Props) {
   const { t } = useTranslation()
 
@@ -75,7 +77,10 @@ export function ChatMessageList({
 
         return (
           <div key={key} className="space-y-2">
-            <div className={cn("flex gap-3", isUser ? "justify-end" : "justify-start")}>
+            {/* The row keeps a physical left-to-right layout: the question stays
+                on the right and the answer on the left, in Persian as well.
+                Only the text inside the bubbles follows the writing direction. */}
+            <div dir="ltr" className={cn("flex gap-3", isUser ? "justify-end" : "justify-start")}>
               {!isUser && (
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted">
                   {message.error
@@ -86,13 +91,15 @@ export function ChatMessageList({
 
               <div className="min-w-0 max-w-[85%] sm:max-w-[80%]">
                 <div
+                  dir="auto"
                   className={cn(
                     "rounded-2xl px-4 py-3",
+                    // Physical corners: the square one always points at the avatar.
                     isUser
-                      ? "rounded-se-md bg-primary text-primary-foreground"
+                      ? "rounded-br-md bg-primary text-primary-foreground"
                       : message.error
-                        ? "rounded-ss-md border border-destructive/40 bg-destructive/10 text-foreground"
-                        : "rounded-ss-md bg-muted text-foreground",
+                        ? "rounded-bl-md border border-destructive/40 bg-destructive/10 text-foreground"
+                        : "rounded-bl-md bg-muted text-foreground",
                   )}
                 >
                   {!isUser && showReasoning && (message.reasoning || (message.streaming && !message.content)) ? (
@@ -187,6 +194,33 @@ export function ChatMessageList({
                         {copiedKey === key ? t("chat.copied") : t("chat.copy")}
                       </span>
                     </button>
+                  )}
+
+                  {isUser && message.content && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onCopy(message, key)}
+                        className="inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors hover:text-foreground"
+                        aria-label={t("chat.copy")}
+                        title={t("chat.copy")}
+                      >
+                        {copiedKey === key ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                        <span className="hidden sm:inline">
+                          {copiedKey === key ? t("chat.copied") : t("chat.copy")}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onEdit(idx)}
+                        className="inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors hover:text-foreground"
+                        aria-label={t("chat.editMessage")}
+                        title={t("chat.editMessage")}
+                      >
+                        <Pencil className="h-3 w-3" />
+                        <span className="hidden sm:inline">{t("chat.editMessage")}</span>
+                      </button>
+                    </>
                   )}
 
                   {isLastAssistant && !loading && (

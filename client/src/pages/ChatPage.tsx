@@ -8,7 +8,7 @@ import { ChatEmptyState } from "@/components/chat/ChatEmptyState"
 import { ChatMessageList, type ChatMessage, type ChatSource } from "@/components/chat/ChatMessageList"
 import { ChatModelPicker, type ChatEngine, type ChatModel } from "@/components/chat/ChatModelPicker"
 import { DocumentViewer } from "@/components/documents/DocumentViewer"
-import { getChatSessionMessages, sendMessageToSession, sendMessageStream } from "@/api/chat"
+import { getChatSessionMessages, sendMessageToSession, sendMessageStream, deleteMessagesFrom } from "@/api/chat"
 import { getDocuments } from "@/api/documents"
 import {
   getSettings, getAvailableModels, getEffectiveModels, getLlamaCppModels, updateSetting,
@@ -398,6 +398,12 @@ export function ChatPage() {
     // The optimistic user bubble is already rendered; only append the answer.
     setMessages((prev) => {
       const next = prev.filter((m) => !m.streaming)
+      // Swap the optimistic bubble for the stored one (it carries the real id,
+      // which is needed to edit or delete it later).
+      const index = next.findIndex((m) => m.type === "user" && String(m.id || "").startsWith("u_"))
+      if (index !== -1 && response.userMessage) {
+        next[index] = { ...next[index], ...response.userMessage }
+      }
       return [...next, response.assistantMessage as ChatMessage]
     })
 
@@ -430,7 +436,17 @@ export function ChatPage() {
 
       // Editing a previous question replaces everything after it
       if (typeof replaceFrom === "number") {
+        const edited = messages[replaceFrom]
         setMessages((prev) => prev.slice(0, replaceFrom))
+        // The server keeps the old turn as context — remove it there as well.
+        const editedId = edited?.id || edited?._id
+        if (sessId && editedId) {
+          try {
+            await deleteMessagesFrom(sessId, editedId)
+          } catch {
+            // the local view is already correct; a stale server history is not fatal
+          }
+        }
       }
 
       setMessages((prev) => [...prev, {
@@ -489,6 +505,11 @@ export function ChatPage() {
               if (!stillHere()) return
               setMessages((prev) => {
                 const next = prev.filter((m) => !m.streaming)
+                // Swap the optimistic bubble for the stored one (real id).
+                const index = next.findIndex((m) => m.type === "user" && String(m.id || "").startsWith("u_"))
+                if (index !== -1 && payload.userMessage) {
+                  next[index] = { ...next[index], ...payload.userMessage }
+                }
                 return [...next, { ...am, fallback: !!(payload.fallback || am?.fallback) }]
               })
               if (payload.fallback) toastFallback()
@@ -581,12 +602,19 @@ export function ChatPage() {
   const editLastQuestion = () => {
     for (let i = messages.length - 1; i >= 0; i--) {
       if (messages[i].type === "user") {
-        setInput(messages[i].content)
-        setEditIndex(i)
-        textareaRef.current?.focus()
+        editMessage(i)
         return
       }
     }
+  }
+
+  /** Put a question back into the composer so it can be edited. */
+  const editMessage = (index: number) => {
+    const message = messages[index]
+    if (!message || message.type !== "user") return
+    setInput(message.content)
+    setEditIndex(index)
+    textareaRef.current?.focus()
   }
 
   const canEditLast = useMemo(
@@ -739,6 +767,7 @@ export function ChatPage() {
                   copiedKey={copiedKey}
                   showReasoning={thinkMode}
                   onCopy={copyMessage}
+                  onEdit={editMessage}
                   onRegenerate={regenerate}
                   onRetry={(question) => void ask(question)}
                   onOpenSource={openSource}

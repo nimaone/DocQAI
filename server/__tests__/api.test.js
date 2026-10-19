@@ -328,6 +328,34 @@ describe('Chat & Query System (EPIC 4)', () => {
 
     await request(app).delete(`/api/chat-sessions/${sessionId}`).set(authHeader);
   });
-});
 
+  test('Deleting a question removes it and everything after it', async () => {
+    const createRes = await request(app)
+      .post('/api/chat-sessions')
+      .set(authHeader)
+      .send({ name: 'Edit question', documentIds: [] })
+      .set('Content-Type', 'application/json');
+    const sessionId = createRes.body.session.id || createRes.body.session._id;
+    const userId = createRes.body.session.user_id;
+
+    const { ChatMessageRepo } = require('../sqlite_repos/chatMessages');
+    await ChatMessageRepo.create({ sessionId, userId, type: 'user', content: 'first' });
+    await ChatMessageRepo.create({ sessionId, userId, type: 'assistant', content: 'answer' });
+    await ChatMessageRepo.create({ sessionId, userId, type: 'user', content: 'second' });
+
+    const list = await request(app).get(`/api/chat-sessions/${sessionId}/messages`).set(authHeader);
+    expect(list.body.messages.length).toBe(3);
+    const firstId = list.body.messages[0].id;
+
+    const del = await request(app).delete(`/api/chat-sessions/${sessionId}/messages/${firstId}`).set(authHeader);
+    expect(del.status).toBe(200);
+    expect(del.body.success).toBe(true);
+    expect(del.body.removed).toBe(3);
+
+    const after = await request(app).get(`/api/chat-sessions/${sessionId}/messages`).set(authHeader);
+    expect(after.body.messages.length).toBe(0);
+
+    await request(app).delete(`/api/chat-sessions/${sessionId}`).set(authHeader);
+  });
+});
 

@@ -211,6 +211,7 @@
     "copyConversation": "Copy conversation",
     "conversationCopied": "Conversation copied",
     "retry": "Try again",
+    "editMessage": "Edit",
     "answeredBy": "Answered by {{model}}",
     "documentsInScope": "{{count}} documents in scope",
     "ragOff": "RAG is off",
