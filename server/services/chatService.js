@@ -39,6 +39,8 @@ class ChatService {
       let sources = [];
       let fallback = false;
       let usedModel;
+      let tokenCount;
+      let tokensPerSecond;
 
       if (useRag) {
         // Find relevant document chunks (honors maxRetrievalResults/similarityThreshold)
@@ -50,6 +52,8 @@ class ChatService {
         reasoning = result.reasoning;
         fallback = result.fallback;
         usedModel = result.model;
+        tokenCount = result.tokenCount;
+        tokensPerSecond = result.tokensPerSecond;
       } else {
         // Generate AI response without RAG (direct LLM call)
         const result = await this.generateAIAnswerWithoutRAG(q, history, opts);
@@ -57,11 +61,21 @@ class ChatService {
         reasoning = result.reasoning;
         fallback = result.fallback;
         usedModel = result.model;
+        tokenCount = result.tokenCount;
+        tokensPerSecond = result.tokensPerSecond;
       }
 
       const responseTime = Date.now() - startTime;
 
-      log.info({ responseTime, fallback }, 'AI response generated');
+      // Generation speed: the provider value when available, otherwise derived
+      // from the token count and the measured duration.
+      let speed = tokensPerSecond;
+      if (!speed && tokenCount && responseTime > 0) {
+        const derived = (Number(tokenCount) / responseTime) * 1000;
+        if (Number.isFinite(derived) && derived > 0) speed = Math.round(derived * 10) / 10;
+      }
+
+      log.info({ responseTime, fallback, model: usedModel, tokensPerSecond: speed }, 'AI response generated');
 
       return {
         answer,
@@ -76,7 +90,9 @@ class ChatService {
         })) : [],
         responseTime,
         fallback,
-        model: usedModel
+        model: usedModel,
+        tokenCount,
+        tokensPerSecond: speed,
       };
     } catch (error) {
       log.error({ err: error.message }, 'Error generating AI response');
@@ -191,8 +207,8 @@ class ChatService {
         onReasoning: opts.onReasoning,
         think: opts.think
       });
-      const { answer, reasoning } = splitReasoning(raw);
-      return { answer, reasoning, fallback: false, model: `${provider}:${model}` };
+      const { answer, reasoning, tokenCount, tokensPerSecond } = splitReasoning(raw);
+      return { answer, reasoning, fallback: false, model: `${provider}:${model}`, tokenCount, tokensPerSecond };
     } catch (error) {
       log.error({ err: error.message }, 'Error generating AI response with RAG');
       // Honest degraded response: surface retrieved excerpts instead of inventing an answer
@@ -220,8 +236,8 @@ class ChatService {
         onReasoning: opts.onReasoning,
         think: opts.think
       });
-      const { answer, reasoning } = splitReasoning(raw);
-      return { answer, reasoning, fallback: false, model: `${provider}:${model}` };
+      const { answer, reasoning, tokenCount, tokensPerSecond } = splitReasoning(raw);
+      return { answer, reasoning, fallback: false, model: `${provider}:${model}`, tokenCount, tokensPerSecond };
     } catch (error) {
       log.error({ err: error.message }, 'Error generating AI response without RAG');
       return {
@@ -351,7 +367,12 @@ function truncateContext(text) {
  */
 function splitReasoning(raw) {
   if (raw && typeof raw === 'object' && typeof raw.answer === 'string') {
-    return { answer: raw.answer, reasoning: raw.reasoning || undefined };
+    return {
+      answer: raw.answer,
+      reasoning: raw.reasoning || undefined,
+      tokenCount: raw.tokenCount,
+      tokensPerSecond: raw.tokensPerSecond,
+    };
   }
   const answer = String(raw == null ? '' : raw);
   const reasoning = raw && typeof raw.reasoning === 'string' && raw.reasoning.trim()

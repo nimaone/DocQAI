@@ -1,4 +1,4 @@
-import { AlertTriangle, Bot, Check, Clock, Copy, FileText, RotateCcw, User, Zap } from "lucide-react"
+import { AlertTriangle, Bot, Check, Clock, Copy, FileText, Gauge, RotateCcw, User, Zap } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { MarkdownText } from "@/components/chat/MarkdownText"
@@ -28,6 +28,10 @@ export interface ChatMessage {
   reasoning?: string
   /** Model that produced the answer ("provider:model"). */
   model?: string
+  /** Generation speed in tokens per second. */
+  tokensPerSecond?: number
+  /** Number of generated tokens. */
+  tokenCount?: number
   /** The answer failed — offer a retry. */
   error?: boolean
 }
@@ -37,6 +41,8 @@ interface Props {
   language: string
   loading: boolean
   copiedKey: string | null
+  /** The thinking block is only shown when the explicit thinking mode is on. */
+  showReasoning?: boolean
   onCopy: (message: ChatMessage, key: string) => void
   onRegenerate: () => void
   onRetry: (question: string) => void
@@ -46,7 +52,7 @@ interface Props {
 
 /** The conversation itself: user bubbles, answers, reasoning and sources. */
 export function ChatMessageList({
-  messages, language, loading, copiedKey, onCopy, onRegenerate, onRetry, onOpenSource, canOpenSource,
+  messages, language, loading, copiedKey, showReasoning = true, onCopy, onRegenerate, onRetry, onOpenSource, canOpenSource,
 }: Props) {
   const { t } = useTranslation()
 
@@ -89,7 +95,7 @@ export function ChatMessageList({
                         : "rounded-ss-md bg-muted text-foreground",
                   )}
                 >
-                  {!isUser && (message.reasoning || (message.streaming && !message.content)) ? (
+                  {!isUser && showReasoning && (message.reasoning || (message.streaming && !message.content)) ? (
                     <ReasoningBlock
                       reasoning={message.reasoning}
                       streaming={message.streaming}
@@ -147,6 +153,18 @@ export function ChatMessageList({
                     <span className="inline-flex items-center gap-1">
                       <Zap className="h-3 w-3" />
                       {formatNumber(message.responseTime, language)} ms
+                    </span>
+                  )}
+
+                  {!!message.tokensPerSecond && (
+                    <span
+                      className="inline-flex items-center gap-1"
+                      title={message.tokenCount
+                        ? t("chat.tokensPerSecondHint", { count: message.tokenCount })
+                        : t("chat.tokensPerSecond")}
+                    >
+                      <Gauge className="h-3 w-3" />
+                      {formatNumber(message.tokensPerSecond, language)} {t("chat.tokensPerSecondUnit")}
                     </span>
                   )}
 

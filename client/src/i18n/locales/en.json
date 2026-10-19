@@ -216,7 +216,10 @@
     "ragOff": "RAG is off",
     "user": "You",
     "assistant": "Assistant",
-    "composerHint": "Enter sends the message · Shift+Enter adds a line · ↑ on an empty box edits the last question · Esc stops the answer"
+    "composerHint": "Enter sends the message · Shift+Enter adds a line · ↑ on an empty box edits the last question · Esc stops the answer",
+    "tokensPerSecond": "generation speed",
+    "tokensPerSecondUnit": "tok/s",
+    "tokensPerSecondHint": "{{count}} generated tokens"
   },
   "settings": {
     "title": "Settings",

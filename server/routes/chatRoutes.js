@@ -174,8 +174,12 @@ router.post('/:id/messages', async (req, res) => {
         const assistantMessage = await ChatMessageRepo.create({
           sessionId, userId: req.user.id, type: 'assistant', content: aiResponse.answer,
           sources: aiResponse.sources, responseTime: Date.now() - startedAt,
-          reasoning: reasoning.trim() || undefined,
-          model: aiResponse.model || undefined
+          // The streamed reasoning is the live one; the final result is the fallback
+          // for providers that only return the thinking block at the end.
+          reasoning: (reasoning || aiResponse.reasoning || '').trim() || undefined,
+          model: aiResponse.model || undefined,
+          tokensPerSecond: aiResponse.tokensPerSecond,
+          tokenCount: aiResponse.tokenCount
         });
         await ChatSessionRepo.update(sessionId, {
           lastMessage: question.trim(),
@@ -197,7 +201,9 @@ router.post('/:id/messages', async (req, res) => {
         sessionId, userId: req.user.id, type: 'assistant', content: aiResponse.answer,
         sources: aiResponse.sources, responseTime: aiResponse.responseTime,
         reasoning: (aiResponse.reasoning || '').trim() || undefined,
-        model: aiResponse.model || undefined
+        model: aiResponse.model || undefined,
+        tokensPerSecond: aiResponse.tokensPerSecond,
+        tokenCount: aiResponse.tokenCount
       });
     await ChatSessionRepo.update(sessionId, {
       lastMessage: question.trim(),

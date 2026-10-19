@@ -355,6 +355,13 @@ function chat(prompt, options = {}) {
       }
       if (typeof onChunk === 'function') promptOptions.onTextChunk = onChunk;
 
+      // Count the generated tokens so the UI can show the generation speed.
+      let generatedTokens = 0;
+      promptOptions.onToken = (tokens) => {
+        if (Array.isArray(tokens)) generatedTokens += tokens.length;
+        else if (tokens) generatedTokens += 1;
+      };
+
       let answer;
       try {
         answer = await session.prompt(prompt, promptOptions);
@@ -378,12 +385,12 @@ function chat(prompt, options = {}) {
         cleaned = rawAnswer.slice(THINK_OPEN.length).trim();
       }
       try { await context.dispose(); } catch { /* ignore */ }
-      if (reasoningText) {
-        // Non-streaming callers receive thinking attached to the answer object
-        // (streaming callers already got it chunk-by-chunk via onReasoning).
-        return { answer: cleaned, reasoning: reasoningText };
-      }
-      return cleaned;
+      const result = {
+        answer: cleaned,
+        reasoning: reasoningText || undefined,
+        tokenCount: generatedTokens,
+      };
+      return result;
     } finally {
       // Keep the model warm between requests unless the user asked to unload it
       const cur = chatModelCached;

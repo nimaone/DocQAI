@@ -185,6 +185,14 @@ export interface HistoryMessage {
     relevance: number
   }>
   responseTime?: number
+  /** Model that produced the answer ("provider:model"). */
+  model?: string
+  /** Generation speed in tokens per second. */
+  tokensPerSecond?: number
+  /** Number of generated tokens. */
+  tokenCount?: number
+  /** Thinking block of a thinking-capable model. */
+  reasoning?: string
 }
 
 export const getChatHistory = async (): Promise<{ messages: HistoryMessage[] }> => {

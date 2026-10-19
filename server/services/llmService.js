@@ -52,6 +52,116 @@ function clampMaxTokens(n, fallback) {
   return Math.min(16000, v);
 }
 
+/** Round to one decimal, dropping unusable values. */
+function roundMetric(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return undefined;
+  return Math.round(n * 10) / 10;
+}
+
+/** Tokens per second from a token count and a duration (ms). */
+function tokensPerSecondFrom(tokens, ms) {
+  const t = Number(tokens);
+  const d = Number(ms);
+  if (!Number.isFinite(t) || t <= 0 || !Number.isFinite(d) || d <= 0) return undefined;
+  return roundMetric((t / d) * 1000);
+}
+
+/**
+ * Consume an OpenAI-compatible SSE stream (llama.cpp, vLLM, LM Studio …).
+ * Emits the answer through onChunk and the thinking block through onReasoning.
+ */
+function consumeSseStream(stream, options = {}) {
+  return new Promise((resolve, reject) => {
+    let buffer = '';
+    let content = '';
+    let reasoning = '';
+    let timings = null;
+    let usage = null;
+
+    const handleLine = (line) => {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('data:')) return;
+      const payload = trimmed.slice(5).trim();
+      if (!payload || payload === '[DONE]') return;
+      let obj;
+      try { obj = JSON.parse(payload); } catch { return; }
+      const delta = obj.choices && obj.choices[0] && obj.choices[0].delta;
+      if (delta) {
+        const think = delta.reasoning_content || delta.reasoning || delta.thinking;
+        if (typeof think === 'string' && think) {
+          reasoning += think;
+          if (options.onReasoning) options.onReasoning(think);
+        }
+        if (typeof delta.content === 'string' && delta.content) {
+          content += delta.content;
+          if (options.onChunk) options.onChunk(delta.content);
+        }
+      }
+      if (obj.timings) timings = obj.timings;
+      if (obj.usage) usage = obj.usage;
+    };
+
+    stream.on('data', (chunk) => {
+      buffer += chunk.toString('utf8');
+      let idx;
+      while ((idx = buffer.indexOf('\n')) !== -1) {
+        const line = buffer.slice(0, idx);
+        buffer = buffer.slice(idx + 1);
+        handleLine(line);
+      }
+    });
+    stream.on('end', () => {
+      handleLine(buffer);
+      resolve({ content, reasoning, timings, usage });
+    });
+    stream.on('error', (err) => reject(err));
+  });
+}
+
+/** Consume a newline-delimited JSON stream (Ollama). */
+function consumeNdjsonStream(stream, options = {}) {
+  return new Promise((resolve, reject) => {
+    let buffer = '';
+    let content = '';
+    let reasoning = '';
+    let usage = null;
+
+    const handleLine = (line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      let obj;
+      try { obj = JSON.parse(trimmed); } catch { return; }
+      const message = obj.message || {};
+      if (typeof message.content === 'string' && message.content) {
+        content += message.content;
+        if (options.onChunk) options.onChunk(message.content);
+      }
+      const think = message.thinking || obj.thinking;
+      if (typeof think === 'string' && think) {
+        reasoning += think;
+        if (options.onReasoning) options.onReasoning(think);
+      }
+      if (obj.done) usage = obj;
+    };
+
+    stream.on('data', (chunk) => {
+      buffer += chunk.toString('utf8');
+      let idx;
+      while ((idx = buffer.indexOf('\n')) !== -1) {
+        const line = buffer.slice(0, idx);
+        buffer = buffer.slice(idx + 1);
+        handleLine(line);
+      }
+    });
+    stream.on('end', () => {
+      handleLine(buffer);
+      resolve({ content, reasoning, usage });
+    });
+    stream.on('error', (err) => reject(err));
+  });
+}
+
 async function sendRequestToOpenAI(model, message, options = {}) {
   // Check if API key is available
   if (!process.env.OPENAI_API_KEY) {
@@ -67,10 +177,55 @@ async function sendRequestToOpenAI(model, message, options = {}) {
   const temperature = clampTemperature(options.temperature);
   if (temperature !== undefined) params.temperature = temperature;
 
+  const wantsStream = typeof options.onChunk === 'function';
+
   for (let i = 0; i < MAX_RETRIES; i++) {
     try {
+      const startedAt = Date.now();
+      if (wantsStream) {
+        const stream = await openai.chat.completions.create({
+          ...params,
+          stream: true,
+          stream_options: { include_usage: true },
+        });
+        let content = '';
+        let reasoning = '';
+        let usage = null;
+        for await (const chunk of stream) {
+          const delta = chunk.choices && chunk.choices[0] && chunk.choices[0].delta;
+          if (delta) {
+            const think = delta.reasoning_content || delta.reasoning;
+            if (typeof think === 'string' && think) {
+              reasoning += think;
+              if (options.onReasoning) options.onReasoning(think);
+            }
+            if (typeof delta.content === 'string' && delta.content) {
+              content += delta.content;
+              options.onChunk(delta.content);
+            }
+          }
+          if (chunk.usage) usage = chunk.usage;
+        }
+        const answer = reasoning ? { answer: content, reasoning: reasoning.trim() } : parseThinking(content);
+        return {
+          ...answer,
+          tokenCount: usage && usage.completion_tokens,
+          tokensPerSecond: tokensPerSecondFrom(usage && usage.completion_tokens, Date.now() - startedAt),
+        };
+      }
+
       const response = await openai.chat.completions.create(params);
-      return response.choices[0].message.content;
+      const usage = response.usage;
+      const message_ = response.choices[0].message || {};
+      const reasoning = message_.reasoning_content || message_.reasoning;
+      const answer = reasoning
+        ? { answer: String(message_.content || '').trim(), reasoning: String(reasoning).trim() }
+        : parseThinking(message_.content || '');
+      return {
+        ...answer,
+        tokenCount: usage && usage.completion_tokens,
+        tokensPerSecond: tokensPerSecondFrom(usage && usage.completion_tokens, Date.now() - startedAt),
+      };
     } catch (error) {
       log.error({ attempt: i + 1, err: error.message }, 'Error sending request to OpenAI');
       if (i === MAX_RETRIES - 1) throw error;
@@ -94,11 +249,50 @@ async function sendRequestToAnthropic(model, message, options = {}) {
   const temperature = clampTemperature(options.temperature);
   if (temperature !== undefined) params.temperature = temperature;
 
+  const wantsStream = typeof options.onChunk === 'function';
+
   for (let i = 0; i < MAX_RETRIES; i++) {
     try {
       log.info({ model, promptChars: message.length }, 'Sending request to Anthropic');
+      const startedAt = Date.now();
+
+      if (wantsStream) {
+        const stream = await anthropic.messages.create({ ...params, stream: true });
+        let content = '';
+        let reasoning = '';
+        let outputTokens;
+        for await (const event of stream) {
+          if (event.type === 'content_block_delta' && event.delta) {
+            if (event.delta.type === 'text_delta' && event.delta.text) {
+              content += event.delta.text;
+              options.onChunk(event.delta.text);
+            } else if (event.delta.type === 'thinking_delta' && event.delta.thinking) {
+              reasoning += event.delta.thinking;
+              if (options.onReasoning) options.onReasoning(event.delta.thinking);
+            }
+          } else if (event.type === 'message_delta' && event.usage) {
+            outputTokens = event.usage.output_tokens;
+          }
+        }
+        const answer = reasoning ? { answer: content, reasoning: reasoning.trim() } : parseThinking(content);
+        return {
+          ...answer,
+          tokenCount: outputTokens,
+          tokensPerSecond: tokensPerSecondFrom(outputTokens, Date.now() - startedAt),
+        };
+      }
+
       const response = await anthropic.messages.create(params);
-      return response.content[0].text;
+      const blocks = response.content || [];
+      const content = blocks.filter((c) => c.type === 'text').map((c) => c.text).join('');
+      const reasoning = blocks.filter((c) => c.type === 'thinking').map((c) => c.thinking).join('');
+      const usage = response.usage;
+      const answer = reasoning ? { answer: content.trim(), reasoning: reasoning.trim() } : parseThinking(content);
+      return {
+        ...answer,
+        tokenCount: usage && usage.output_tokens,
+        tokensPerSecond: tokensPerSecondFrom(usage && usage.output_tokens, Date.now() - startedAt),
+      };
     } catch (error) {
       log.error({ attempt: i + 1, err: error.message }, 'Error sending request to Anthropic');
       if (i === MAX_RETRIES - 1) throw error;
@@ -120,9 +314,30 @@ async function sendRequestToOllama(model, message, ollamaUrl = DEFAULT_OLLAMA_UR
   if (numPredict > 0) ollamaOptions.num_predict = numPredict;
   if (Object.keys(ollamaOptions).length > 0) body.options = ollamaOptions;
 
+  const wantsStream = typeof options.onChunk === 'function';
+
   for (let i = 0; i < MAX_RETRIES; i++) {
     try {
       log.info({ model, promptChars: message.length }, 'Sending request to Ollama');
+      const startedAt = Date.now();
+
+      if (wantsStream) {
+        body.stream = true;
+        const response = await axios.post(`${ollamaUrl}/api/generate`, body, {
+          responseType: 'stream',
+          timeout: 600000,
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/x-ndjson' },
+        });
+        const { content, reasoning, usage } = await consumeNdjsonStream(response.data, options);
+        const evalCount = usage && usage.eval_count;
+        const evalMs = usage && usage.eval_duration ? usage.eval_duration / 1e6 : undefined;
+        const answer = reasoning ? { answer: content, reasoning: reasoning.trim() } : parseThinking(content);
+        return {
+          ...answer,
+          tokenCount: evalCount,
+          tokensPerSecond: tokensPerSecondFrom(evalCount, evalMs) || tokensPerSecondFrom(evalCount, Date.now() - startedAt),
+        };
+      }
 
       const response = await axios.post(`${ollamaUrl}/api/generate`, body, {
         timeout: 60000, // 60 second timeout
@@ -132,7 +347,16 @@ async function sendRequestToOllama(model, message, ollamaUrl = DEFAULT_OLLAMA_UR
         }
       });
 
-      return response.data.response;
+      const data = response.data || {};
+      const answer = data.thinking
+        ? { answer: String(data.response || '').trim(), reasoning: String(data.thinking).trim() }
+        : parseThinking(data.response || '');
+      const evalMs = data.eval_duration ? data.eval_duration / 1e6 : undefined;
+      return {
+        ...answer,
+        tokenCount: data.eval_count,
+        tokensPerSecond: tokensPerSecondFrom(data.eval_count, evalMs) || tokensPerSecondFrom(data.eval_count, Date.now() - startedAt),
+      };
     } catch (error) {
       log.error({ attempt: i + 1, err: error.message }, 'Error sending request to Ollama');
       if (i === MAX_RETRIES - 1) throw error;
@@ -239,19 +463,43 @@ async function sendRequestToLlamaCpp(model, message, options = {}) {
   } catch {
     baseUrl = (process.env.LLAMA_CPP_URL || DEFAULT_LLAMA_CPP_URL).replace(/\/+$/, '');
   }
+  const wantsStream = typeof options.onChunk === 'function';
   const body = {
     model: model || 'default',
     messages: [{ role: 'user', content: message }],
     max_tokens: clampMaxTokens(options.maxTokens, 1024),
-    stream: false,
+    stream: wantsStream,
   };
   const temperature = clampTemperature(options.temperature);
   if (temperature !== undefined) body.temperature = temperature;
   if (typeof options.topP === 'number') body.top_p = options.topP;
+  // Explicit thinking mode: llama.cpp forwards the flag to the chat template
+  // (Qwen3 & friends switch their thinking block with it).
+  if (typeof options.think === 'boolean') {
+    body.chat_template_kwargs = { enable_thinking: options.think };
+  }
 
   for (let i = 0; i < MAX_RETRIES; i++) {
     try {
-      log.info({ model, promptChars: message.length }, 'Sending request to llama.cpp server');
+      log.info({ model, promptChars: message.length, stream: wantsStream }, 'Sending request to llama.cpp server');
+
+      if (wantsStream) {
+        const response = await axios.post(`${baseUrl}/v1/chat/completions`, body, {
+          responseType: 'stream',
+          timeout: 600000,
+          headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+        });
+        const { content, reasoning, timings, usage } = await consumeSseStream(response.data, options);
+        const answer = reasoning
+          ? { answer: content.trim(), reasoning: reasoning.trim() }
+          : parseThinking(content);
+        return {
+          ...answer,
+          tokenCount: usage && usage.completion_tokens,
+          tokensPerSecond: roundMetric(timings && timings.predicted_per_second),
+        };
+      }
+
       const response = await axios.post(`${baseUrl}/v1/chat/completions`, body, {
         timeout: 120000,
         headers: { 'Content-Type': 'application/json' },
@@ -262,12 +510,18 @@ async function sendRequestToLlamaCpp(model, message, options = {}) {
         && response.data.choices[0].message;
       const reasoningContent = msg && (msg.reasoning_content || msg.reasoning);
       if (typeof content !== 'string') throw new Error('Invalid llama.cpp response');
+      const timings = response.data && response.data.timings;
+      const usage = response.data && response.data.usage;
+      const metrics = {
+        tokenCount: usage && usage.completion_tokens,
+        tokensPerSecond: roundMetric(timings && timings.predicted_per_second),
+      };
       // Handle llama.cpp server's reasoning_content field (OpenAI-compatible)
       if (typeof reasoningContent === 'string' && reasoningContent.trim()) {
-        return { answer: content.trim(), reasoning: reasoningContent.trim() };
+        return { answer: content.trim(), reasoning: reasoningContent.trim(), ...metrics };
       }
       // Fallback: parse thinking tags from content
-      return parseThinking(content);
+      return { ...parseThinking(content), ...metrics };
     } catch (error) {
       const offline = isConnectionError(error);
       log.error({ attempt: i + 1, err: error.message, offline }, 'Error sending request to llama.cpp');
@@ -310,13 +564,14 @@ async function sendRequestToLocal(message, options = {}) {
   if (result === null) {
     throw new Error('No local chat model configured (set LOCAL_MODEL_CHAT_PATH)');
   }
-  // Non-streaming chat() returns { answer, reasoning } when thinking was emitted;
-  // streaming callers already got reasoning via onReasoning — keep returning text.
+  // chat() returns { answer, reasoning, tokenCount } — the metrics are kept so
+  // the UI can show the generation speed of the in-process engine as well.
   if (result && typeof result === 'object' && typeof result.answer === 'string') {
-    if (typeof options.onReasoning === 'function' || options.onChunk) return result.answer;
-    const boxed = new String(result.answer);
-    boxed.reasoning = result.reasoning;
-    return boxed;
+    return {
+      answer: result.answer,
+      reasoning: result.reasoning,
+      tokenCount: result.tokenCount,
+    };
   }
   return result;
 }
@@ -396,6 +651,7 @@ async function sendLLMRequest(provider, model, message, options = {}) {
 module.exports = {
   sendLLMRequest,
   parseThinking,
+  consumeSseStream,
 };
 
 

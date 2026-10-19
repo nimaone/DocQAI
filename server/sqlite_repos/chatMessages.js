@@ -1,14 +1,14 @@
 const { run, all, generateId } = require('../db/sqlite');
 
 class ChatMessageRepo {
-  static async create({ sessionId, userId, type, content, sources, responseTime, reasoning, model }) {
+  static async create({ sessionId, userId, type, content, sources, responseTime, reasoning, model, tokensPerSecond, tokenCount }) {
     const id = generateId('msg_');
     const now = new Date().toISOString();
     await run(
-      'INSERT INTO chat_messages (id,sessionId,user_id,type,content,sources,responseTime,reasoning,model,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-      [id, sessionId, userId || '', type, content, sources ? JSON.stringify(sources) : null, responseTime || null, reasoning || null, model || null, now, now]
+      'INSERT INTO chat_messages (id,sessionId,user_id,type,content,sources,responseTime,reasoning,model,tokensPerSecond,tokenCount,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      [id, sessionId, userId || '', type, content, sources ? JSON.stringify(sources) : null, responseTime || null, reasoning || null, model || null, tokensPerSecond || null, tokenCount || null, now, now]
     );
-    return { id, sessionId, type, content, sources, responseTime, reasoning, model, createdAt: now, timestamp: now };
+    return { id, sessionId, type, content, sources, responseTime, reasoning, model, tokensPerSecond, tokenCount, createdAt: now, timestamp: now };
   }
 
   static async listBySessionId(sessionId, userId) {
@@ -24,7 +24,9 @@ class ChatMessageRepo {
       sources: r.sources ? JSON.parse(r.sources) : undefined,
       responseTime: r.responseTime || undefined,
       reasoning: r.reasoning || undefined,
-      model: r.model || undefined
+      model: r.model || undefined,
+      tokensPerSecond: r.tokensPerSecond || undefined,
+      tokenCount: r.tokenCount || undefined
     }));
   }
 

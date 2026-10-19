@@ -216,7 +216,10 @@
     "ragOff": "حالت RAG خاموش است",
     "user": "شما",
     "assistant": "دستیار",
-    "composerHint": "Enter ارسال می‌کند · Shift+Enter خط جدید · ↑ روی کادر خالی، پرسش قبلی را ویرایش می‌کند · Esc پاسخ را متوقف می‌کند"
+    "composerHint": "Enter ارسال می‌کند · Shift+Enter خط جدید · ↑ روی کادر خالی، پرسش قبلی را ویرایش می‌کند · Esc پاسخ را متوقف می‌کند",
+    "tokensPerSecond": "سرعت تولید",
+    "tokensPerSecondUnit": "توک/ثانیه",
+    "tokensPerSecondHint": "{{count}} توک تولید شده"
   },
   "settings": {
     "title": "تنظیمات",

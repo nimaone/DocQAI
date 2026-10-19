@@ -737,6 +737,7 @@ export function ChatPage() {
                   language={i18n.language}
                   loading={loading}
                   copiedKey={copiedKey}
+                  showReasoning={thinkMode}
                   onCopy={copyMessage}
                   onRegenerate={regenerate}
                   onRetry={(question) => void ask(question)}
