@@ -56,14 +56,24 @@ export function DocumentsPage() {
     loadDocuments()
   }, [])
 
-  // Keep progress bars live while any document is still processing
+  // Keep progress bars live while any document is still processing.
+  // The polling pauses in a hidden tab and refreshes as soon as it is visible again.
   useEffect(() => {
     if (!documents.some(doc => doc.status === "processing")) return
-    const interval = setInterval(() => {
-      loadDocuments()
-    }, 3000)
-    return () => clearInterval(interval)
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "hidden") return
+      void loadDocuments()
+    }, 1500)
+    return () => window.clearInterval(interval)
   }, [documents])
+
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") void loadDocuments()
+    }
+    document.addEventListener("visibilitychange", onVisibilityChange)
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange)
+  }, [])
 
   const loadDocuments = async () => {
     try {

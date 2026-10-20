@@ -57,6 +57,18 @@ export const uploadDocument = async (data: FormData | File, onProgress?: (progre
   }
 }
 
+// Description: Get the status of one document (live processing progress)
+// Endpoint: GET /api/documents/:id
+// Response: { success: boolean, document: { _id: string, status: string, processingProgress: number, chunks: number, errorMessage?: string } }
+export const getDocument = async (documentId: string) => {
+  try {
+    const response = await api.get(`/documents/${documentId}`);
+    return response.data;
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
+  }
+}
+
 // Description: Delete a document
 // Endpoint: DELETE /api/documents/:id
 // Request: {}

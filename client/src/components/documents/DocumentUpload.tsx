@@ -1,10 +1,10 @@
-import { useState, useCallback } from "react"
+import { useState, useCallback, useEffect, useRef } from "react"
 import { Upload, X, FileText, AlertCircle, CheckCircle } from "lucide-react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
 import { Badge } from "@/components/ui/badge"
-import { uploadDocument } from "@/api/documents"
+import { uploadDocument, getDocument } from "@/api/documents"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
 import { formatFileSize } from "@/lib/format"
@@ -27,6 +27,13 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
   const { t, i18n } = useTranslation()
   const [files, setFiles] = useState<UploadFile[]>([])
   const [dragActive, setDragActive] = useState(false)
+  // The polling of the server progress stops when the dialog is closed.
+  const closedRef = useRef(false)
+
+  useEffect(() => {
+    closedRef.current = false
+    return () => { closedRef.current = true }
+  }, [])
 
   const handleDrag = useCallback((e: React.DragEvent) => {
     e.preventDefault()
@@ -93,6 +100,38 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
     setFiles(prev => prev.filter(f => f.id !== id))
   }
 
+  /**
+   * Follow the real server progress of a document (extract → chunk → embed)
+   * until it is done or has failed.
+   */
+  const waitForProcessing = async (fileId: string, documentId: string) => {
+    const deadline = Date.now() + 10 * 60 * 1000
+    while (Date.now() < deadline && !closedRef.current) {
+      await new Promise((r) => setTimeout(r, 1200))
+      if (closedRef.current) return
+      try {
+        const res = await getDocument(documentId)
+        const doc = res?.document
+        if (!doc) continue
+        if (doc.status === "processed") {
+          setFiles(prev => prev.map(f => f.id === fileId ? { ...f, status: "completed", progress: 100 } : f))
+          return
+        }
+        if (doc.status === "error") {
+          setFiles(prev => prev.map(f => f.id === fileId
+            ? { ...f, status: "error", progress: 0, error: doc.errorMessage || t('upload.uploadFailed') }
+            : f))
+          return
+        }
+        setFiles(prev => prev.map(f => f.id === fileId
+          ? { ...f, status: "processing", progress: doc.processingProgress ?? f.progress }
+          : f))
+      } catch {
+        // A hiccup while polling must not cancel the upload.
+      }
+    }
+  }
+
   const uploadFiles = async () => {
     const pendingFiles = files.filter(f => f.status === "pending")
 
@@ -109,7 +148,7 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
         const formData = new FormData()
         formData.append('document', uploadFile.file)
 
-        await uploadDocument(formData, (progress) => {
+        const response = await uploadDocument(formData, (progress) => {
           setFiles(prev => prev.map(f =>
             f.id === uploadFile.id
               ? { ...f, progress }
@@ -117,11 +156,16 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
           ))
         })
 
+        const documentId = response?.document?._id
         setFiles(prev => prev.map(f =>
           f.id === uploadFile.id
-            ? { ...f, status: "processing", progress: 100 }
+            ? { ...f, status: "processing", progress: 0 }
             : f
         ))
+
+        if (documentId) {
+          await waitForProcessing(uploadFile.id, documentId)
+        }
 
       } catch (error) {
         console.error("Upload error:", error)
@@ -135,7 +179,7 @@ export function DocumentUpload({ onClose, onUploadComplete }: DocumentUploadProp
 
     setTimeout(() => {
       onUploadComplete()
-    }, 1500)
+    }, 500)
   }
 
   const getStatusIcon = (status: string) => {

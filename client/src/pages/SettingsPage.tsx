@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Save, Brain, Database, Sliders, Shield, Download, Upload, Globe, Palette, FileText, Search, Settings2, CircleCheck, Loader2, RefreshCw } from "lucide-react"
+import { Save, Brain, Database, Sliders, Shield, Download, Upload, Globe, Palette, FileText, Search, Settings2, CircleCheck, Loader2, RefreshCw, Info } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -14,6 +14,8 @@ import { useTheme } from "@/components/ui/theme-provider"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { AddModelDialog } from "@/components/settings/AddModelDialog"
 import { AiModelsSection } from "@/components/settings/AiModelsSection"
+import { DocumentManager } from "@/components/documents/DocumentManager"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { getSettings, updateSettings, getAvailableModels, getModelStatus, removeModelFromLibrary, type ModelEntry, type SettingsPayload, type ModelStatus } from "@/api/settings"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
@@ -825,6 +827,29 @@ export function SettingsPage() {
                   {t('settings.storageDescription')}
                 </p>
               </div>
+
+              <Alert className="text-xs">
+                <Info className="h-4 w-4" />
+                <AlertDescription>{t('settings.chunkSettingsHint')}</AlertDescription>
+              </Alert>
+            </CardContent>
+          </Card>
+
+          {/* The documents of the knowledge base: upload and live progress */}
+          <Card className="bg-card border border-border rounded-lg">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
+                  <FileText className="h-4 w-4 text-primary" />
+                </div>
+                {t('settings.knowledgeBase')}
+              </CardTitle>
+              <CardDescription>
+                {t('settings.knowledgeBaseDescription')}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <DocumentManager />
             </CardContent>
           </Card>
         </TabsContent>

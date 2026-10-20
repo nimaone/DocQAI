@@ -416,7 +416,17 @@
     "llamaCppModelLoaded": "Model {{model}} loaded into memory",
     "llamaCppModelUnloaded": "Model {{model}} unloaded from memory",
     "modelSwitchedToMemory": "Model {{model}} loaded into memory, the previous one left it",
-    "modelsClickHint": "Clicking a model loads it into memory right away and frees the model that was loaded before."
+    "modelsClickHint": "Clicking a model loads it into memory right away and frees the model that was loaded before.",
+    "documentsTitle": "Knowledge base documents",
+    "knowledgeBase": "Knowledge base",
+    "knowledgeBaseDescription": "Upload the documents here and watch their processing live",
+    "chunkSettingsHint": "The chunk size and overlap only apply to documents that are processed from now on. Use \"Re-process all\" to apply the new settings to the existing documents.",
+    "reprocessAll": "Re-process all",
+    "reprocessAllTitle": "Re-process all documents?",
+    "reprocessAllDescription": "Every document is chunked and embedded again. Depending on the size of the library this can take a while.",
+    "reprocessAllStarted": "Re-processing of all documents started",
+    "reprocessAllPartial": "{{count}} documents could not be processed",
+    "refreshDocuments": "Refresh the document list"
   },
   "upload": {
     "title": "Upload Documents",

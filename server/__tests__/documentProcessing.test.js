@@ -1,0 +1,124 @@
+const request = require('supertest');
+
+jest.setTimeout(30000);
+
+let app;
+let authHeader = {};
+
+beforeAll(async () => {
+  process.env.NODE_ENV = 'test';
+  process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret';
+  delete require.cache[require.resolve('../server')];
+  app = require('../server');
+  const { initDb } = require('../db/sqlite');
+  await initDb();
+  await require('../routes/settingsRoutes').initSettings();
+  const unique = 'docproc_' + Date.now();
+  const reg = await request(app).post('/api/auth/register').send({ username: unique, password: 'testpass123' });
+  authHeader = { Authorization: 'Bearer ' + reg.body.token };
+});
+
+describe('Chunking', () => {
+  const { splitIntoChunks } = require('../services/documentService');
+
+  test('every chunk stays under the limit', () => {
+    const text = 'This is a sentence about the pipeline. '.repeat(120);
+    const chunks = splitIntoChunks(text, { chunkSize: 300, chunkOverlap: 50 });
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const chunk of chunks) {
+      expect(chunk.content.length).toBeLessThanOrEqual(300);
+    }
+  });
+
+  test('a sentence longer than the limit is cut on word boundaries', () => {
+    const words = Array.from({ length: 200 }, (_, i) => `word${i}`);
+    const chunks = splitIntoChunks(words.join(' '), { chunkSize: 200, chunkOverlap: 40 });
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const chunk of chunks) {
+      expect(chunk.content.length).toBeLessThanOrEqual(200);
+      // No chunk starts or ends in the middle of a word.
+      expect(chunk.content).toMatch(/^word\d+/);
+      expect(chunk.content).toMatch(/word\d+$/);
+    }
+  });
+
+  test('the chunks keep their order and the overlap starts on a word', () => {
+    const text = 'Alpha beta gamma delta. Epsilon zeta eta theta. Iota kappa lambda mu.';
+    const chunks = splitIntoChunks(text, { chunkSize: 40, chunkOverlap: 12 });
+    expect(chunks.length).toBeGreaterThan(1);
+    chunks.forEach((chunk, index) => expect(chunk.chunkIndex).toBe(index));
+    // The overlap repeats the tail of the previous chunk — on a word boundary.
+    const first = chunks[1].content.split(' ')[0].replace(/[.,;:]+$/, '');
+    expect(first).not.toBe('');
+    expect(new RegExp(`\\b${first}\\b`).test(text)).toBe(true);
+  });
+
+  test('empty text produces no chunks', () => {
+    expect(splitIntoChunks('   \n  ', { chunkSize: 200, chunkOverlap: 20 })).toEqual([]);
+  });
+});
+
+describe('Document processing', () => {
+  const { DocumentChunkRepo } = require('../sqlite_repos/documentChunks');
+
+  const uploadText = async (text, name = 'sample.txt') => {
+    const res = await request(app)
+      .post('/api/documents/upload')
+      .set(authHeader)
+      .attach('document', Buffer.from(text, 'utf8'), name);
+    expect(res.status).toBe(202);
+    return res.body.document._id;
+  };
+
+  const waitFor = async (id) => {
+    const start = Date.now();
+    while (Date.now() - start < 15000) {
+      const res = await request(app).get(`/api/documents/${id}`).set(authHeader);
+      if (res.body.document && res.body.document.status !== 'processing') return res.body.document;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    throw new Error('The document was not processed in time');
+  };
+
+  test('a document is chunked and every chunk gets its embedding', async () => {
+    const text = 'Sentence number one about indexing. Sentence number two about retrieval. '
+      + 'Sentence number three about the pipeline. '.repeat(20);
+    const id = await uploadText(text, 'pipeline.txt');
+    const doc = await waitFor(id);
+    expect(doc.status).toBe('processed');
+    expect(doc.chunks).toBeGreaterThan(0);
+    expect(doc.processingProgress).toBe(100);
+
+    const chunks = await DocumentChunkRepo.listByDocumentId(id);
+    expect(chunks.length).toBe(doc.chunks);
+    for (const chunk of chunks) {
+      expect(Array.isArray(chunk.embedding)).toBe(true);
+      expect(chunk.embedding.length).toBeGreaterThan(0);
+    }
+  });
+
+  test('re-processing replaces the chunks instead of duplicating them', async () => {
+    const id = await uploadText('One. Two. Three. Four. Five.', 'reprocess.txt');
+    await waitFor(id);
+    const before = await DocumentChunkRepo.listByDocumentId(id);
+
+    const reprocess = await request(app).post(`/api/documents/${id}/reprocess`).set(authHeader);
+    expect(reprocess.status).toBe(202);
+    await waitFor(id);
+    const after = await DocumentChunkRepo.listByDocumentId(id);
+
+    expect(after.length).toBe(before.length);
+    expect(await DocumentChunkRepo.listByDocumentId(id)).toHaveLength(after.length);
+  });
+
+  test('the same document is never processed twice at the same time', async () => {
+    const DocumentService = require('../services/documentService');
+    const id = await uploadText('Guard test. Another sentence.', 'guard.txt');
+    await waitFor(id);
+    const [a, b] = await Promise.all([
+      DocumentService.processDocument(id),
+      DocumentService.processDocument(id),
+    ]);
+    expect(a).toBe(b);
+  });
+});

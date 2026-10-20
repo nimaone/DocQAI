@@ -134,15 +134,17 @@ class ChatService {
           try {
             const toEmbed = missing.map(({ c }) => c.content);
             const vectors = await EmbeddingService.embedTexts(toEmbed);
+            const entries = [];
             for (let i = 0; i < missing.length; i++) {
               const { c, idx } = missing[i];
               const v = vectors[i];
               if (Array.isArray(v)) {
                 chunks[idx].embedding = v;
-                // Persist for future queries
-                await DocumentChunkRepo.updateEmbeddingById(c.id, v);
+                // Persist for future queries (one write pass for all of them)
+                entries.push({ id: c.id, embedding: v });
               }
             }
+            if (entries.length > 0) await DocumentChunkRepo.updateEmbeddings(entries);
           } catch (e) {
             log.warn({ err: e.message }, 'Embedding chunks failed, some chunks lack vectors');
           }

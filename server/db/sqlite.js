@@ -50,22 +50,70 @@ function all(sql, params = []) {
 }
 
 /**
+ * All write transactions go through ONE queue: SQLite refuses to start a
+ * transaction while another one is open, and a bulk write (the chunks of a
+ * document) must not be interleaved with a delete.
+ */
+let writeChain = Promise.resolve();
+function withWriteLock(fn) {
+  const result = writeChain.then(fn, fn);
+  writeChain = result.then(() => {}, () => {});
+  return result;
+}
+
+/**
  * Run multiple statements inside a single transaction.
  * Rolls back automatically if any step throws.
  */
 async function transaction(steps) {
-  await run('BEGIN TRANSACTION');
-  try {
-    const results = [];
-    for (const step of steps) {
-      results.push(await step());
+  return withWriteLock(async () => {
+    await run('BEGIN TRANSACTION');
+    try {
+      const results = [];
+      for (const step of steps) {
+        results.push(await step());
+      }
+      await run('COMMIT');
+      return results;
+    } catch (err) {
+      await run('ROLLBACK').catch(() => {});
+      throw err;
     }
-    await run('COMMIT');
-    return results;
-  } catch (err) {
-    await run('ROLLBACK').catch(() => {});
-    throw err;
-  }
+  });
+}
+
+/**
+ * Run ONE statement for many rows inside a single transaction.
+ * Writing N chunks one by one cost N round trips and N fsyncs — this is a
+ * single one. All statements go through the queue of the database, so their
+ * order (BEGIN → rows → COMMIT) is guaranteed.
+ * @param {string} sql
+ * @param {Array<any[]>} rows
+ * @returns {Promise<number>} the number of written rows
+ */
+function bulkRun(sql, rows) {
+  return withWriteLock(() => new Promise((resolve, reject) => {
+    if (!Array.isArray(rows) || rows.length === 0) return resolve(0);
+    let error = null;
+    const last = rows.length - 1;
+    db.serialize(() => {
+      db.run('BEGIN TRANSACTION');
+      rows.forEach((params, i) => {
+        db.run(sql, params, (err) => {
+          if (err && !error) error = err;
+          if (i === last) {
+            // The transaction ends here: no other transaction can be open
+            // (the write lock guarantees it), so rolling back is safe.
+            db.run(error ? 'ROLLBACK' : 'COMMIT', (commitErr) => {
+              if (error) reject(error);
+              else if (commitErr) reject(commitErr);
+              else resolve(rows.length);
+            });
+          }
+        });
+      });
+    });
+  }));
 }
 
 async function ensureColumn(table, column, definition) {
@@ -234,6 +282,7 @@ module.exports = {
   run,
   get,
   all,
+  bulkRun,
   transaction,
   initDb,
   generateId,

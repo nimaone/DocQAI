@@ -405,31 +405,68 @@ function chat(prompt, options = {}) {
   });
 }
 
+/** L2 normalize a raw vector so the dot product equals the cosine similarity. */
+function normalizeVector(raw) {
+  const v = Array.from(raw);
+  let norm = 0;
+  for (const x of v) norm += x * x;
+  norm = Math.sqrt(norm) || 1;
+  return v.map((x) => x / norm);
+}
+
 /**
- * Embeddings with the in-process model. Returns null when no embed model is
- * available so callers can fall back to the hash-based vector.
+ * Embed many texts with ONE context.
+ * Creating a context per text dominated the processing time of a document
+ * (a context is a whole llama.cpp session), so the context is created once
+ * and reused for every text of the batch.
+ * @param {string[]} texts
+ * @returns {Promise<Array<number[]|null>>} one vector per text (null on failure)
  */
-function embed(text) {
+function embedBatch(texts) {
+  const list = Array.isArray(texts) ? texts : [texts];
+  if (list.length === 0) return Promise.resolve([]);
   return enqueueEmbed(async () => {
     const model = await getEmbedModel();
-    if (!model) return null;
+    if (!model) return list.map(() => null);
     embedModelCached.refCount += 1;
+    let context = null;
     try {
-      const context = await model.createEmbeddingContext();
-      const embedding = await context.getEmbeddingFor(String(text || ''));
-      const raw = embedding && (Array.isArray(embedding) ? embedding : embedding.vector);
-      if (!Array.isArray(raw) || raw.length === 0) return null;
-      const v = Array.from(raw); // plain number[]
-      // llama.cpp returns raw pooled vectors — L2 normalize so the dot product equals cosine similarity
-      let norm = 0;
-      for (const x of v) norm += x * x;
-      norm = Math.sqrt(norm) || 1;
-      return v.map(x => x / norm);
+      // The context is sized after the longest text of the batch: the default
+      // ("auto") reserves the maximum context of the model, which is slow to
+      // create and to clear for every text.
+      const longest = list.reduce((max, t) => Math.max(max, String(t || '').length), 0);
+      const needed = Math.ceil(longest / 2.5) + 64;
+      const contextSize = Math.max(512, Math.min(model.trainContextSize || 2048, needed));
+      context = await model.createEmbeddingContext({ contextSize, threads: THREADS, batchSize: 512 });
+      const out = [];
+      for (const text of list) {
+        try {
+          const embedding = await context.getEmbeddingFor(String(text || ''));
+          const raw = embedding && (Array.isArray(embedding) ? embedding : embedding.vector);
+          out.push(Array.isArray(raw) && raw.length > 0 ? normalizeVector(raw) : null);
+        } catch (err) {
+          log.warn({ err: err.message }, 'Could not embed one text');
+          out.push(null);
+        }
+      }
+      return out;
     } finally {
+      if (context) {
+        try { await context.dispose(); } catch { /* already disposed */ }
+      }
       // Keep the embedding model warm between requests
       embedModelCached.refCount -= 1;
     }
   });
+}
+
+/**
+ * Embeddings with the in-process model. Returns null when no embed model is
+ * available so callers can fall back to the hash-based vector.
+ */
+async function embed(text) {
+  const [vector] = await embedBatch([text]);
+  return vector || null;
 }
 
 /** Deterministic hashed vector (no external model). Stable across restarts. */
@@ -452,18 +489,13 @@ function hashEmbedding(text, dim = 256) {
   return vec.map(v => v / norm);
 }
 
-async function embedOrFallback(text) {
-  const v = await embed(text);
-  if (Array.isArray(v) && v.length > 0) return v;
-  return hashEmbedding(text);
-}
-
 async function embedTexts(texts) {
-  const out = [];
-  for (const t of texts) {
-    out.push(await embedOrFallback(t));
-  }
-  return out;
+  const list = Array.isArray(texts) ? texts : [];
+  if (list.length === 0) return [];
+  const vectors = await embedBatch(list);
+  // A text that the model could not embed falls back to the hash vector, so
+  // every chunk keeps a usable vector.
+  return vectors.map((v, i) => (Array.isArray(v) && v.length > 0 ? v : hashEmbedding(list[i])));
 }
 
 function finalizeEmbeddingCache() {

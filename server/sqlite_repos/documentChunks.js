@@ -1,8 +1,21 @@
-const { run, all, generateId } = require('../db/sqlite');
+const { run, all, bulkRun, generateId } = require('../db/sqlite');
 const EmbeddingService = require('../services/embeddingService');
 
 const encode = EmbeddingService.encodeEmbedding || null;
 const decode = EmbeddingService.decodeEmbedding || null;
+
+/** Store a vector as a compact BLOB (or NULL when there is no vector). */
+function encodeVector(vector) {
+  if (!vector) return null;
+  if (encode && Array.isArray(vector)) {
+    try {
+      return encode(vector);
+    } catch (e) {
+      return Buffer.from(JSON.stringify(vector));
+    }
+  }
+  return Buffer.from(JSON.stringify(vector));
+}
 
 function decodeRow(row) {
   if (!row) return null;
@@ -36,16 +49,35 @@ function decodeRow(row) {
 }
 
 class DocumentChunkRepo {
+  /**
+   * Insert every chunk of a document in ONE transaction — with the embedding
+   * already attached, so no second write pass is needed.
+   * @returns {Promise<string[]>} the ids of the new chunks (same order)
+   */
   static async insertMany(chunks) {
+    if (!Array.isArray(chunks) || chunks.length === 0) return [];
     const now = new Date().toISOString();
-    for (const c of chunks) {
+    const ids = [];
+    const rows = chunks.map((c) => {
       const id = generateId('chk_');
-      await run(
-        `INSERT INTO document_chunks (id,documentId,content,chunkIndex,metadata,embedding,createdAt,updatedAt)
-         VALUES (?,?,?,?,?,?,?,?)`,
-        [id, c.documentId, c.content, c.chunkIndex, JSON.stringify(c.metadata || {}), null, now, now]
-      );
-    }
+      ids.push(id);
+      return [
+        id,
+        c.documentId,
+        c.content,
+        c.chunkIndex,
+        JSON.stringify(c.metadata || {}),
+        encodeVector(c.embedding),
+        now,
+        now,
+      ];
+    });
+    await bulkRun(
+      `INSERT INTO document_chunks (id,documentId,content,chunkIndex,metadata,embedding,createdAt,updatedAt)
+       VALUES (?,?,?,?,?,?,?,?)`,
+      rows
+    );
+    return ids;
   }
 
   static async listByDocumentId(documentId) {
@@ -84,19 +116,23 @@ class DocumentChunkRepo {
 
   static async updateEmbeddingById(id, embeddingVector) {
     const now = new Date().toISOString();
-    let stored = null;
-    if (encode && Array.isArray(embeddingVector)) {
-      try {
-        stored = encode(embeddingVector);
-      } catch (e) {
-        stored = Buffer.from(JSON.stringify(embeddingVector));
-      }
-    } else {
-      stored = JSON.stringify(embeddingVector);
-    }
     await run(
       `UPDATE document_chunks SET embedding = ?, updatedAt = ? WHERE id = ?`,
-      [stored, now, id]
+      [encodeVector(embeddingVector), now, id]
+    );
+  }
+
+  /**
+   * Write many embeddings in ONE transaction.
+   * @param {Array<{id: string, embedding: number[]}>} entries
+   */
+  static async updateEmbeddings(entries) {
+    if (!Array.isArray(entries) || entries.length === 0) return 0;
+    const now = new Date().toISOString();
+    const rows = entries.map((e) => [encodeVector(e.embedding), now, e.id]);
+    return bulkRun(
+      `UPDATE document_chunks SET embedding = ?, updatedAt = ? WHERE id = ?`,
+      rows
     );
   }
 }

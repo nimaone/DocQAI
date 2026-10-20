@@ -222,14 +222,34 @@ router.get('/:id/chunks', async (req, res) => {
   }
 });
 
+/** Status of one document (used by the upload dialog for the live progress). */
+router.get('/:id', async (req, res) => {
+  try {
+    const document = await DocumentRepo.getById(req.params.id, req.user.id);
+    if (!document) return res.status(404).json({ success: false, message: 'Document not found' });
+    return res.json({ success: true, document: {
+      _id: document.id, name: document.name, type: document.type, size: document.size,
+      uploadedAt: document.createdAt, status: document.status,
+      processingProgress: document.processingProgress, chunks: document.chunks,
+      errorMessage: document.errorMessage
+    } });
+  } catch (error) {
+    log.error({ err: error.message }, 'Error fetching the document');
+    return res.status(500).json({ success: false, message: 'Failed to fetch the document' });
+  }
+});
+
 async function backfillEmbeddings(documentId) {
   const chunks = await DocumentChunkRepo.listByDocumentId(documentId);
   const missing = chunks.filter(c => !Array.isArray(c.embedding) || c.embedding.length === 0);
   if (missing.length > 0) {
     const vectors = await EmbeddingService.embedTexts(missing.map(c => c.content));
+    // One write pass for all the missing vectors.
+    const entries = [];
     for (let i = 0; i < missing.length; i++) {
-      if (vectors[i]) await DocumentChunkRepo.updateEmbeddingById(missing[i].id, vectors[i]);
+      if (Array.isArray(vectors[i])) entries.push({ id: missing[i].id, embedding: vectors[i] });
     }
+    if (entries.length > 0) await DocumentChunkRepo.updateEmbeddings(entries);
   }
   const after = await DocumentChunkRepo.listByDocumentId(documentId);
   const embedded = after.filter(c => Array.isArray(c.embedding) && c.embedding.length > 0);

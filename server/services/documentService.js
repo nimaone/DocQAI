@@ -137,6 +137,55 @@ function enqueueProcess(documentId, runner) {
   });
 }
 
+/** Clean the text before chunking: fewer tokens, no broken lines. */
+function normalizeText(text) {
+  return String(text || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\u00a0/g, ' ')
+    .replace(/[\t ]+/g, ' ')
+    .replace(/ ?\n ?/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** Split into sentences; the punctuation stays with its sentence. */
+function splitSentences(text) {
+  return text
+    .split(/(?<=[.!?؟؛;])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+}
+
+/** Cut a sentence that is longer than the limit into word-aligned pieces. */
+function splitLongSentence(sentence, limit) {
+  if (sentence.length <= limit) return [sentence];
+  const pieces = [];
+  let current = '';
+  for (const word of sentence.split(/\s+/).filter(Boolean)) {
+    if (!current) {
+      current = word;
+      continue;
+    }
+    if (current.length + 1 + word.length <= limit) {
+      current += ' ' + word;
+      continue;
+    }
+    pieces.push(current);
+    current = word;
+  }
+  if (current) pieces.push(current);
+  return pieces;
+}
+
+/** The tail of a chunk, cut on a word boundary (the overlap of the next chunk). */
+function overlapTail(text, overlap) {
+  if (overlap <= 0 || !text) return '';
+  if (text.length <= overlap) return text;
+  const slice = text.slice(-overlap);
+  const space = slice.indexOf(' ');
+  return space === -1 ? slice : slice.slice(space + 1);
+}
+
 async function pumpQueue() {
   if (activeWorkers >= QUEUE_CONCURRENCY) return;
   const job = processQueue.shift();
@@ -200,45 +249,65 @@ class DocumentService {
     }
   }
 
+  /**
+   * Split the text into overlapping chunks.
+   * A chunk never grows over the limit (a single word is the only exception)
+   * and the overlap always starts at a word boundary, so no chunk begins with
+   * half a word.
+   */
   splitIntoChunks(text, options) {
     const opts = options || {};
-    const chunkSize = opts.chunkSize || this.chunkSize;
+    const chunkSize = Math.max(1, opts.chunkSize || this.chunkSize);
     const overlapRaw = opts.chunkOverlap !== undefined ? opts.chunkOverlap : this.chunkOverlap;
     const chunkOverlap = Math.max(0, Math.min(overlapRaw, chunkSize - 1));
-    const rawParts = text.split(/([.!?؟؛\n]+)/);
-    const sentences = [];
-    for (let i = 0; i < rawParts.length; i += 2) {
-      const s = (rawParts[i] || '').trim();
-      if (s.length > 0) sentences.push(s);
-    }
+
+    const normalized = normalizeText(text);
+    const sentences = splitSentences(normalized);
     const chunks = [];
-    let chunkIndex = 0;
-    let current = '';
+    let parts = [];
+    let length = 0;
+
+    const flush = () => {
+      if (!parts.length) return;
+      const content = parts.join(' ').trim();
+      if (content) chunks.push({ content, chunkIndex: chunks.length, metadata: {} });
+      parts = [];
+      length = 0;
+    };
+
     for (const sentence of sentences) {
-      const candidate = current ? current + ' ' + sentence : sentence;
-      if (candidate.length <= chunkSize) {
-        current = candidate;
-      } else {
-        if (current) {
-          chunks.push({ content: current, chunkIndex: chunkIndex++, metadata: {} });
+      for (const piece of splitLongSentence(sentence, chunkSize)) {
+        if (length > 0 && length + 1 + piece.length > chunkSize) {
+          // The tail of the finished chunk becomes the overlap of the next one.
+          const tail = overlapTail(parts.join(' '), chunkOverlap);
+          flush();
+          if (tail && tail.length + 1 + piece.length <= chunkSize) {
+            parts = [tail];
+            length = tail.length;
+          }
         }
-        if (chunkOverlap > 0 && current.length > chunkOverlap) {
-          current = current.slice(-chunkOverlap) + ' ' + sentence;
-          if (current.length > chunkSize) current = sentence;
-        } else {
-          current = sentence;
-        }
+        parts.push(piece);
+        length += (length > 0 ? 1 : 0) + piece.length;
       }
     }
-    if (current) {
-      chunks.push({ content: current, chunkIndex: chunkIndex++, metadata: {} });
-    }
-    log.info('Created ' + chunks.length + ' chunks');
+    flush();
+
+    log.info({ chunks: chunks.length, chars: normalized.length }, 'Created ' + chunks.length + ' chunks');
     return chunks;
   }
 
+  /**
+   * Queue a document for processing. The same document is never processed
+   * twice at the same time: a second call waits for the running job.
+   */
   async processDocument(documentId) {
-    return enqueueProcess(documentId, runPipeline);
+    const running = this._running || (this._running = new Map());
+    if (running.has(documentId)) return running.get(documentId);
+    const job = enqueueProcess(documentId, runPipeline).finally(() => {
+      running.delete(documentId);
+    });
+    running.set(documentId, job);
+    return job;
   }
 
   async deleteDocumentFiles(document) {
@@ -267,24 +336,39 @@ async function runPipeline(documentId) {
     if (s && Number.isInteger(s.chunkOverlap)) chunkOverlap = s.chunkOverlap;
   } catch (e) { /* defaults */ }
   const svc = new DocumentService();
+  // The progress bar follows the real work (batches), not fixed steps.
+  const setProgress = (value) =>
+    DocumentRepo.updateProcessing(documentId, { processingProgress: value }).catch(() => {});
   try {
-    await DocumentRepo.updateProcessing(documentId, { status: 'processing', processingProgress: 10 });
+    await DocumentRepo.updateProcessing(documentId, {
+      status: 'processing', processingProgress: 5, errorMessage: null
+    });
     const text = await svc.extractTextFromFile(document.filePath, document.type);
     if (!text || text.trim().length === 0) throw new Error('Extracted document text is empty');
-    await DocumentRepo.updateProcessing(documentId, { content: text, processingProgress: 50 });
+    await DocumentRepo.updateProcessing(documentId, { content: text, processingProgress: 30 });
+
     const chunks = svc.splitIntoChunks(text, { chunkSize, chunkOverlap });
-    await DocumentRepo.updateProcessing(documentId, { processingProgress: 80 });
-    // Remove any stale chunks first so re-processing is idempotent (no duplicates)
+    if (chunks.length === 0) throw new Error('The document produced no chunks');
+
+    // Embed the chunks in batches (one model call per batch).
+    const vectors = await EmbeddingService.embedTexts(chunks.map((c) => c.content), {
+      onProgress: (done, total) => {
+        const ratio = total > 0 ? done / total : 1;
+        void setProgress(35 + Math.round(ratio * 50));
+      },
+    });
+
+    // One write pass: the chunks and their vectors are stored together.
     await DocumentChunkRepo.deleteByDocumentId(document.id);
-    const chunkDocuments = chunks.map((c) => ({
-      documentId: document.id, content: c.content, chunkIndex: c.chunkIndex, metadata: c.metadata
-    }));
-    await DocumentChunkRepo.insertMany(chunkDocuments);
-    const savedChunks = await DocumentChunkRepo.listByDocumentId(document.id);
-    const vectors = await EmbeddingService.embedTexts(savedChunks.map((c) => c.content));
-    for (let i = 0; i < savedChunks.length; i++) {
-      if (vectors[i]) await DocumentChunkRepo.updateEmbeddingById(savedChunks[i].id, vectors[i]);
-    }
+    await DocumentChunkRepo.insertMany(chunks.map((c, i) => ({
+      documentId: document.id,
+      content: c.content,
+      chunkIndex: c.chunkIndex,
+      metadata: c.metadata,
+      embedding: vectors[i],
+    })));
+    await setProgress(95);
+
     await DocumentRepo.updateProcessing(documentId, {
       status: 'processed', processingProgress: 100, chunks: chunks.length
     });
