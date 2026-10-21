@@ -374,6 +374,39 @@ npm run eval -- --no-dense        # فقط BM25 (بدون مدل امبدینگ)
 | ۲۰۲۶-۱۰-۲۱ | **پراکسی سیستمی برای کلاینت‌های بیرونی** | دسترسی به providerهایی که فقط با پراکسی باز می‌شوند | ۴۰۳ | ۲۰۰ | 🅰️ | ✅ `HTTPS_PROXY` در `.env` + `https-proxy-agent` (کلیدها در مرورگر نیستند) |
 | ۲۰۲۶-۱۰-۲۱ | **رفع باگ زبان پاسخ** (پرسش انگلیسی ⇒ پاسخ فارسی) | answer rate انگلیسی | ۶۱٫۱٪ | **۷۲٫۲٪** | 🅰️ | ✅ خط «زبان پاسخ» کنار خودِ پرسش در پرامپت |
 | ۲۰۲۶-۱۰-۲۱ | **Context Expansion (#1.3)** | answer rate کل | ۷۹٫۶٪ | ۷۴٫۱٪ | 🅰️ | 🟡 تفاوتی دیده نشد؛ یک پرسش (fa-036) ۹۰۶ ثانیه timeout شد و degraded شد. **نیازمند تکرار با مدل سبک‌تر** — نه قضاوت قطعی. پیش‌فرض خاموش ماند |
+| ۲۰۲۶-۱۰-۲۱ | **سوییچ پراکسی در رابط کاربری** | دسترسی به providerهایی که فقط با پراکسی باز می‌شوند | فقط `.env` | سوییچ + آدرس + تست | 🅰️ | ✅ OpenRouter بدون پراکسی ۴۰۳ می‌دهد، با پراکسی ۲۰۰؛ Bynara بدون پراکسی ۲۰۰ |
+
+### اجرای نیمه‌کارهٔ ۲۰۲۶-۱۰-۲۱ با `liquid/lfm-2.5-2.6b:free` (ادامهٔ کار = فردا)
+
+اجرای کامل (OFF/ON با ۳ تکرار) به‌خاطر **سقف روزانهٔ مدل‌های رایگان OpenRouter** (`free-models-per-day`) متوقف شد:
+بدون اعتبار روی اکانت، OpenRouter برای مدل‌های `:free` فقط **۵۰ درخواست در روز** می‌دهد. یک اجرای کامل ۶۰ پرسشی حتی با ۱ تکرار از این سقف رد نمی‌شود.
+(پیام خطا: `429 Rate limit exceeded: free-models-per-day. Add 10 credits to unlock 1000 free model requests per day`.)
+
+**آنچه در این مسیر درست شد** (به‌جای چند ساعت اتلاف وقت):
+
+| مشکل | اصلاح |
+|---|---|
+| خطای ۴۲۹ سه بار با مکث تکرار می‌شد (≈۱۲ ثانیه اتلاف برای هر پرسش) | `isPermanentError()`: خطای غیرقابل بهبود (سقف روزانه، کلید اشتباه، ۴۰۳) بلافاصله throw می‌شود |
+| مدل remote به فایل محلی fallback می‌کرد (`Local model file not found: custom:openrouter:...`) | fallback محلی فقط برای `ollama`/`llamacpp` |
+| خطای provider به «پاسخ degraded» تبدیل می‌شد و eval آن را خطا نمی‌دید | `providerError` به همراه پاسخ برمی‌گردد؛ eval آن را خطا می‌شمارد و بعد از ۳ خطای پیاپی اجرا را **متوقف** می‌کند (خروجی `exit 2` + دلیل در گزارش) |
+| ۴ ساعت انتظار برای ۱۸۰ پرسش | `--concurrency 4`: پرسش‌ها هم‌زمان پرسیده می‌شوند (مدل‌های رایگان کند هستند) |
+
+**فردا، با همان پروتکل:**
+
+```bash
+cd server
+# A: خط پایه (Context Expansion خاموش) — ۳ تکرار
+node scripts/eval.js --full --repeat 3 --concurrency 4 --context-expansion off --out evallfm_off.json
+# B: با Context Expansion — ۳ تکرار
+node scripts/eval.js --full --repeat 3 --concurrency 4 --context-expansion on  --out evallfm_on.json
+# C: Query Decomposition — ۱ تکرار
+node scripts/eval.js --full --repeat 1 --concurrency 4 --decomposition on --context-expansion off --out evallfm_decomp.json
+# D: فقط BM25 (بدون dense) — بازیابی، بدون مدل
+node scripts/eval.js --no-dense --out evallfm_bm25.json
+```
+
+پیش‌شرط: **۱۰ دلار اعتبار به اکانت OpenRouter** (سقف را از ۵۰ به ۱۰۰۰ درخواست در روز می‌برد) یا صبر تا ریست روزانهٔ ۰۰:۰۰ UTC.
+بدون آن، `nemotron-3.5-lightning-free` روی Bynara هم جواب نداد (`502`) و مدل‌های دیگر Bynara بسیار کند بودند (۲۷–۷۶ ثانیه برای یک پرسش).
 
 ### باگ‌هایی که خودِ ابزارِ سنجش پیدا کرد
 
