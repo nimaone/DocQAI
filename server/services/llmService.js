@@ -18,44 +18,90 @@ let anthropicClient = null;
 // One client per base URL + key for the custom (OpenAI compatible) provider
 const customClients = new Map();
 
+/**
+ * The proxy of the machine (HTTPS_PROXY / HTTP_PROXY). Some providers are
+ * only reachable through it, so every client that goes to the internet gets
+ * the agent.
+ */
+function proxyAgentOptions() {
+  const proxyUrl = String(process.env.HTTPS_PROXY || process.env.HTTP_PROXY || '').trim();
+  if (!proxyUrl) return {};
+  try {
+    const { HttpsProxyAgent } = require('https-proxy-agent');
+    const agent = new HttpsProxyAgent(proxyUrl);
+    return { httpAgent: agent, httpsAgent: agent };
+  } catch (error) {
+    log.warn({ err: error.message }, 'The proxy agent is not available');
+    return {};
+  }
+}
+
 function getOpenAIClient() {
   if (!openaiClient && process.env.OPENAI_API_KEY) {
     const OpenAI = require('openai');
     openaiClient = new OpenAI({
       apiKey: process.env.OPENAI_API_KEY,
+      ...proxyAgentOptions(),
     });
   }
   return openaiClient;
 }
 
 /**
- * The custom provider: any endpoint that speaks the OpenAI chat API.
- * The base URL and the key come from the settings (the UI) or from the
- * environment (CUSTOM_API_BASE_URL / CUSTOM_API_KEY).
+ * The custom providers: every endpoint that speaks the OpenAI chat API.
+ * A provider has its own base URL, key and list of models. The configuration
+ * comes from the settings (the UI) or from the environment
+ * (CUSTOM_API_BASE_URL / CUSTOM_API_KEY).
  */
-function getCustomClient() {
-  const { baseUrl, apiKey } = customProviderConfig();
-  if (!baseUrl) throw new Error('Custom provider: no base URL is configured');
-  if (!apiKey) throw new Error('Custom provider: no API key is configured');
-  const key = `${baseUrl}|${apiKey}`;
-  if (!customClients.has(key)) {
-    const OpenAI = require('openai');
-    customClients.set(key, new OpenAI({ apiKey, baseURL: baseUrl }));
-  }
-  return customClients.get(key);
-}
-
-/** The custom provider configuration, from the settings first. */
-function customProviderConfig() {
+function customProviders() {
   let settings = {};
   try {
     const { getSettings } = require('../routes/settingsRoutes');
     settings = (getSettings && getSettings()) || {};
   } catch { /* the settings are not loaded yet */ }
+  const list = Array.isArray(settings.customProviders) ? settings.customProviders : [];
+  if (list.length) return list;
+  // The environment is a provider of its own.
+  const baseUrl = String(process.env.CUSTOM_API_BASE_URL || '').trim();
+  if (!baseUrl) return [];
+  return [{ id: 'env', name: 'Custom (env)', baseUrl, apiKey: String(process.env.CUSTOM_API_KEY || '').trim(), models: [] }];
+}
+
+/** The configuration of one provider (the active one when no id is given). */
+function customProviderConfig(providerId) {
+  let settings = {};
+  try {
+    const { getSettings } = require('../routes/settingsRoutes');
+    settings = (getSettings && getSettings()) || {};
+  } catch { /* the settings are not loaded yet */ }
+  const list = customProviders();
+  const wanted = String(providerId || settings.activeCustomProviderId || '').trim();
+  const provider = (wanted && list.find(p => p.id === wanted)) || list[0] || {};
   return {
-    baseUrl: String(settings.customApiBaseUrl || process.env.CUSTOM_API_BASE_URL || '').trim(),
-    apiKey: String(settings.customApiKey || process.env.CUSTOM_API_KEY || '').trim(),
+    id: provider.id || '',
+    name: provider.name || provider.id || '',
+    baseUrl: String(provider.baseUrl || '').trim(),
+    apiKey: String(provider.apiKey || '').trim(),
+    models: Array.isArray(provider.models) ? provider.models : [],
   };
+}
+
+/**
+ * The name of a model of a custom provider: "custom:<providerId>:<model>".
+ * The old "custom:<model>" (one provider only) is still understood: the
+ * active provider is used for it.
+ */
+function parseCustomModel(model) {
+  const raw = String(model || '').trim();
+  const hit = raw.match(/^custom\s*:\s*(.+)$/i);
+  const rest = hit ? hit[1].trim() : raw;
+  const list = customProviders();
+  // The id of a provider wins: a model name can contain a colon itself.
+  const provider = list.find(p => p.id && rest.toLowerCase().startsWith(`${p.id.toLowerCase()}:`));
+  if (provider) {
+    return { providerId: provider.id, model: rest.slice(provider.id.length + 1).trim() };
+  }
+  return { providerId: '', model: rest };
 }
 
 /** Drop the clients of a provider that is not used anymore. */
@@ -63,11 +109,25 @@ function clearCustomClient() {
   customClients.clear();
 }
 
+/** The client of a custom provider: one client per base URL + key. */
+function getCustomClient(providerId) {
+  const { baseUrl, apiKey } = customProviderConfig(providerId);
+  if (!baseUrl) throw new Error('Custom provider: no base URL is configured');
+  if (!apiKey) throw new Error('Custom provider: no API key is configured');
+  const key = `${baseUrl}|${apiKey}`;
+  if (!customClients.has(key)) {
+    const OpenAI = require('openai');
+    customClients.set(key, new OpenAI({ apiKey, baseURL: baseUrl, ...proxyAgentOptions() }));
+  }
+  return customClients.get(key);
+}
+
 function getAnthropicClient() {
   if (!anthropicClient && process.env.ANTHROPIC_API_KEY) {
     const Anthropic = require('@anthropic-ai/sdk');
     anthropicClient = new Anthropic({
       apiKey: process.env.ANTHROPIC_API_KEY,
+      ...proxyAgentOptions(),
     });
   }
   return anthropicClient;
@@ -277,7 +337,7 @@ async function sendRequestToOpenAI(model, message, options = {}) {
  * the reasoning in "reasoning_content" and the text in "content".
  */
 async function sendRequestToCustom(model, message, options = {}) {
-  const client = getCustomClient();
+  const client = getCustomClient(options.providerId);
   const params = {
     model,
     messages: [{ role: 'user', content: message }],
@@ -725,8 +785,12 @@ async function sendLLMRequest(provider, model, message, options = {}) {
     switch (requested) {
       case 'openai':
         return await sendRequestToOpenAI(stripPrefix(model), message, options);
-      case 'custom':
-        return await sendRequestToCustom(stripPrefix(model), message, options);
+      case 'custom': {
+        // The name of the model carries the id of the provider:
+        // "custom:<providerId>:<model>".
+        const { providerId, model: customModel } = parseCustomModel(model);
+        return await sendRequestToCustom(customModel, message, { ...options, providerId });
+      }
       case 'anthropic':
         return await sendRequestToAnthropic(stripPrefix(model), message, options);
       case 'ollama':
@@ -766,6 +830,9 @@ module.exports = {
   parseThinking,
   consumeSseStream,
   customProviderConfig,
+  customProviders,
+  parseCustomModel,
+  proxyAgentOptions,
   clearCustomClient,
 };
 

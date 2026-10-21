@@ -508,11 +508,16 @@ function resolveProvider(settings) {
     return { provider, model: remote };
   }
   if (provider === 'custom') {
-    const fromSettings = (settings.customModelName || '').trim();
-    const custom = customFromPrefix
-      ? (raw || 'default')
-      : (fromSettings || (raw && !/^https?:\/\//i.test(raw) ? raw : '') || 'default');
-    return { provider, model: custom };
+    if (customFromPrefix) {
+      // "custom:<providerId>:<model>": the whole name is passed on, so the
+      // provider of the model is known.
+      return { provider, model: `custom:${raw}` };
+    }
+    // No prefix: the first model of the active provider is used.
+    const list = Array.isArray(settings.customProviders) ? settings.customProviders : [];
+    const active = list.find(p => p.id === settings.activeCustomProviderId) || list[0];
+    const model = active ? `custom:${active.id}:${(active.models || [])[0] || 'default'}` : 'custom:default';
+    return { provider, model };
   }
 
   const prefixMatch = raw.match(/^(ollama|openai|anthropic|custom)\s*:\s*(.+)$/i);

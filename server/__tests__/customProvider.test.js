@@ -5,14 +5,16 @@ jest.mock('../services/llmService', () => ({
     if (provider === 'custom') return { answer: `pong from ${model}` };
     return { answer: 'pong' };
   }),
-  customProviderConfig: jest.fn(() => ({ baseUrl: 'https://example.test/v1', apiKey: 'sk-test' })),
+  customProviderConfig: jest.fn(() => ({ id: 'p1', baseUrl: 'https://example.test/v1', apiKey: 'sk-test', models: [] })),
+  customProviders: jest.fn(() => []),
+  parseCustomModel: jest.fn((model) => ({ providerId: '', model })),
   clearCustomClient: jest.fn(),
 }));
 
 const { sendLLMRequest } = require('../services/llmService');
 const { getSettings } = require('../routes/settingsRoutes');
 
-describe('custom provider', () => {
+describe('custom providers', () => {
   beforeEach(() => {
     sendLLMRequest.mockClear();
   });
@@ -25,29 +27,42 @@ describe('custom provider', () => {
   test('the "custom:" prefix of the model name selects the custom provider', async () => {
     getSettings().llmProvider = 'auto';
     getSettings().modelName = 'custom:some-model';
-    getSettings().customModelName = 'some-model';
     const chatService = require('../services/chatService');
     const resolved = chatService.resolveProvider(getSettings());
     expect(resolved.provider).toBe('custom');
-    expect(resolved.model).toBe('some-model');
+    expect(resolved.model).toBe('custom:some-model');
   });
 
-  test('the model of the settings is used when the provider is custom', () => {
+  test('the id of the provider stays in the name of the model', async () => {
+    getSettings().llmProvider = 'auto';
+    getSettings().modelName = 'custom:bynara:minimax-m3.1-flash:free';
+    const chatService = require('../services/chatService');
+    const resolved = chatService.resolveProvider(getSettings());
+    expect(resolved.provider).toBe('custom');
+    expect(resolved.model).toBe('custom:bynara:minimax-m3.1-flash:free');
+  });
+
+  test('the first model of the active provider is used when the name has no prefix', () => {
     const chatService = require('../services/chatService');
     getSettings().llmProvider = 'custom';
-    getSettings().modelName = ''; // no prefix: the setting decides
-    getSettings().customModelName = 'model-from-settings';
+    getSettings().modelName = '';
+    getSettings().customProviders = [{ id: 'bynara', models: ['model-from-settings'] }];
+    getSettings().activeCustomProviderId = 'bynara';
     const resolved = chatService.resolveProvider(getSettings());
     expect(resolved.provider).toBe('custom');
-    expect(resolved.model).toBe('model-from-settings');
+    expect(resolved.model).toBe('custom:bynara:model-from-settings');
   });
 
-  test('the API key is never part of the public settings', () => {
+  test('the API keys of the providers are never part of the public settings', () => {
     const { publicSettingsForTest } = require('../routes/settingsRoutes');
-    getSettings().customApiKey = 'sk-secret';
+    getSettings().customProviders = [
+      { id: 'bynara', name: 'Bynara', baseUrl: 'https://router.bynara.id/v1', apiKey: 'sk-secret', models: ['a'] },
+    ];
     const view = publicSettingsForTest();
-    expect(view.customApiKey).toBeUndefined();
-    expect(view.customApiKeySet).toBe(true);
+    expect(view.customProviders).toHaveLength(1);
+    expect(view.customProviders[0].apiKey).toBeUndefined();
+    expect(view.customProviders[0].apiKeySet).toBe(true);
+    expect(view.customProviders[0].models).toEqual(['a']);
     expect(JSON.stringify(view)).not.toContain('sk-secret');
   });
 });

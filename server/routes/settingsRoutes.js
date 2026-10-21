@@ -48,11 +48,11 @@ const DEFAULT_SETTINGS = {
   // to the context of every source.
   contextExpansion: false,
   contextExpansionWindow: 1,
-  // Custom provider: any endpoint that speaks the OpenAI chat API.
-  // The key never leaves the server (it is not part of the public settings).
-  customApiBaseUrl: '',
-  customApiKey: '',
-  customModelName: '',
+  // Custom providers: any endpoint that speaks the OpenAI chat API.
+  // Every provider has its own base URL, key and list of models. The keys
+  // never leave the server (they are not part of the public settings).
+  customProviders: [],
+  activeCustomProviderId: '',
   storageLocation: 'data',
   systemPrompt: 'You are a helpful assistant that answers questions using ONLY the provided document context.\nRules:\n- Answer in the same language as the question.\n- Base your answer strictly on the Context provided. If the context does not contain the answer, say so explicitly.\n- Cite the sources you used with markers like [Source 1], [Source 2].',
   systemPromptRag: 'You are a helpful assistant that answers questions using ONLY the provided document context.\nRules:\n- Answer in the same language as the question.\n- Base your answer strictly on the Context provided. If the context does not contain the answer, say so explicitly.\n- Cite the sources you used with markers like [Source 1], [Source 2].',
@@ -71,6 +71,81 @@ async function loadSettingsFromDb() {
   } catch (e) {
     log.warn({ err: e.message }, 'Failed to load settings from DB, using defaults');
   }
+  migrateCustomProviders();
+}
+
+/**
+ * The custom providers used to be a single entry (base URL + key). They are a
+ * list now: an old entry becomes the first provider of the list, so nothing
+ * that was configured before is lost.
+ */
+function migrateCustomProviders() {
+  if (!Array.isArray(settings.customProviders)) settings.customProviders = [];
+  // The list of the old single provider.
+  const legacyBaseUrl = String(settings.customApiBaseUrl || '').trim();
+  const legacy = {
+    id: providerIdFromUrl(legacyBaseUrl) || 'custom-1',
+    name: providerNameFromUrl(legacyBaseUrl) || 'Custom',
+    baseUrl: legacyBaseUrl,
+    apiKey: String(settings.customApiKey || '').trim(),
+    models: Array.isArray(settings.customModelAllowlist) ? settings.customModelAllowlist : [],
+  };
+  if (!settings.customProviders.length && legacy.baseUrl) {
+    settings.customProviders = [legacy];
+  }
+  if (!settings.activeCustomProviderId && settings.customProviders.length) {
+    settings.activeCustomProviderId = settings.customProviders[0].id;
+  }
+  // The old model name ("custom:<model>") gets the id of the provider.
+  const modelName = String(settings.modelName || '');
+  if (/^custom\s*:/i.test(modelName) && settings.customProviders.length) {
+    const rest = modelName.slice(modelName.indexOf(':') + 1).trim();
+    const known = settings.customProviders.some(p => rest.toLowerCase().startsWith(`${p.id.toLowerCase()}:`));
+    if (!known) {
+      settings.modelName = `custom:${settings.activeCustomProviderId}:${rest}`;
+    }
+  }
+  // The old fields are not used anymore.
+  delete settings.customApiBaseUrl;
+  delete settings.customApiKey;
+  delete settings.customModelName;
+  delete settings.customModelAllowlist;
+}
+
+/** The id of a provider: the name of the service, e.g. "bynara". */
+function providerIdFromUrl(url) {
+  try {
+    const host = new URL(url).hostname;
+    const parts = host.split('.').filter(Boolean);
+    // The service is the second name of the domain: "router.bynara.id" -> bynara
+    const name = parts.length >= 2 ? parts[parts.length - 2] : parts[0];
+    return String(name || '').toLowerCase().replace(/[^a-z0-9._-]+/g, '-');
+  } catch {
+    return '';
+  }
+}
+
+/** A readable name for a provider: the name of the service. */
+function providerNameFromUrl(url) {
+  try {
+    const host = new URL(url).hostname;
+    const parts = host.split('.').filter(Boolean);
+    const name = parts.length >= 2 ? parts[parts.length - 2] : parts[0];
+    return name ? name.charAt(0).toUpperCase() + name.slice(1) : '';
+  } catch {
+    return '';
+  }
+}
+
+/** The providers without their keys: this is what the browser may see. */
+function publicCustomProviders() {
+  return (settings.customProviders || []).map((p) => ({
+    id: p.id,
+    name: p.name || p.id,
+    baseUrl: p.baseUrl || '',
+    models: Array.isArray(p.models) ? p.models : [],
+    apiKeySet: !!p.apiKey,
+  }));
 }
 
 async function saveSettingsToDb() {
@@ -172,24 +247,9 @@ function validateSetting(key, value) {
       }
       return null;
     }
-    case 'customApiBaseUrl': {
+    case 'activeCustomProviderId': {
       if (typeof value !== 'string') {
-        return 'customApiBaseUrl must be a string';
-      }
-      if (value.trim() && !/^https?:\/\/.+/i.test(value.trim())) {
-        return 'customApiBaseUrl must start with http:// or https://';
-      }
-      return null;
-    }
-    case 'customApiKey': {
-      if (typeof value !== 'string') {
-        return 'customApiKey must be a string';
-      }
-      return null;
-    }
-    case 'customModelName': {
-      if (typeof value !== 'string') {
-        return 'customModelName must be a string';
+        return 'activeCustomProviderId must be a string';
       }
       return null;
     }
@@ -313,9 +373,10 @@ const getSettings = () => settings;
 
 /** The settings payload clients may see (internal bookkeeping stripped). */
 function publicSettings() {
-  const { modelLibrarySeeded, customApiKey, ...rest } = settings;
-  // The key is never sent back: the client only learns whether one is set.
-  return { ...rest, customApiKeySet: !!customApiKey };
+  const { modelLibrarySeeded, ...rest } = settings;
+  // The keys of the custom providers are never sent back: the client only
+  // learns whether one is set.
+  return { ...rest, customProviders: publicCustomProviders() };
 }
 
 // Settings are user-scoped reads; writes require auth to prevent tampering.
@@ -333,11 +394,12 @@ router.put('/', authenticate, async (req, res) => {
     for (const [key, value] of Object.entries(incoming)) {
       // A read-only flag of the public settings: it is not a setting.
       if (key === 'customApiKeySet') continue;
+      // The providers have their own endpoints: their keys must not be
+      // overwritten by the public list.
+      if (key === 'customProviders') continue;
       if (!(key in settings) && !isPromptKey(key)) {
         return res.status(400).json({ success: false, message: `Unknown setting: ${key}` });
       }
-      // An empty key means "keep the stored one" (the UI never receives it).
-      if (key === 'customApiKey' && (value === '' || value === '********')) continue;
       if (isPromptKey(key) && value !== null && value !== undefined && typeof value !== 'string') {
         return res.status(400).json({ success: false, message: `${key} must be a string` });
       }
@@ -372,9 +434,6 @@ router.patch('/:key', authenticate, async (req, res) => {
     const { value } = req.body || {};
     if (value === undefined) {
       return res.status(400).json({ success: false, message: 'Missing value in request body' });
-    }
-    if (key === 'customApiKey' && (value === '' || value === '********')) {
-      return res.status(400).json({ success: false, message: 'An empty API key is not accepted' });
     }
     if (isPromptKey(key) && value !== null && value !== undefined && typeof value !== 'string') {
       return res.status(400).json({ success: false, message: `${key} must be a string` });
@@ -535,33 +594,183 @@ router.post('/switch-local-model', authenticate, async (req, res) => {
   }
 });
 
-/** Test the custom (OpenAI compatible) provider with a tiny request. */
+/**
+ * Test the custom (OpenAI compatible) providers.
+ * Without an id the active provider is used; an address and a key can also be
+ * given to test a provider that is not stored yet.
+ */
 router.post('/test-custom-provider', authenticate, async (req, res) => {
   try {
-    const { baseUrl, apiKey } = req.body || {};
+    const { baseUrl, apiKey, providerId } = req.body || {};
     const { customProviderConfig } = require('../services/llmService');
-    const configured = customProviderConfig();
+    const configured = customProviderConfig(providerId);
 
     const url = String(baseUrl || configured.baseUrl || '').trim();
     const key = String(apiKey || configured.apiKey || '').trim();
     if (!url) {
-      return res.status(400).json({ success: false, message: 'customApiBaseUrl is not set' });
+      return res.status(400).json({ success: false, message: 'The base URL of the provider is not set' });
     }
     if (!key) {
-      return res.status(400).json({ success: false, message: 'customApiKey is not set' });
+      return res.status(400).json({ success: false, message: 'The API key of the provider is not set' });
     }
 
     // The models endpoint is the cheapest way to know that the URL and the
     // key are right.
     const OpenAI = require('openai');
-    const client = new OpenAI({ apiKey: key, baseURL: url });
+    const { proxyAgentOptions } = require('../services/llmService');
+    const client = new OpenAI({ apiKey: key, baseURL: url, ...proxyAgentOptions() });
     const models = await client.models.list();
     const ids = (models && models.data ? models.data : []).map(m => m.id).filter(Boolean);
-    res.json({ success: true, baseUrl: url, models: ids });
+    res.json({ success: true, baseUrl: url, models: ids, added: configured.models || [] });
   } catch (error) {
     log.warn({ err: error.message }, 'Custom provider test failed');
     res.status(502).json({ success: false, message: error.message || 'Could not reach the provider' });
   }
+});
+
+/**
+ * The custom providers: a list of endpoints, each with its own key and its
+ * own list of models. The keys stay on the server.
+ */
+router.get('/custom-providers', authenticate, (req, res) => {
+  res.json({ success: true, providers: publicCustomProviders(), activeProviderId: settings.activeCustomProviderId || '' });
+});
+
+/** Add a provider. The id is generated when it is not given. */
+router.post('/custom-providers', authenticate, async (req, res) => {
+  const body = req.body || {};
+  const baseUrl = String(body.baseUrl || '').trim();
+  if (!baseUrl) {
+    return res.status(400).json({ success: false, message: 'baseUrl is required' });
+  }
+  if (!/^https?:\/\/.+/i.test(baseUrl)) {
+    return res.status(400).json({ success: false, message: 'baseUrl must start with http:// or https://' });
+  }
+  const apiKey = String(body.apiKey || '').trim();
+  if (!apiKey) {
+    return res.status(400).json({ success: false, message: 'apiKey is required' });
+  }
+  const id = String(body.id || '').trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-') || `custom-${(settings.customProviders || []).length + 1}`;
+  if ((settings.customProviders || []).some(p => p.id === id)) {
+    return res.status(409).json({ success: false, message: `A provider with the id "${id}" already exists` });
+  }
+  const provider = {
+    id,
+    name: String(body.name || '').trim() || id,
+    baseUrl,
+    apiKey,
+    models: Array.isArray(body.models) ? body.models.filter(m => typeof m === 'string') : [],
+  };
+  settings.customProviders = [...(settings.customProviders || []), provider];
+  if (!settings.activeCustomProviderId) settings.activeCustomProviderId = id;
+  await saveSettingsToDb();
+  res.json({ success: true, providers: publicCustomProviders(), activeProviderId: settings.activeCustomProviderId });
+});
+
+/** Update a provider: its name, its address, its key and its list of models. */
+router.put('/custom-providers/:id', authenticate, async (req, res) => {
+  const id = String(req.params.id || '');
+  const providers = settings.customProviders || [];
+  const provider = providers.find(p => p.id === id);
+  if (!provider) {
+    return res.status(404).json({ success: false, message: 'Provider not found' });
+  }
+  const body = req.body || {};
+  if (body.name !== undefined) provider.name = String(body.name).trim() || provider.id;
+  if (body.baseUrl !== undefined) {
+    const baseUrl = String(body.baseUrl).trim();
+    if (baseUrl && !/^https?:\/\/.+/i.test(baseUrl)) {
+      return res.status(400).json({ success: false, message: 'baseUrl must start with http:// or https://' });
+    }
+    provider.baseUrl = baseUrl;
+  }
+  // An empty key keeps the stored one: the browser never receives it.
+  if (body.apiKey !== undefined && String(body.apiKey).trim()) provider.apiKey = String(body.apiKey).trim();
+  if (body.models !== undefined) {
+    if (!Array.isArray(body.models) || body.models.some(m => typeof m !== 'string')) {
+      return res.status(400).json({ success: false, message: 'models must be an array of strings' });
+    }
+    provider.models = Array.from(new Set(body.models.map(m => m.trim()).filter(Boolean)));
+  }
+  await saveSettingsToDb();
+  res.json({ success: true, providers: publicCustomProviders(), activeProviderId: settings.activeCustomProviderId });
+});
+
+/** Remove a provider. */
+router.delete('/custom-providers/:id', authenticate, async (req, res) => {
+  const id = String(req.params.id || '');
+  const providers = settings.customProviders || [];
+  if (!providers.some(p => p.id === id)) {
+    return res.status(404).json({ success: false, message: 'Provider not found' });
+  }
+  settings.customProviders = providers.filter(p => p.id !== id);
+  if (settings.activeCustomProviderId === id) {
+    settings.activeCustomProviderId = settings.customProviders.length ? settings.customProviders[0].id : '';
+  }
+  await saveSettingsToDb();
+  res.json({ success: true, providers: publicCustomProviders(), activeProviderId: settings.activeCustomProviderId });
+});
+
+/** The models a provider serves: the cheapest way to know that it works. */
+router.post('/custom-providers/:id/test', authenticate, async (req, res) => {
+  const id = String(req.params.id || '');
+  const provider = (settings.customProviders || []).find(p => p.id === id);
+  if (!provider) {
+    return res.status(404).json({ success: false, message: 'Provider not found' });
+  }
+  try {
+    const OpenAI = require('openai');
+    const { proxyAgentOptions } = require('../services/llmService');
+    const client = new OpenAI({ apiKey: provider.apiKey, baseURL: provider.baseUrl, ...proxyAgentOptions() });
+    const models = await client.models.list();
+    const ids = (models && models.data ? models.data : []).map(m => m.id).filter(Boolean);
+    res.json({ success: true, baseUrl: provider.baseUrl, models: ids, added: provider.models || [] });
+  } catch (error) {
+    log.warn({ err: error.message }, 'Custom provider test failed');
+    res.status(502).json({ success: false, message: error.message || 'Could not reach the provider' });
+  }
+});
+
+/** Test an address and a key that are not stored yet (before adding the provider). */
+router.post('/custom-providers/test', authenticate, async (req, res) => {
+  const body = req.body || {};
+  const baseUrl = String(body.baseUrl || '').trim();
+  const apiKey = String(body.apiKey || '').trim();
+  if (!baseUrl) return res.status(400).json({ success: false, message: 'baseUrl is required' });
+  if (!apiKey) return res.status(400).json({ success: false, message: 'apiKey is required' });
+  try {
+    const OpenAI = require('openai');
+    const { proxyAgentOptions } = require('../services/llmService');
+    const client = new OpenAI({ apiKey, baseURL: baseUrl, ...proxyAgentOptions() });
+    const models = await client.models.list();
+    const ids = (models && models.data ? models.data : []).map(m => m.id).filter(Boolean);
+    res.json({ success: true, baseUrl, models: ids });
+  } catch (error) {
+    log.warn({ err: error.message }, 'Custom provider test failed');
+    res.status(502).json({ success: false, message: error.message || 'Could not reach the provider' });
+  }
+});
+
+/**
+ * Activate a model of a custom provider: it becomes the model of the chat.
+ * The name of the model carries the id of the provider, so the model of every
+ * provider can be used at the same time.
+ */
+router.post('/custom-providers/:id/activate', authenticate, async (req, res) => {
+  const id = String(req.params.id || '');
+  const model = String((req.body || {}).model || '').trim();
+  const provider = (settings.customProviders || []).find(p => p.id === id);
+  if (!provider) {
+    return res.status(404).json({ success: false, message: 'Provider not found' });
+  }
+  if (!model) {
+    return res.status(400).json({ success: false, message: 'model is required' });
+  }
+  settings.activeCustomProviderId = id;
+  settings.modelName = `custom:${id}:${model}`;
+  settings.llmProvider = 'custom';
+  await saveSettingsToDb();
+  res.json({ success: true, modelName: settings.modelName, activeProviderId: id });
 });
 
 /** Models the user added to the library (plus Ollama, when it happens to run). */
