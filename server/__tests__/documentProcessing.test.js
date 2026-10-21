@@ -56,6 +56,65 @@ describe('Chunking', () => {
   test('empty text produces no chunks', () => {
     expect(splitIntoChunks('   \n  ', { chunkSize: 200, chunkOverlap: 20 })).toEqual([]);
   });
+
+  test('Persian text with نیم‌فاصله is split on sentence boundaries', () => {
+    const text = 'این یک سند آزمایشی فارسی است. این سند شامل چند جمله برای تست قطعه‌بندی می‌باشد! '
+      + 'آیا سیستم می‌تواند جملات فارسی را درست جدا کند؟ متن بعدی با نقطه‌ویرگول جدا می‌شود؛ این قسمت بعد از نقطه‌ویرگول است. '
+      + 'می‌شود سیستم را بررسی کرد و نتیجه را گزارش داد. '.repeat(8);
+    const chunks = splitIntoChunks(text, { chunkSize: 300, chunkOverlap: 50 });
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const chunk of chunks) {
+      expect(chunk.content.length).toBeLessThanOrEqual(300);
+      // نیم‌فاصله (U+200C) must survive chunking — it is part of the word.
+      expect(chunk.content).toMatch(/می/);
+    }
+    // No chunk may start with half a word (overlap starts on a word boundary).
+    for (const chunk of chunks) {
+      expect(chunk.content[0]).not.toBe('‌');
+    }
+  });
+
+  test('visual-order RTL runs from broken PDFs are repaired', () => {
+    const { fixReversedRtl } = require('../services/documentService');
+    // Healthy Persian and English text must pass through untouched.
+    const healthy = 'این سند برای ارزیابی قطعه‌بندی متون فارسی تهیه شده است و نتایج را تحلیل می‌کند.';
+    expect(fixReversedRtl(healthy)).toBe(healthy);
+    expect(fixReversedRtl('This is a test document.')).toBe('This is a test document.');
+    // A healthy line with a Latin fragment must not be mangled.
+    const mixed = 'به طور کلی، این پرسشنامه یک ابزار  بسیار منسجم، علمی و حرفهای  برای یک تحقیق کیفی (Qualitative ';
+    expect(fixReversedRtl(mixed)).toBe(mixed);
+    // A garbled run next to a healthy anchor is repaired in place.
+    expect(fixReversedRtl('Research) در حوزه زبانبوچراچ ساسا رب '))
+      .toBe('Research) در حوزه زبان بر اساس چارچوب ');
+  });
+
+  test('a full Persian end-to-end document is chunked', async () => {
+    const text = ('گزارش بررسی سیستم هوش مصنوعی. این سند برای ارزیابی قطعه‌بندی متون فارسی تهیه شده است؛ '
+      + 'شامل جملات کوتاه و بلند می‌باشد. می‌شود نتایج را تحلیل کرد و پیشنهادها را ارائه داد؟ ').repeat(25);
+    const res = await request(app)
+      .post('/api/documents/upload')
+      .set(authHeader)
+      .attach('document', Buffer.from(text, 'utf8'), 'گزارش-فارسی.txt');
+    expect(res.status).toBe(202);
+    const id = res.body.document._id;
+    const start = Date.now();
+    let doc = null;
+    while (Date.now() - start < 15000) {
+      const r = await request(app).get(`/api/documents/${id}`).set(authHeader);
+      if (r.body.document && r.body.document.status !== 'processing') { doc = r.body.document; break; }
+      await new Promise((r2) => setTimeout(r2, 200));
+    }
+    expect(doc).not.toBeNull();
+    expect(doc.status).toBe('processed');
+    expect(doc.chunks).toBeGreaterThan(1);
+    const { DocumentChunkRepo } = require('../sqlite_repos/documentChunks');
+    const chunks = await DocumentChunkRepo.listByDocumentId(id);
+    expect(chunks.length).toBe(doc.chunks);
+    for (const c of chunks) {
+      expect(c.content).toMatch(/[\u0600-\u06FF]/);
+      expect(Array.isArray(c.embedding)).toBe(true);
+    }
+  });
 });
 
 describe('Document processing', () => {

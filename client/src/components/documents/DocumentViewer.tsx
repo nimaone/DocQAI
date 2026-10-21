@@ -179,7 +179,7 @@ export function DocumentViewer({ document, onClose, highlight }: DocumentViewerP
                 {activeTab === "content" ? (
                   <div className="rounded-lg bg-muted p-4">
                     {content ? (
-                      <p className="whitespace-pre-wrap text-sm leading-7">{content}</p>
+                      <p dir="auto" className="whitespace-pre-wrap text-sm leading-7">{content}</p>
                     ) : (
                       <p className="py-8 text-center text-muted-foreground">
                         {t('documents.noContent')}
@@ -217,7 +217,7 @@ export function DocumentViewer({ document, onClose, highlight }: DocumentViewerP
                             </CardTitle>
                           </CardHeader>
                           <CardContent>
-                            <p className="line-clamp-4 text-sm text-muted-foreground">
+                            <p dir="auto" className="line-clamp-4 text-sm text-muted-foreground">
                               {chunk.content}
                             </p>
                           </CardContent>

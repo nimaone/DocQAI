@@ -17,6 +17,19 @@ client/dist/
 models/
 
 # llama.cpp server binaries
+
+# ZWNJ build/probe/temp files
+server/probe-*.js
+server/*-fn.txt
+server/*.out
+server/build-fa-*.js
+server/mine-zwnj-corpus.js
+server/validate-*.js
+server/verify-fa.js
+server/words.sql
+server/lib-pairs.json
+server/hs*.txt
+
 llama-server/
 
 # Local UI review screenshots (generated while iterating on the interface)

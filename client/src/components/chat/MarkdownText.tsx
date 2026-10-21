@@ -217,7 +217,7 @@ export function MarkdownText({ text, className }: MarkdownTextProps) {
   const blocks = useMemo(() => parseBlocks(text), [text])
 
   return (
-    <div className={cn("space-y-2.5 text-sm leading-7", className)}>
+    <div dir="auto" className={cn("space-y-2.5 text-sm leading-7", className)}>
       {blocks.map((block, index) => {
         switch (block.type) {
           case "p":

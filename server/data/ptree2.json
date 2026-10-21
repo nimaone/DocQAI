@@ -1,0 +1,280 @@
+{
+  "sha": "b8023697ff2597955b9947397f3a48468565868b",
+  "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/trees/b8023697ff2597955b9947397f3a48468565868b",
+  "tree": [
+    {
+      "path": ".gitignore",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a97b143fd7c0f3e0036ec7e0fb5b2aec66b8f035",
+      "size": 753,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/a97b143fd7c0f3e0036ec7e0fb5b2aec66b8f035"
+    },
+    {
+      "path": ".idea",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "bd3f5930bf3e477f5981a78f2379a162cd493555",
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/trees/bd3f5930bf3e477f5981a78f2379a162cd493555"
+    },
+    {
+      "path": ".idea/.gitignore",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "13566b81b018ad684f3a35fee301741b2734c8f4",
+      "size": 176,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/13566b81b018ad684f3a35fee301741b2734c8f4"
+    },
+    {
+      "path": "EF.tex",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "b5c47e087ed5c8632c0bb760230b70e94564d860",
+      "size": 6691,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/b5c47e087ed5c8632c0bb760230b70e94564d860"
+    },
+    {
+      "path": "FE.tex",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "a46e6da9beacd49b8c6b81efa0b73be91eb4f10e",
+      "size": 5590,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/a46e6da9beacd49b8c6b81efa0b73be91eb4f10e"
+    },
+    {
+      "path": "README.md",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "4e4182096c5887a9bb762bb83aa38fedfb506a58",
+      "size": 1540,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/4e4182096c5887a9bb762bb83aa38fedfb506a58"
+    },
+    {
+      "path": "_e2p.csv",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "9920de378af35192fa7ffebfc7e9b094495d1f7e",
+      "size": 3149,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/9920de378af35192fa7ffebfc7e9b094495d1f7e"
+    },
+    {
+      "path": "_p2e.csv",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "c68a79693e970d079678b7e194cbb3abf2472214",
+      "size": 3149,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/c68a79693e970d079678b7e194cbb3abf2472214"
+    },
+    {
+      "path": "buildDataset.py",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "897e70f4e05999e5d95881f47af4a8cf52ab6cd5",
+      "size": 1599,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/897e70f4e05999e5d95881f47af4a8cf52ab6cd5"
+    },
+    {
+      "path": "corpus",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "090235a6f7fe54f9c7cc99f01bb59f1e93bd926a",
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/trees/090235a6f7fe54f9c7cc99f01bb59f1e93bd926a"
+    },
+    {
+      "path": "corpus/__init__.py",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "1139df31707778acf24f19ac8b48480712f87628",
+      "size": 108,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/1139df31707778acf24f19ac8b48480712f87628"
+    },
+    {
+      "path": "corpus/_filenames.csv",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "224007a78163a30d4634c4a64fd8a53f9c309f1b",
+      "size": 648,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/224007a78163a30d4634c4a64fd8a53f9c309f1b"
+    },
+    {
+      "path": "corpus/bijankhan",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "1833b83fd7f576505be6ef850586406a5c0ed5ca",
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/trees/1833b83fd7f576505be6ef850586406a5c0ed5ca"
+    },
+    {
+      "path": "corpus/bijankhan/raw",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "27c77b2e4f96dd41cd444f798410a31bbb970a7a",
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/trees/27c77b2e4f96dd41cd444f798410a31bbb970a7a"
+    },
+    {
+      "path": "corpus/bijankhan/raw/plain",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+    },
+    {
+      "path": "corpus/bijankhan_sents_raw.txt",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "cfe7e9b7e087bd203aa26f6767e4147dcc33751e",
+      "size": 22465802,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/cfe7e9b7e087bd203aa26f6767e4147dcc33751e"
+    },
+    {
+      "path": "corpus/bijankhan_sents_tok.txt",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "a87538d471beb710a18fef1dc4182723f51855b1",
+      "size": 22622879,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/a87538d471beb710a18fef1dc4182723f51855b1"
+    },
+    {
+      "path": "corpus/bijankhan_whole_raw.txt",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "b8a2ee0ea217d22cd5f04d089ca39c7f3fd1b318",
+      "size": 22376659,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/b8a2ee0ea217d22cd5f04d089ca39c7f3fd1b318"
+    },
+    {
+      "path": "corpus/bijankhan_whole_tok.txt",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "8a1274a5e3242a7aca2cf8e2746bbd8fc56ade08",
+      "size": 22622878,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/8a1274a5e3242a7aca2cf8e2746bbd8fc56ade08"
+    },
+    {
+      "path": "corpus/builder.py",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "30cd12485c398bfe4b5baf1743633f2888c628b0",
+      "size": 10986,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/30cd12485c398bfe4b5baf1743633f2888c628b0"
+    },
+    {
+      "path": "corpus/handler.py",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "7958af4725188d1a8c74f8df789e84a151f8576b",
+      "size": 4174,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/7958af4725188d1a8c74f8df789e84a151f8576b"
+    },
+    {
+      "path": "corpus/loader.py",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "f36015fff3871ac519e6155ecb3789e43b38a5bb",
+      "size": 6012,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/f36015fff3871ac519e6155ecb3789e43b38a5bb"
+    },
+    {
+      "path": "corpus/peykareh",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "1833b83fd7f576505be6ef850586406a5c0ed5ca",
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/trees/1833b83fd7f576505be6ef850586406a5c0ed5ca"
+    },
+    {
+      "path": "corpus/peykareh/raw",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "27c77b2e4f96dd41cd444f798410a31bbb970a7a",
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/trees/27c77b2e4f96dd41cd444f798410a31bbb970a7a"
+    },
+    {
+      "path": "corpus/peykareh/raw/plain",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+    },
+    {
+      "path": "corpus/type.py",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "b2497c33bfad29876eb68f26f76dcef4babf6dc0",
+      "size": 377,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/b2497c33bfad29876eb68f26f76dcef4babf6dc0"
+    },
+    {
+      "path": "corrector.py",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "f39db1e5bffc17e9c692beb069a8cf78a4cde585",
+      "size": 3961,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/f39db1e5bffc17e9c692beb069a8cf78a4cde585"
+    },
+    {
+      "path": "dataset_util.py",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "53ea0e8cf863aad6d059a96aeffda032daf74b2f",
+      "size": 8789,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/53ea0e8cf863aad6d059a96aeffda032daf74b2f"
+    },
+    {
+      "path": "dictionary_builder.ipynb",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "2d600bbcff35c1d65b036e89862adcdb7ba15667",
+      "size": 16046,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/2d600bbcff35c1d65b036e89862adcdb7ba15667"
+    },
+    {
+      "path": "footnotes.csv",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "54288c697c277f1dc6af6438366b27e7bc862941",
+      "size": 3149,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/54288c697c277f1dc6af6438366b27e7bc862941"
+    },
+    {
+      "path": "labeler",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "8ef98fdfea96e6a6bafc36cc1286880cf5d0b191",
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/trees/8ef98fdfea96e6a6bafc36cc1286880cf5d0b191"
+    },
+    {
+      "path": "labeler/__init__.py",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "063db5bf0eb7ca8a74bf2d5c23c854f5fb6269b1",
+      "size": 98,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/063db5bf0eb7ca8a74bf2d5c23c854f5fb6269b1"
+    },
+    {
+      "path": "labeler/label_evaluator.py",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "7f961183126cd664bf0e8308f7d17c1e8d845f3d",
+      "size": 5936,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/7f961183126cd664bf0e8308f7d17c1e8d845f3d"
+    },
+    {
+      "path": "labeler/labeler.py",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "1c545b5afa3ec5a1d519beed1fda06c9d0b13359",
+      "size": 8578,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/1c545b5afa3ec5a1d519beed1fda06c9d0b13359"
+    },
+    {
+      "path": "latexsource.tex",
+      "mode": "100755",
+      "type": "blob",
+      "sha": "734327c326bcdb8ec42d8f79dd5ac156ee512341",
+      "size": 117079,
+      "url": "https://api.github.com/repos/MatinEbrahimkhani/PerSpaCor_components/git/blobs/734327c326bcdb8ec42d8f79dd5ac156ee512341"
+    }
+  ],
+  "truncated": false
+}
