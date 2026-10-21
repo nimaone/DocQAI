@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "createdAt": "2026-10-21",
   "corpus": {
     "doc_adcd4e4092344cae8d1b6ce1f93bf19c": "جزوه.docx (فارسی، ۴۰ چانک، اقتصاد پول و بانکداری)",
@@ -12,72 +12,1340 @@
     "دسته‌ها: single-hop (یک منبع)، multi-hop (دو منبع، دو بخش پرسش)، comparative (دو منبع برای مقایسه)، negative (پاسخ در اسناد نیست).",
     "پرسش‌های negative در ارزیابی فقط-بازیابی نادیده گرفته می‌شوند (بازیابی همیشه چیزی برمی‌گرداند)؛ سنجش آن‌ها نیازمند تولید پاسخ است (حالت --full).",
     "پرسش‌ها عمداً به زبان طبیعی و بدون کپی‌کردن عین متن سند نوشته شده‌اند.",
-    "v2: ۱۲ پرسش multi-hop و ۸ پرسش comparative اضافه/تبدیل شد تا تفاوت static و agentic قابل‌سنجش باشد."
+    "v2: ۱۲ پرسش multi-hop و ۸ پرسش comparative اضافه/تبدیل شد تا تفاوت static و agentic قابل‌سنجش باشد.",
+    "answerTerms: گروه‌هایی از عبارت‌های قابل‌قبول؛ پاسخ باید از هر گروه دست‌کم یک عبارت را داشته باشد تا درست شمرده شود."
   ],
   "questions": [
-    { "id": "fa-001", "language": "fa", "category": "multi-hop", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "معایب پول فلزی چه بودند و نظام پولی کالایی بر چه توافقی بنا شده بود؟", "expectedSources": ["chk_afecfc60b1564714b2176d7fb0790de2", "chk_1d224b1b80ff461686857e932d0d380b"] },
-    { "id": "fa-002", "language": "fa", "category": "multi-hop", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "نخستین بانک ایران («بانک جدید شرق») در چه سالی و کجا تأسیس شد و نخستین بانک ایرانی («بانک سپه») در چه سالی آمد؟", "expectedSources": ["chk_021b8e4b8f4d4744b59a54b7747550aa", "chk_6696bfdf62b9403d914f27512331e457"] },
-    { "id": "fa-003", "language": "fa", "category": "single-hop", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "بانک جدید شرق ایرانی بود یا نه؟", "expectedSources": ["chk_021b8e4b8f4d4744b59a54b7747550aa"] },
-    { "id": "fa-004", "language": "fa", "category": "comparative", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "تفاوت بانکداری ربوی و بانکداری بدون ربا در نوع سپرده‌ها و در حساسیت بانک به محل خرج وام‌ها در چیست؟", "expectedSources": ["chk_c3fd7ba408c7464b873c3db4fc743d37", "chk_197c26eaa8c64f168fa1523cd30dcec8"] },
-    { "id": "fa-005", "language": "fa", "category": "multi-hop", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "پول تحریری (بانکی) چیست و مزارعه چگونه تعریف می‌شود؟", "expectedSources": ["chk_977f129021504f109bfe672faa5f30b4", "chk_2f4e1d0ac839417e9689d756ad911c28"] },
-    { "id": "fa-006", "language": "fa", "category": "multi-hop", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "رابطهٔ ΔD و ΔL چیست و هر کدام به کدام‌یک از نرخ‌های rr و cu گره خورده‌اند؟", "expectedSources": ["chk_7cabe69edd5544e3b491335b152e6c5d", "chk_68b3a57f805f41e9a40a27ac2bb005b7"] },
-    { "id": "fa-007", "language": "fa", "category": "single-hop", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "نرخ ذخیرهٔ قانونی (rr) را تعریف کنید.", "expectedSources": ["chk_e149fc2e155841ae93cb96b4eace22f2"] },
-    { "id": "fa-008", "language": "fa", "category": "single-hop", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "مشارکت مدنی با بانک یعنی چه؟", "expectedSources": ["chk_2a1f74dad3494afaadc45e4ffe92d558"] },
-    { "id": "fa-009", "language": "fa", "category": "single-hop", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "سیستم انتقال وجوه چه خدماتی به مشتری ارائه می‌دهد و پایانهٔ فروش (POS) چیست؟", "expectedSources": ["chk_916bdf72cc5e4627ad07ffea6f0689c2"] },
-    { "id": "fa-010", "language": "fa", "category": "comparative", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "سیستم دو فلزی (طلا و نقره) چه نسبتی را الزام می‌کرد و سیستم یک فلزی (نقره) چه معایبی داشت؟", "expectedSources": ["chk_3abdf7b8c8c946eeaf85e56b5a108feb", "chk_afecfc60b1564714b2176d7fb0790de2"] },
-    { "id": "fa-011", "language": "fa", "category": "single-hop", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "ربا چیست و انواع معاملی و قرضی آن چه تفاوتی دارند؟", "expectedSources": ["chk_f21eb0d5b7404e2a856e9db087fc3224"] },
-    { "id": "fa-012", "language": "fa", "category": "single-hop", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "کارکرد «پول به عنوان وسیلهٔ پرداخت‌های آتی» یعنی چه؟", "expectedSources": ["chk_18f4ef0392ff4ad8a46f00a7fe59edf9"] },
-    { "id": "fa-013", "language": "fa", "category": "multi-hop", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "سود سپردهٔ جاری (دیداری) چگونه است و سپردهٔ مدت‌دار (سرمایه‌گذاری) چه ویژگی‌ای دارد؟", "expectedSources": ["chk_c4b379005bf04db6af71225dea05dafe", "chk_e319e5b3570b4ae9ba3408223e785ca2"] },
-    { "id": "fa-014", "language": "fa", "category": "single-hop", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "سوئیفت چیست و در چه سطحی از شبکهٔ بانکی کار می‌کند؟", "expectedSources": ["chk_57689a454fb04ac194fe991c2a88e830"] },
-    { "id": "fa-015", "language": "fa", "category": "single-hop", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "معاملات سلف (پیش‌خرید و پیش‌فروش) چیست؟", "expectedSources": ["chk_11c5aca61f024c7dba5bd63ddc19d167"] },
-    { "id": "fa-016", "language": "fa", "category": "single-hop", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "جعاله بیشتر در خرید و تعمیر کدام نوع مسکن استفاده می‌شود؟", "expectedSources": ["chk_90bfc0652623424ca2ff0b24871fd42a"] },
-    { "id": "fa-017", "language": "fa", "category": "single-hop", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "سرمایهٔ بانک از چه محلی تأمین می‌شود و شامل چه اقلامی است؟", "expectedSources": ["chk_138d7f01999b4c64b22532a2aa22eeb7"] },
-    { "id": "fa-018", "language": "fa", "category": "single-hop", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "فصل چهارم دربارهٔ کدام نهاد و ابزارهای آن است؟", "expectedSources": ["chk_0bbc588f9b3b41d28a823d6a57a11598"] },
-    { "id": "fa-019", "language": "fa", "category": "single-hop", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "رابطهٔ m1 با ضریب H چگونه بیان شده است؟", "expectedSources": ["chk_4c9de63c7d554eea883d26ea5a0b961a"] },
-    { "id": "fa-020", "language": "fa", "category": "multi-hop", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "ضریب H (ضریب تکاثر حجم پول) با چه متغیرهایی تعریف می‌شود و نسبت سکه و اسکناس به سپرده (cu) چه اثری بر حجم پول دارد؟", "expectedSources": ["chk_4c9de63c7d554eea883d26ea5a0b961a", "chk_68b3a57f805f41e9a40a27ac2bb005b7"] },
-    { "id": "fa-021", "language": "fa", "category": "comparative", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "پول نقد (M1) و پایهٔ پولی چه تفاوتی با هم دارند؟", "expectedSources": ["chk_d0d22fce4c524c0b815a455ef10a0bdc", "chk_3d3a0dbb6f4a4395923c5acc3b88e960"] },
-    { "id": "fa-022", "language": "fa", "category": "single-hop", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "اثر خرید طلا و ارز خارجی توسط بانک‌ها بر پایهٔ پولی و طرف مصارف چه اثری دارد؟", "expectedSources": ["chk_87ad0ff4760a4ee9953bfc72e08015b8"] },
-    { "id": "fa-023", "language": "fa", "category": "single-hop", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "مطالبات بانک مرکزی از دولت شامل چه مواردی است؟", "expectedSources": ["chk_417183ad67bd47129c234aeccd370c7c", "chk_99500e7d9b1e43eb85ed9d70fbcb0170"] },
-    { "id": "fa-024", "language": "fa", "category": "single-hop", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "در بانکداری بدون ربا چه محدودیت‌هایی برای بانک وجود دارد؟", "expectedSources": ["chk_197c26eaa8c64f168fa1523cd30dcec8"] },
-
-    { "id": "fa-025", "language": "fa", "category": "multi-hop", "documentIds": ["doc_a6cc56d386524e7580e78fe8211db4e8"], "question": "پرسشنامهٔ مذاکرهٔ هویت بر چه چارچوب نظری‌ای بنا شده و چه ابعادی را می‌سنجد؟", "expectedSources": ["chk_31c175c2e694492d9ae1bf296d77ee25", "chk_f72ea680d9ce426bbe7491baf3039b32"] },
-    { "id": "fa-026", "language": "fa", "category": "single-hop", "documentIds": ["doc_a6cc56d386524e7580e78fe8211db4e8"], "question": "چرا پرسشنامه تأکید دارد که از شرکت‌کننده «مثال» یا «دلیل» بخواهد؟", "expectedSources": ["chk_6d6989b22b1d4950baa7080fcb230d18"] },
-    { "id": "fa-027", "language": "fa", "category": "single-hop", "documentIds": ["doc_a6cc56d386524e7580e78fe8211db4e8"], "question": "برای ترجمهٔ فارسی در مصاحبهٔ شفاهی چه نکته‌ای ذکر شده است؟", "expectedSources": ["chk_3d5891db6ce24d4289046dd9775b52bf"] },
-    { "id": "fa-028", "language": "fa", "category": "single-hop", "documentIds": ["doc_a6cc56d386524e7580e78fe8211db4e8"], "question": "سؤالات جهتدار (Leading Questions) چه مشکلی ایجاد می‌کنند؟", "expectedSources": ["chk_bfe98f5f29a5433a82ace8e2e16cf37d"] },
-    { "id": "fa-029", "language": "fa", "category": "multi-hop", "documentIds": ["doc_a6cc56d386524e7580e78fe8211db4e8"], "question": "چرا ۳۰ کاراکتر مختلف توصیه شده و خطر کلیشه‌سازی در پاسخ هوش مصنوعی چیست؟", "expectedSources": ["chk_2703d3f01b0b481c96e917f00ad02ea3", "chk_f72ea680d9ce426bbe7491baf3039b32"] },
-    { "id": "fa-030", "language": "fa", "category": "single-hop", "documentIds": ["doc_a6cc56d386524e7580e78fe8211db4e8"], "question": "چرا دستورالعمل سیستمی هر کاراکتر به زبان انگلیسی نوشته شده است؟", "expectedSources": ["chk_508a641d3b354136b117fdafa41c4705"] },
-    { "id": "fa-031", "language": "fa", "category": "single-hop", "documentIds": ["doc_a6cc56d386524e7580e78fe8211db4e8"], "question": "کاوه ۲۹ ساله که تنها از واژه‌های فنی و گیمی استفاده می‌کند، نمایندهٔ کدام مفهوم است؟", "expectedSources": ["chk_9d6599e013314cbf8d42e93dd4fe0731", "chk_f9072e0c4e844a82878c5769cbe78fbe"] },
-    { "id": "fa-032", "language": "fa", "category": "single-hop", "documentIds": ["doc_a6cc56d386524e7580e78fe8211db4e8"], "question": "امیرحسین ۳۴ ساله چه شغلی دارد و چرا در کلاس زبان ثبت‌نام کرده است؟", "expectedSources": ["chk_2c30960bd5be4cd4b75ce94f2c14082f", "chk_f4361581e6a64303ab5e565278dbe6ef"] },
-    { "id": "fa-033", "language": "fa", "category": "single-hop", "documentIds": ["doc_a6cc56d386524e7580e78fe8211db4e8"], "question": "دکتر جلالی ۴۰ ساله چه انگیزه‌ای برای حضور در کلاس دارد؟", "expectedSources": ["chk_396d534180b5495c928223d996145f0a", "chk_5653348e20fe4a358340b766dbb31584"] },
-    { "id": "fa-034", "language": "fa", "category": "multi-hop", "documentIds": ["doc_a6cc56d386524e7580e78fe8211db4e8"], "question": "سارا ۱۹ ساله چه انگیزه‌ای برای کلاس زبان دارد و این انگیزه با کدام مفهوم نظری سنجیده می‌شود؟", "expectedSources": ["chk_7f60d264baed4f26af1f9b1a9f60f257", "chk_31c175c2e694492d9ae1bf296d77ee25"] },
-    { "id": "fa-035", "language": "fa", "category": "single-hop", "documentIds": ["doc_a6cc56d386524e7580e78fe8211db4e8"], "question": "کدام بخش برای پاسخ دادن سخت‌ترین بخش پرسشنامه معرفی شده است و چرا؟", "expectedSources": ["chk_62e7716349af464d8b915285b59b6d24"] },
-    { "id": "fa-036", "language": "fa", "category": "multi-hop", "documentIds": ["doc_a6cc56d386524e7580e78fe8211db4e8"], "question": "اگر دانشجویی مثل امیرحسین در کلاس زبان بیگانه به‌نظر برسد، چه واکنشی نشان می‌دهد و این واکنش با کدام مفهوم سنجیده می‌شود؟", "expectedSources": ["chk_d0d7d8e088c44ec5bdec0843b1fff47d", "chk_2c30960bd5be4cd4b75ce94f2c14082f"] },
-
-    { "id": "en-037", "language": "en", "category": "comparative", "documentIds": ["doc_7wybdy7sdfgme6cqysk"], "question": "How do DSM-5 and ICD-11 differ in classifying personality disorders?", "expectedSources": ["chk_yv1mvfve9apme6cqz2t", "chk_a24uiwmtt67me6cqz3w"] },
-    { "id": "en-038", "language": "en", "category": "comparative", "documentIds": ["doc_7wybdy7sdfgme6cqysk"], "question": "How do Cluster A and Cluster B personality disorders differ?", "expectedSources": ["chk_ujh7x0g87ame6cqz4a", "chk_0sns4y5k21zme6cqz4z"] },
-    { "id": "en-039", "language": "en", "category": "comparative", "documentIds": ["doc_7wybdy7sdfgme6cqysk"], "question": "How many DSM-5 criteria are required for a borderline personality disorder diagnosis, and which areas do the nine criteria cover?", "expectedSources": ["chk_6sxo4gowo79me6cqz76", "chk_txm6jp1i7mme6cqz37"] },
-    { "id": "en-040", "language": "en", "category": "single-hop", "documentIds": ["doc_7wybdy7sdfgme6cqysk"], "question": "What effects does DBT have for patients with borderline personality disorder?", "expectedSources": ["chk_ciua7g75so6me6cqz8b"] },
-    { "id": "en-041", "language": "en", "category": "single-hop", "documentIds": ["doc_7wybdy7sdfgme6cqysk"], "question": "Who benefits particularly from schema therapy?", "expectedSources": ["chk_7qwldgq6plme6cqz8o"] },
-    { "id": "en-042", "language": "en", "category": "single-hop", "documentIds": ["doc_7wybdy7sdfgme6cqysk"], "question": "How does remission differ from full recovery in personality disorders?", "expectedSources": ["chk_jjlz2tnklzme6cqz9j"] },
-    { "id": "en-043", "language": "en", "category": "single-hop", "documentIds": ["doc_7wybdy7sdfgme6cqysk"], "question": "What workplace difficulties do individuals with borderline personality disorder face?", "expectedSources": ["chk_drlbcc54xxame6cqzan", "chk_uz5f5pyzs4ime6cqzb1"] },
-    { "id": "en-044", "language": "en", "category": "single-hop", "documentIds": ["doc_7wybdy7sdfgme6cqysk"], "question": "What is complex comorbidity and why is it useful for discriminating borderline patients?", "expectedSources": ["chk_qbhfuwx63cmme6cqz7j"] },
-    { "id": "en-045", "language": "en", "category": "multi-hop", "documentIds": ["doc_7wybdy7sdfgme6cqysk"], "question": "How do genetic and environmental factors interact in the development of personality disorders?", "expectedSources": ["chk_qa390ekkugme6cqz6g", "chk_tnxfl99eu8me6cqz62"] },
-    { "id": "en-046", "language": "en", "category": "single-hop", "documentIds": ["doc_7wybdy7sdfgme6cqysk"], "question": "How do clinicians assess personality disorders, and what kind of interviews do they use?", "expectedSources": ["chk_y7kqr1mdveme6cqz6t"] },
-    { "id": "en-047", "language": "en", "category": "multi-hop", "documentIds": ["doc_7wybdy7sdfgme6cqysk"], "question": "What role does stigma play in the workplace for people with personality disorders?", "expectedSources": ["chk_oprnxfq2cvdme6cqzbr", "chk_auqnzx79qrpme6cqzc5"] },
-    { "id": "en-048", "language": "en", "category": "single-hop", "documentIds": ["doc_7wybdy7sdfgme6cqysk"], "question": "Why are multi-wave study designs recommended when researching the stability of personality disorders?", "expectedSources": ["chk_53zj86lxmpsme6cqzda"] },
-
-    { "id": "en-049", "language": "en", "category": "comparative", "documentIds": ["doc_4jokat2bnume6644dw"], "question": "How does explanation tuning differ from the Self-Instruct data collection process?", "expectedSources": ["chk_mnfq2ajjlw9me6645ah", "chk_6tcgn6wk4urme664592"] },
-    { "id": "en-050", "language": "en", "category": "single-hop", "documentIds": ["doc_4jokat2bnume6644dw"], "question": "What role do system instructions play in the training of Orca?", "expectedSources": ["chk_h3trky2si5me6645cm"] },
-    { "id": "en-051", "language": "en", "category": "single-hop", "documentIds": ["doc_4jokat2bnume6644dw"], "question": "How large is the Orca training dataset and what does the zero-shot CoT collection contain?", "expectedSources": ["chk_gs93xi7l5ahme6645h1"] },
-    { "id": "en-052", "language": "en", "category": "single-hop", "documentIds": ["doc_4jokat2bnume6644dw"], "question": "What problems does the Self-Instruct process have when generating new instructions?", "expectedSources": ["chk_6tcgn6wk4urme664592"] },
-    { "id": "en-053", "language": "en", "category": "comparative", "documentIds": ["doc_4jokat2bnume6644dw"], "question": "How do Vicuna and Koala differ from Alpaca in the data they were trained on and their teacher model?", "expectedSources": ["chk_5yhl4qt5d3ame66459f", "chk_3hb5y5tqqe3me6645bk"] },
-    { "id": "en-054", "language": "en", "category": "single-hop", "documentIds": ["doc_4jokat2bnume6644dw"], "question": "How is automatic evaluation with GPT-4 used to compare the outputs of two systems?", "expectedSources": ["chk_3dawxp6xmo3me6645a4"] },
-
-    { "id": "fa-055", "language": "fa", "category": "negative", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "قیمت دلار در بازار آزاد تهران در سال ۱۴۰۴ چقدر بود؟", "expectedSources": [] },
-    { "id": "fa-056", "language": "fa", "category": "negative", "documentIds": ["doc_adcd4e4092344cae8d1b6ce1f93bf19c"], "question": "نرخ بیمهٔ درمان تکمیلی در سال ۱۴۰۳ چند درصد بود؟", "expectedSources": [] },
-    { "id": "fa-057", "language": "fa", "category": "negative", "documentIds": ["doc_a6cc56d386524e7580e78fe8211db4e8"], "question": "سارا در کدام سال فارغ‌التحصیل شد؟", "expectedSources": [] },
-    { "id": "en-058", "language": "en", "category": "negative", "documentIds": ["doc_7wybdy7sdfgme6cqysk"], "question": "How many patients were enrolled in the clinical trial of the new medication for BPD mentioned in the document?", "expectedSources": [] },
-    { "id": "en-059", "language": "en", "category": "negative", "documentIds": ["doc_4jokat2bnume6644dw"], "question": "What was the exact GPU training cost of Orca-13B in US dollars?", "expectedSources": [] },
-    { "id": "en-060", "language": "en", "category": "negative", "documentIds": ["doc_4jokat2bnume6644dw"], "question": "Who is the CEO of Microsoft according to the paper?", "expectedSources": [] }
+    {
+      "id": "fa-001",
+      "language": "fa",
+      "category": "multi-hop",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "معایب پول فلزی چه بودند و نظام پولی کالایی بر چه توافقی بنا شده بود؟",
+      "expectedSources": [
+        "chk_afecfc60b1564714b2176d7fb0790de2",
+        "chk_1d224b1b80ff461686857e932d0d380b"
+      ],
+      "answerTerms": [
+        [
+          "تقلبی",
+          "جعل"
+        ],
+        [
+          "حمل",
+          "نقل"
+        ],
+        [
+          "سائیدگی",
+          "سایید"
+        ]
+      ]
+    },
+    {
+      "id": "fa-002",
+      "language": "fa",
+      "category": "multi-hop",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "نخستین بانک ایران («بانک جدید شرق») در چه سالی و کجا تأسیس شد و نخستین بانک ایرانی («بانک سپه») در چه سالی آمد؟",
+      "expectedSources": [
+        "chk_021b8e4b8f4d4744b59a54b7747550aa",
+        "chk_6696bfdf62b9403d914f27512331e457"
+      ],
+      "answerTerms": [
+        [
+          "۱۸۸۷",
+          "1887"
+        ],
+        [
+          "۱۳۰۴",
+          "1304"
+        ]
+      ]
+    },
+    {
+      "id": "fa-003",
+      "language": "fa",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "بانک جدید شرق ایرانی بود یا نه؟",
+      "expectedSources": [
+        "chk_021b8e4b8f4d4744b59a54b7747550aa"
+      ],
+      "answerTerms": [
+        [
+          "لندن",
+          "ایرانی نبود",
+          "خارجی"
+        ]
+      ]
+    },
+    {
+      "id": "fa-004",
+      "language": "fa",
+      "category": "comparative",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "تفاوت بانکداری ربوی و بانکداری بدون ربا در نوع سپرده‌ها و در حساسیت بانک به محل خرج وام‌ها در چیست؟",
+      "expectedSources": [
+        "chk_c3fd7ba408c7464b873c3db4fc743d37",
+        "chk_197c26eaa8c64f168fa1523cd30dcec8"
+      ],
+      "answerTerms": [
+        [
+          "سپرده"
+        ],
+        [
+          "محل خرج",
+          "حساسیت"
+        ]
+      ]
+    },
+    {
+      "id": "fa-005",
+      "language": "fa",
+      "category": "multi-hop",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "پول تحریری (بانکی) چیست و مزارعه چگونه تعریف می‌شود؟",
+      "expectedSources": [
+        "chk_977f129021504f109bfe672faa5f30b4",
+        "chk_2f4e1d0ac839417e9689d756ad911c28"
+      ],
+      "answerTerms": [
+        [
+          "مطالبه",
+          "طلب"
+        ],
+        [
+          "مزارعه"
+        ]
+      ]
+    },
+    {
+      "id": "fa-006",
+      "language": "fa",
+      "category": "multi-hop",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "رابطهٔ ΔD و ΔL چیست و هر کدام به کدام‌یک از نرخ‌های rr و cu گره خورده‌اند؟",
+      "expectedSources": [
+        "chk_7cabe69edd5544e3b491335b152e6c5d",
+        "chk_68b3a57f805f41e9a40a27ac2bb005b7"
+      ],
+      "answerTerms": [
+        [
+          "ΔD",
+          "سپرده"
+        ],
+        [
+          "ΔL",
+          "وام"
+        ]
+      ]
+    },
+    {
+      "id": "fa-007",
+      "language": "fa",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "نرخ ذخیرهٔ قانونی (rr) را تعریف کنید.",
+      "expectedSources": [
+        "chk_e149fc2e155841ae93cb96b4eace22f2"
+      ],
+      "answerTerms": [
+        [
+          "درصد",
+          "سهم"
+        ],
+        [
+          "سپرده"
+        ],
+        [
+          "بانک مرکزی"
+        ]
+      ]
+    },
+    {
+      "id": "fa-008",
+      "language": "fa",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "مشارکت مدنی با بانک یعنی چه؟",
+      "expectedSources": [
+        "chk_2a1f74dad3494afaadc45e4ffe92d558"
+      ],
+      "answerTerms": [
+        [
+          "نقدی",
+          "غیرنقدی"
+        ],
+        [
+          "شراکت",
+          "سهام",
+          "سرمایه"
+        ],
+        [
+          "محصول",
+          "تقسیم"
+        ]
+      ]
+    },
+    {
+      "id": "fa-009",
+      "language": "fa",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "سیستم انتقال وجوه چه خدماتی به مشتری ارائه می‌دهد و پایانهٔ فروش (POS) چیست؟",
+      "expectedSources": [
+        "chk_916bdf72cc5e4627ad07ffea6f0689c2"
+      ],
+      "answerTerms": [
+        [
+          "۲۴",
+          "24"
+        ],
+        [
+          "POS",
+          "پایانه فروش",
+          "پایانهٔ فروش"
+        ]
+      ]
+    },
+    {
+      "id": "fa-010",
+      "language": "fa",
+      "category": "comparative",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "سیستم دو فلزی (طلا و نقره) چه نسبتی را الزام می‌کرد و سیستم یک فلزی (نقره) چه معایبی داشت؟",
+      "expectedSources": [
+        "chk_3abdf7b8c8c946eeaf85e56b5a108feb",
+        "chk_afecfc60b1564714b2176d7fb0790de2"
+      ],
+      "answerTerms": [
+        [
+          "طلا",
+          "نقره"
+        ],
+        [
+          "نسبت"
+        ],
+        [
+          "تقلبی",
+          "امنیت",
+          "معایب"
+        ]
+      ]
+    },
+    {
+      "id": "fa-011",
+      "language": "fa",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "ربا چیست و انواع معاملی و قرضی آن چه تفاوتی دارند؟",
+      "expectedSources": [
+        "chk_f21eb0d5b7404e2a856e9db087fc3224"
+      ],
+      "answerTerms": [
+        [
+          "اضافی",
+          "زیادی"
+        ],
+        [
+          "معاملی"
+        ],
+        [
+          "قرضی"
+        ]
+      ]
+    },
+    {
+      "id": "fa-012",
+      "language": "fa",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "کارکرد «پول به عنوان وسیلهٔ پرداخت‌های آتی» یعنی چه؟",
+      "expectedSources": [
+        "chk_18f4ef0392ff4ad8a46f00a7fe59edf9"
+      ],
+      "answerTerms": [
+        [
+          "آتی",
+          "آینده"
+        ],
+        [
+          "کالا",
+          "تحویل"
+        ]
+      ]
+    },
+    {
+      "id": "fa-013",
+      "language": "fa",
+      "category": "multi-hop",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "سود سپردهٔ جاری (دیداری) چگونه است و سپردهٔ مدت‌دار (سرمایه‌گذاری) چه ویژگی‌ای دارد؟",
+      "expectedSources": [
+        "chk_c4b379005bf04db6af71225dea05dafe",
+        "chk_e319e5b3570b4ae9ba3408223e785ca2"
+      ],
+      "answerTerms": [
+        [
+          "بهره",
+          "سود"
+        ],
+        [
+          "نگیرد",
+          "تعلق نمی",
+          "قرعه‌کشی",
+          "جایزه"
+        ]
+      ]
+    },
+    {
+      "id": "fa-014",
+      "language": "fa",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "سوئیفت چیست و در چه سطحی از شبکهٔ بانکی کار می‌کند؟",
+      "expectedSources": [
+        "chk_57689a454fb04ac194fe991c2a88e830"
+      ],
+      "answerTerms": [
+        [
+          "سوئیفت",
+          "swift"
+        ],
+        [
+          "بین‌المللی",
+          "جهانی"
+        ]
+      ]
+    },
+    {
+      "id": "fa-015",
+      "language": "fa",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "معاملات سلف (پیش‌خرید و پیش‌فروش) چیست؟",
+      "expectedSources": [
+        "chk_11c5aca61f024c7dba5bd63ddc19d167"
+      ],
+      "answerTerms": [
+        [
+          "سلف"
+        ],
+        [
+          "پیش‌خرید",
+          "پیش‌فروش",
+          "قیمت"
+        ]
+      ]
+    },
+    {
+      "id": "fa-016",
+      "language": "fa",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "جعاله بیشتر در خرید و تعمیر کدام نوع مسکن استفاده می‌شود؟",
+      "expectedSources": [
+        "chk_90bfc0652623424ca2ff0b24871fd42a"
+      ],
+      "answerTerms": [
+        [
+          "جعاله"
+        ],
+        [
+          "مسکن"
+        ]
+      ]
+    },
+    {
+      "id": "fa-017",
+      "language": "fa",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "سرمایهٔ بانک از چه محلی تأمین می‌شود و شامل چه اقلامی است؟",
+      "expectedSources": [
+        "chk_138d7f01999b4c64b22532a2aa22eeb7"
+      ],
+      "answerTerms": [
+        [
+          "سهام"
+        ],
+        [
+          "سود تقسیم",
+          "توزیع نشده",
+          "ذخایر سرمایه"
+        ]
+      ]
+    },
+    {
+      "id": "fa-018",
+      "language": "fa",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "فصل چهارم دربارهٔ کدام نهاد و ابزارهای آن است؟",
+      "expectedSources": [
+        "chk_0bbc588f9b3b41d28a823d6a57a11598"
+      ],
+      "answerTerms": [
+        [
+          "بانک مرکزی"
+        ],
+        [
+          "ابزار"
+        ]
+      ]
+    },
+    {
+      "id": "fa-019",
+      "language": "fa",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "رابطهٔ m1 با ضریب H چگونه بیان شده است؟",
+      "expectedSources": [
+        "chk_4c9de63c7d554eea883d26ea5a0b961a"
+      ],
+      "answerTerms": [
+        [
+          "M1",
+          "m1"
+        ],
+        [
+          "H",
+          "ضریب"
+        ]
+      ]
+    },
+    {
+      "id": "fa-020",
+      "language": "fa",
+      "category": "multi-hop",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "ضریب H (ضریب تکاثر حجم پول) با چه متغیرهایی تعریف می‌شود و نسبت سکه و اسکناس به سپرده (cu) چه اثری بر حجم پول دارد؟",
+      "expectedSources": [
+        "chk_4c9de63c7d554eea883d26ea5a0b961a",
+        "chk_68b3a57f805f41e9a40a27ac2bb005b7"
+      ],
+      "answerTerms": [
+        [
+          "H",
+          "ضریب"
+        ],
+        [
+          "cu",
+          "سکه و اسکناس"
+        ]
+      ]
+    },
+    {
+      "id": "fa-021",
+      "language": "fa",
+      "category": "comparative",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "پول نقد (M1) و پایهٔ پولی چه تفاوتی با هم دارند؟",
+      "expectedSources": [
+        "chk_d0d22fce4c524c0b815a455ef10a0bdc",
+        "chk_3d3a0dbb6f4a4395923c5acc3b88e960"
+      ],
+      "answerTerms": [
+        [
+          "M1",
+          "پول نقد"
+        ],
+        [
+          "پایه پولی",
+          "پایهٔ پولی"
+        ]
+      ]
+    },
+    {
+      "id": "fa-022",
+      "language": "fa",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "اثر خرید طلا و ارز خارجی توسط بانک‌ها بر پایهٔ پولی و طرف مصارف چه اثری دارد؟",
+      "expectedSources": [
+        "chk_87ad0ff4760a4ee9953bfc72e08015b8"
+      ],
+      "answerTerms": [
+        [
+          "پایه پولی",
+          "پایهٔ پولی"
+        ],
+        [
+          "طرف مصارف",
+          "مصارف"
+        ],
+        [
+          "اسکناس",
+          "سکه"
+        ]
+      ]
+    },
+    {
+      "id": "fa-023",
+      "language": "fa",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "مطالبات بانک مرکزی از دولت شامل چه مواردی است؟",
+      "expectedSources": [
+        "chk_417183ad67bd47129c234aeccd370c7c",
+        "chk_99500e7d9b1e43eb85ed9d70fbcb0170"
+      ],
+      "answerTerms": [
+        [
+          "اوراق قرضه"
+        ],
+        [
+          "کسری بودجه"
+        ]
+      ]
+    },
+    {
+      "id": "fa-024",
+      "language": "fa",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "در بانکداری بدون ربا چه محدودیت‌هایی برای بانک وجود دارد؟",
+      "expectedSources": [
+        "chk_197c26eaa8c64f168fa1523cd30dcec8"
+      ],
+      "answerTerms": [
+        [
+          "محل خرج",
+          "کاربرد"
+        ],
+        [
+          "وام"
+        ]
+      ]
+    },
+    {
+      "id": "fa-025",
+      "language": "fa",
+      "category": "multi-hop",
+      "documentIds": [
+        "doc_a6cc56d386524e7580e78fe8211db4e8"
+      ],
+      "question": "پرسشنامهٔ مذاکرهٔ هویت بر چه چارچوب نظری‌ای بنا شده و چه ابعادی را می‌سنجد؟",
+      "expectedSources": [
+        "chk_31c175c2e694492d9ae1bf296d77ee25",
+        "chk_f72ea680d9ce426bbe7491baf3039b32"
+      ],
+      "answerTerms": [
+        [
+          "مذاکره هویت",
+          "Identity Negotiation"
+        ],
+        [
+          "مقاومت"
+        ],
+        [
+          "تطبیق"
+        ],
+        [
+          "ترکیب"
+        ]
+      ]
+    },
+    {
+      "id": "fa-026",
+      "language": "fa",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_a6cc56d386524e7580e78fe8211db4e8"
+      ],
+      "question": "چرا پرسشنامه تأکید دارد که از شرکت‌کننده «مثال» یا «دلیل» بخواهد؟",
+      "expectedSources": [
+        "chk_6d6989b22b1d4950baa7080fcb230d18"
+      ],
+      "answerTerms": [
+        [
+          "چرایی",
+          "چگونگی"
+        ],
+        [
+          "مثال",
+          "دلیل"
+        ]
+      ]
+    },
+    {
+      "id": "fa-027",
+      "language": "fa",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_a6cc56d386524e7580e78fe8211db4e8"
+      ],
+      "question": "برای ترجمهٔ فارسی در مصاحبهٔ شفاهی چه نکته‌ای ذکر شده است؟",
+      "expectedSources": [
+        "chk_3d5891db6ce24d4289046dd9775b52bf"
+      ],
+      "answerTerms": [
+        [
+          "شفاهی"
+        ],
+        [
+          "فارسی"
+        ],
+        [
+          "دقیق",
+          "رسمی"
+        ]
+      ]
+    },
+    {
+      "id": "fa-028",
+      "language": "fa",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_a6cc56d386524e7580e78fe8211db4e8"
+      ],
+      "question": "سؤالات جهتدار (Leading Questions) چه مشکلی ایجاد می‌کنند؟",
+      "expectedSources": [
+        "chk_bfe98f5f29a5433a82ace8e2e16cf37d"
+      ],
+      "answerTerms": [
+        [
+          "جهتدار"
+        ],
+        [
+          "تغییر",
+          "چالش",
+          "حتماً"
+        ]
+      ]
+    },
+    {
+      "id": "fa-029",
+      "language": "fa",
+      "category": "multi-hop",
+      "documentIds": [
+        "doc_a6cc56d386524e7580e78fe8211db4e8"
+      ],
+      "question": "چرا ۳۰ کاراکتر مختلف توصیه شده و خطر کلیشه‌سازی در پاسخ هوش مصنوعی چیست؟",
+      "expectedSources": [
+        "chk_2703d3f01b0b481c96e917f00ad02ea3",
+        "chk_f72ea680d9ce426bbe7491baf3039b32"
+      ],
+      "answerTerms": [
+        [
+          "۳۰",
+          "30"
+        ],
+        [
+          "کلیشه"
+        ],
+        [
+          "تکراری",
+          "شبیه"
+        ]
+      ]
+    },
+    {
+      "id": "fa-030",
+      "language": "fa",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_a6cc56d386524e7580e78fe8211db4e8"
+      ],
+      "question": "چرا دستورالعمل سیستمی هر کاراکتر به زبان انگلیسی نوشته شده است؟",
+      "expectedSources": [
+        "chk_508a641d3b354136b117fdafa41c4705"
+      ],
+      "answerTerms": [
+        [
+          "انگلیسی"
+        ],
+        [
+          "پیچیده",
+          "پیچیدگی"
+        ]
+      ]
+    },
+    {
+      "id": "fa-031",
+      "language": "fa",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_a6cc56d386524e7580e78fe8211db4e8"
+      ],
+      "question": "کاوه ۲۹ ساله که تنها از واژه‌های فنی و گیمی استفاده می‌کند، نمایندهٔ کدام مفهوم است؟",
+      "expectedSources": [
+        "chk_9d6599e013314cbf8d42e93dd4fe0731",
+        "chk_f9072e0c4e844a82878c5769cbe78fbe"
+      ],
+      "answerTerms": [
+        [
+          "کاوه"
+        ],
+        [
+          "۲۹"
+        ],
+        [
+          "Hybrid",
+          "ترکیبی",
+          "فنی",
+          "تکنیکی"
+        ]
+      ]
+    },
+    {
+      "id": "fa-032",
+      "language": "fa",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_a6cc56d386524e7580e78fe8211db4e8"
+      ],
+      "question": "امیرحسین ۳۴ ساله چه شغلی دارد و چرا در کلاس زبان ثبت‌نام کرده است؟",
+      "expectedSources": [
+        "chk_2c30960bd5be4cd4b75ce94f2c14082f",
+        "chk_f4361581e6a64303ab5e565278dbe6ef"
+      ],
+      "answerTerms": [
+        [
+          "امیرحسین"
+        ],
+        [
+          "۳۴"
+        ],
+        [
+          "مهندس"
+        ],
+        [
+          "دبی"
+        ]
+      ]
+    },
+    {
+      "id": "fa-033",
+      "language": "fa",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_a6cc56d386524e7580e78fe8211db4e8"
+      ],
+      "question": "دکتر جلالی ۴۰ ساله چه انگیزه‌ای برای حضور در کلاس دارد؟",
+      "expectedSources": [
+        "chk_396d534180b5495c928223d996145f0a",
+        "chk_5653348e20fe4a358340b766dbb31584"
+      ],
+      "answerTerms": [
+        [
+          "جلالی"
+        ],
+        [
+          "۴۰"
+        ],
+        [
+          "دانشگاه",
+          "استاد"
+        ],
+        [
+          "پرستیژ",
+          "اقتدار"
+        ]
+      ]
+    },
+    {
+      "id": "fa-034",
+      "language": "fa",
+      "category": "multi-hop",
+      "documentIds": [
+        "doc_a6cc56d386524e7580e78fe8211db4e8"
+      ],
+      "question": "سارا ۱۹ ساله چه انگیزه‌ای برای کلاس زبان دارد و این انگیزه با کدام مفهوم نظری سنجیده می‌شود؟",
+      "expectedSources": [
+        "chk_7f60d264baed4f26af1f9b1a9f60f257",
+        "chk_31c175c2e694492d9ae1bf296d77ee25"
+      ],
+      "answerTerms": [
+        [
+          "سارا"
+        ],
+        [
+          "۱۹"
+        ],
+        [
+          "گرافیک"
+        ],
+        [
+          "مهاجرت",
+          "آمریکا"
+        ]
+      ]
+    },
+    {
+      "id": "fa-035",
+      "language": "fa",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_a6cc56d386524e7580e78fe8211db4e8"
+      ],
+      "question": "کدام بخش برای پاسخ دادن سخت‌ترین بخش پرسشنامه معرفی شده است و چرا؟",
+      "expectedSources": [
+        "chk_62e7716349af464d8b915285b59b6d24"
+      ],
+      "answerTerms": [
+        [
+          "Hybridization",
+          "ترکیب"
+        ],
+        [
+          "سخت",
+          "چالش"
+        ]
+      ]
+    },
+    {
+      "id": "fa-036",
+      "language": "fa",
+      "category": "multi-hop",
+      "documentIds": [
+        "doc_a6cc56d386524e7580e78fe8211db4e8"
+      ],
+      "question": "اگر دانشجویی مثل امیرحسین در کلاس زبان بیگانه به‌نظر برسد، چه واکنشی نشان می‌دهد و این واکنش با کدام مفهوم سنجیده می‌شود؟",
+      "expectedSources": [
+        "chk_d0d7d8e088c44ec5bdec0843b1fff47d",
+        "chk_2c30960bd5be4cd4b75ce94f2c14082f"
+      ],
+      "answerTerms": [
+        [
+          "امیرحسین"
+        ],
+        [
+          "مقاومت",
+          "Resistance"
+        ]
+      ]
+    },
+    {
+      "id": "en-037",
+      "language": "en",
+      "category": "comparative",
+      "documentIds": [
+        "doc_7wybdy7sdfgme6cqysk"
+      ],
+      "question": "How do DSM-5 and ICD-11 differ in classifying personality disorders?",
+      "expectedSources": [
+        "chk_yv1mvfve9apme6cqz2t",
+        "chk_a24uiwmtt67me6cqz3w"
+      ],
+      "answerTerms": [
+        [
+          "DSM-5",
+          "DSM5"
+        ],
+        [
+          "ICD-11",
+          "ICD11"
+        ]
+      ]
+    },
+    {
+      "id": "en-038",
+      "language": "en",
+      "category": "comparative",
+      "documentIds": [
+        "doc_7wybdy7sdfgme6cqysk"
+      ],
+      "question": "How do Cluster A and Cluster B personality disorders differ?",
+      "expectedSources": [
+        "chk_ujh7x0g87ame6cqz4a",
+        "chk_0sns4y5k21zme6cqz4z"
+      ],
+      "answerTerms": [
+        [
+          "Cluster A"
+        ],
+        [
+          "Cluster B"
+        ]
+      ]
+    },
+    {
+      "id": "en-039",
+      "language": "en",
+      "category": "comparative",
+      "documentIds": [
+        "doc_7wybdy7sdfgme6cqysk"
+      ],
+      "question": "How many DSM-5 criteria are required for a borderline personality disorder diagnosis, and which areas do the nine criteria cover?",
+      "expectedSources": [
+        "chk_6sxo4gowo79me6cqz76",
+        "chk_txm6jp1i7mme6cqz37"
+      ],
+      "answerTerms": [
+        [
+          "five",
+          "5"
+        ],
+        [
+          "nine",
+          "9"
+        ]
+      ]
+    },
+    {
+      "id": "en-040",
+      "language": "en",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_7wybdy7sdfgme6cqysk"
+      ],
+      "question": "What effects does DBT have for patients with borderline personality disorder?",
+      "expectedSources": [
+        "chk_ciua7g75so6me6cqz8b"
+      ],
+      "answerTerms": [
+        [
+          "DBT"
+        ],
+        [
+          "self-harm",
+          "self harm",
+          "suicide",
+          "hospitalization",
+          "hospitalisation"
+        ]
+      ]
+    },
+    {
+      "id": "en-041",
+      "language": "en",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_7wybdy7sdfgme6cqysk"
+      ],
+      "question": "Who benefits particularly from schema therapy?",
+      "expectedSources": [
+        "chk_7qwldgq6plme6cqz8o"
+      ],
+      "answerTerms": [
+        [
+          "schema"
+        ],
+        [
+          "enduring",
+          "personality dysfunction"
+        ]
+      ]
+    },
+    {
+      "id": "en-042",
+      "language": "en",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_7wybdy7sdfgme6cqysk"
+      ],
+      "question": "How does remission differ from full recovery in personality disorders?",
+      "expectedSources": [
+        "chk_jjlz2tnklzme6cqz9j"
+      ],
+      "answerTerms": [
+        [
+          "remission"
+        ],
+        [
+          "recovery"
+        ],
+        [
+          "social",
+          "vocational"
+        ]
+      ]
+    },
+    {
+      "id": "en-043",
+      "language": "en",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_7wybdy7sdfgme6cqysk"
+      ],
+      "question": "What workplace difficulties do individuals with borderline personality disorder face?",
+      "expectedSources": [
+        "chk_drlbcc54xxame6cqzan",
+        "chk_uz5f5pyzs4ime6cqzb1"
+      ],
+      "answerTerms": [
+        [
+          "workplace",
+          "work"
+        ],
+        [
+          "abandonment",
+          "rejection"
+        ]
+      ]
+    },
+    {
+      "id": "en-044",
+      "language": "en",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_7wybdy7sdfgme6cqysk"
+      ],
+      "question": "What is complex comorbidity and why is it useful for discriminating borderline patients?",
+      "expectedSources": [
+        "chk_qbhfuwx63cmme6cqz7j"
+      ],
+      "answerTerms": [
+        [
+          "comorbidity"
+        ],
+        [
+          "mood",
+          "anxiety"
+        ],
+        [
+          "impulsivity",
+          "impulsive"
+        ]
+      ]
+    },
+    {
+      "id": "en-045",
+      "language": "en",
+      "category": "multi-hop",
+      "documentIds": [
+        "doc_7wybdy7sdfgme6cqysk"
+      ],
+      "question": "How do genetic and environmental factors interact in the development of personality disorders?",
+      "expectedSources": [
+        "chk_qa390ekkugme6cqz6g",
+        "chk_tnxfl99eu8me6cqz62"
+      ],
+      "answerTerms": [
+        [
+          "genetic"
+        ],
+        [
+          "environment"
+        ]
+      ]
+    },
+    {
+      "id": "en-046",
+      "language": "en",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_7wybdy7sdfgme6cqysk"
+      ],
+      "question": "How do clinicians assess personality disorders, and what kind of interviews do they use?",
+      "expectedSources": [
+        "chk_y7kqr1mdveme6cqz6t"
+      ],
+      "answerTerms": [
+        [
+          "structured interview",
+          "structured interviews"
+        ],
+        [
+          "symptoms"
+        ],
+        [
+          "informants",
+          "relatives"
+        ]
+      ]
+    },
+    {
+      "id": "en-047",
+      "language": "en",
+      "category": "multi-hop",
+      "documentIds": [
+        "doc_7wybdy7sdfgme6cqysk"
+      ],
+      "question": "What role does stigma play in the workplace for people with personality disorders?",
+      "expectedSources": [
+        "chk_oprnxfq2cvdme6cqzbr",
+        "chk_auqnzx79qrpme6cqzc5"
+      ],
+      "answerTerms": [
+        [
+          "stigma"
+        ],
+        [
+          "discrimination",
+          "hiring",
+          "promotion"
+        ]
+      ]
+    },
+    {
+      "id": "en-048",
+      "language": "en",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_7wybdy7sdfgme6cqysk"
+      ],
+      "question": "Why are multi-wave study designs recommended when researching the stability of personality disorders?",
+      "expectedSources": [
+        "chk_53zj86lxmpsme6cqzda"
+      ],
+      "answerTerms": [
+        [
+          "multi-wave",
+          "multiwave",
+          "multiple measurement"
+        ],
+        [
+          "trajectories",
+          "measurement error"
+        ]
+      ]
+    },
+    {
+      "id": "en-049",
+      "language": "en",
+      "category": "comparative",
+      "documentIds": [
+        "doc_4jokat2bnume6644dw"
+      ],
+      "question": "How does explanation tuning differ from the Self-Instruct data collection process?",
+      "expectedSources": [
+        "chk_mnfq2ajjlw9me6645ah",
+        "chk_6tcgn6wk4urme664592"
+      ],
+      "answerTerms": [
+        [
+          "explanation"
+        ],
+        [
+          "Self-Instruct",
+          "self-instruct"
+        ],
+        [
+          "teacher",
+          "GPT-4"
+        ]
+      ]
+    },
+    {
+      "id": "en-050",
+      "language": "en",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_4jokat2bnume6644dw"
+      ],
+      "question": "What role do system instructions play in the training of Orca?",
+      "expectedSources": [
+        "chk_h3trky2si5me6645cm"
+      ],
+      "answerTerms": [
+        [
+          "system instruction"
+        ],
+        [
+          "guideline",
+          "context",
+          "format"
+        ]
+      ]
+    },
+    {
+      "id": "en-051",
+      "language": "en",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_4jokat2bnume6644dw"
+      ],
+      "question": "How large is the Orca training dataset and what does the zero-shot CoT collection contain?",
+      "expectedSources": [
+        "chk_gs93xi7l5ahme6645h1"
+      ],
+      "answerTerms": [
+        [
+          "5 million",
+          "5M",
+          "five million"
+        ],
+        [
+          "Zero-Shot CoT",
+          "zero-shot"
+        ]
+      ]
+    },
+    {
+      "id": "en-052",
+      "language": "en",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_4jokat2bnume6644dw"
+      ],
+      "question": "What problems does the Self-Instruct process have when generating new instructions?",
+      "expectedSources": [
+        "chk_6tcgn6wk4urme664592"
+      ],
+      "answerTerms": [
+        [
+          "quality",
+          "low-quality"
+        ],
+        [
+          "similar",
+          "duplicate",
+          "redundant"
+        ]
+      ]
+    },
+    {
+      "id": "en-053",
+      "language": "en",
+      "category": "comparative",
+      "documentIds": [
+        "doc_4jokat2bnume6644dw"
+      ],
+      "question": "How do Vicuna and Koala differ from Alpaca in the data they were trained on and their teacher model?",
+      "expectedSources": [
+        "chk_5yhl4qt5d3ame66459f",
+        "chk_3hb5y5tqqe3me6645bk"
+      ],
+      "answerTerms": [
+        [
+          "Vicuna"
+        ],
+        [
+          "Koala"
+        ],
+        [
+          "Alpaca"
+        ],
+        [
+          "data",
+          "instruction"
+        ]
+      ]
+    },
+    {
+      "id": "en-054",
+      "language": "en",
+      "category": "single-hop",
+      "documentIds": [
+        "doc_4jokat2bnume6644dw"
+      ],
+      "question": "How is automatic evaluation with GPT-4 used to compare the outputs of two systems?",
+      "expectedSources": [
+        "chk_3dawxp6xmo3me6645a4"
+      ],
+      "answerTerms": [
+        [
+          "GPT-4"
+        ],
+        [
+          "compare",
+          "comparison"
+        ],
+        [
+          "output",
+          "response"
+        ]
+      ]
+    },
+    {
+      "id": "fa-055",
+      "language": "fa",
+      "category": "negative",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "قیمت دلار در بازار آزاد تهران در سال ۱۴۰۴ چقدر بود؟",
+      "expectedSources": []
+    },
+    {
+      "id": "fa-056",
+      "language": "fa",
+      "category": "negative",
+      "documentIds": [
+        "doc_adcd4e4092344cae8d1b6ce1f93bf19c"
+      ],
+      "question": "نرخ بیمهٔ درمان تکمیلی در سال ۱۴۰۳ چند درصد بود؟",
+      "expectedSources": []
+    },
+    {
+      "id": "fa-057",
+      "language": "fa",
+      "category": "negative",
+      "documentIds": [
+        "doc_a6cc56d386524e7580e78fe8211db4e8"
+      ],
+      "question": "سارا در کدام سال فارغ‌التحصیل شد؟",
+      "expectedSources": []
+    },
+    {
+      "id": "en-058",
+      "language": "en",
+      "category": "negative",
+      "documentIds": [
+        "doc_7wybdy7sdfgme6cqysk"
+      ],
+      "question": "How many patients were enrolled in the clinical trial of the new medication for BPD mentioned in the document?",
+      "expectedSources": []
+    },
+    {
+      "id": "en-059",
+      "language": "en",
+      "category": "negative",
+      "documentIds": [
+        "doc_4jokat2bnume6644dw"
+      ],
+      "question": "What was the exact GPU training cost of Orca-13B in US dollars?",
+      "expectedSources": []
+    },
+    {
+      "id": "en-060",
+      "language": "en",
+      "category": "negative",
+      "documentIds": [
+        "doc_4jokat2bnume6644dw"
+      ],
+      "question": "Who is the CEO of Microsoft according to the paper?",
+      "expectedSources": []
+    }
   ]
 }

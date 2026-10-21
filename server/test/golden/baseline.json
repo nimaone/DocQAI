@@ -1,11 +1,13 @@
 {
-  "generatedAt": "2026-10-21T10:47:56.113Z",
-  "questionsFile": "test\\golden\\questions.json",
+  "generatedAt": "2026-10-21T13:13:10.051Z",
+  "provider": "custom:minimax-m3.1-flash:free (remote)",
   "config": {
     "topK": 5,
     "threshold": 0.7,
     "dense": true,
-    "full": false
+    "full": true,
+    "contextExpansion": false,
+    "queryDecomposition": false
   },
   "settings": {
     "maxRetrievalResults": 5,
@@ -14,14 +16,16 @@
     "answerVerification": false,
     "semanticCacheEnabled": true
   },
-  "durationMs": 15896,
+  "durationMs": 446638,
   "overall": {
     "count": 54,
     "recallAt3": 90.7,
     "recallAt5": 92.6,
     "mrr": 0.841,
     "ndcgAt5": 0.74,
-    "avgMs": 277
+    "avgMs": 8253,
+    "answerRate": 79.6,
+    "answered": 54
   },
   "byLanguage": {
     "fa": {
@@ -30,7 +34,9 @@
       "recallAt5": 94.4,
       "mrr": 0.838,
       "ndcgAt5": 0.743,
-      "avgMs": 328
+      "avgMs": 9354,
+      "answerRate": 83.3,
+      "answered": 36
     },
     "en": {
       "count": 18,
@@ -38,7 +44,9 @@
       "recallAt5": 88.9,
       "mrr": 0.847,
       "ndcgAt5": 0.733,
-      "avgMs": 175
+      "avgMs": 6053,
+      "answerRate": 72.2,
+      "answered": 18
     }
   },
   "byCategory": {
@@ -48,7 +56,9 @@
       "recallAt5": 100,
       "mrr": 0.806,
       "ndcgAt5": 0.612,
-      "avgMs": 658
+      "avgMs": 10890,
+      "answerRate": 75,
+      "answered": 12
     },
     "single-hop": {
       "count": 34,
@@ -56,7 +66,9 @@
       "recallAt5": 91.2,
       "mrr": 0.86,
       "ndcgAt5": 0.827,
-      "avgMs": 158
+      "avgMs": 7264,
+      "answerRate": 76.5,
+      "answered": 34
     },
     "comparative": {
       "count": 8,
@@ -64,18 +76,18 @@
       "recallAt5": 87.5,
       "mrr": 0.813,
       "ndcgAt5": 0.564,
-      "avgMs": 211
+      "avgMs": 8506,
+      "answerRate": 100,
+      "answered": 8
     }
   },
   "negatives": {
     "count": 6,
     "note": "only measurable with --full"
   },
-  "misses": [
+  "retrievalMisses": [
     {
       "id": "fa-007",
-      "language": "fa",
-      "category": "single-hop",
       "question": "نرخ ذخیرهٔ قانونی (rr) را تعریف کنید.",
       "expected": [
         "chk_e149fc2e155841ae93cb96b4eace22f2"
@@ -90,8 +102,6 @@
     },
     {
       "id": "fa-031",
-      "language": "fa",
-      "category": "single-hop",
       "question": "کاوه ۲۹ ساله که تنها از واژه‌های فنی و گیمی استفاده می‌کند، نمایندهٔ کدام مفهوم است؟",
       "expected": [
         "chk_9d6599e013314cbf8d42e93dd4fe0731",
@@ -107,8 +117,6 @@
     },
     {
       "id": "en-038",
-      "language": "en",
-      "category": "comparative",
       "question": "How do Cluster A and Cluster B personality disorders differ?",
       "expected": [
         "chk_ujh7x0g87ame6cqz4a",
@@ -124,8 +132,6 @@
     },
     {
       "id": "en-040",
-      "language": "en",
-      "category": "single-hop",
       "question": "What effects does DBT have for patients with borderline personality disorder?",
       "expected": [
         "chk_ciua7g75so6me6cqz8b"
@@ -136,6 +142,111 @@
         "chk_qbhfuwx63cmme6cqz7j",
         "chk_ab2hfkyas5hme6cqz92",
         "chk_85rh7ewr9zgme6cqze1"
+      ]
+    }
+  ],
+  "answerMisses": [
+    {
+      "id": "fa-005",
+      "question": "پول تحریری (بانکی) چیست و مزارعه چگونه تعریف می‌شود؟",
+      "matched": 1,
+      "groups": 2,
+      "missing": [
+        "مطالبه"
+      ]
+    },
+    {
+      "id": "fa-008",
+      "question": "مشارکت مدنی با بانک یعنی چه؟",
+      "matched": 2,
+      "groups": 3,
+      "missing": [
+        "محصول"
+      ]
+    },
+    {
+      "id": "fa-013",
+      "question": "سود سپردهٔ جاری (دیداری) چگونه است و سپردهٔ مدت‌دار (سرمایه‌گذاری) چه ویژگی‌ای دارد؟",
+      "matched": 1,
+      "groups": 2,
+      "missing": [
+        "نگیرد"
+      ]
+    },
+    {
+      "id": "fa-023",
+      "question": "مطالبات بانک مرکزی از دولت شامل چه مواردی است؟",
+      "matched": 1,
+      "groups": 2,
+      "missing": [
+        "کسری بودجه"
+      ]
+    },
+    {
+      "id": "fa-033",
+      "question": "دکتر جلالی ۴۰ ساله چه انگیزه‌ای برای حضور در کلاس دارد؟",
+      "matched": 1,
+      "groups": 4,
+      "missing": [
+        "۴۰",
+        "دانشگاه",
+        "پرستیژ"
+      ]
+    },
+    {
+      "id": "fa-034",
+      "question": "سارا ۱۹ ساله چه انگیزه‌ای برای کلاس زبان دارد و این انگیزه با کدام مفهوم نظری سنجیده می‌شود؟",
+      "matched": 2,
+      "groups": 4,
+      "missing": [
+        "۱۹",
+        "گرافیک"
+      ]
+    },
+    {
+      "id": "en-040",
+      "question": "What effects does DBT have for patients with borderline personality disorder?",
+      "matched": 1,
+      "groups": 2,
+      "missing": [
+        "self-harm"
+      ]
+    },
+    {
+      "id": "en-043",
+      "question": "What workplace difficulties do individuals with borderline personality disorder face?",
+      "matched": 1,
+      "groups": 2,
+      "missing": [
+        "abandonment"
+      ]
+    },
+    {
+      "id": "en-046",
+      "question": "How do clinicians assess personality disorders, and what kind of interviews do they use?",
+      "matched": 2,
+      "groups": 3,
+      "missing": [
+        "structured interview"
+      ]
+    },
+    {
+      "id": "en-050",
+      "question": "What role do system instructions play in the training of Orca?",
+      "matched": 0,
+      "groups": 2,
+      "missing": [
+        "system instruction",
+        "guideline"
+      ]
+    },
+    {
+      "id": "en-054",
+      "question": "How is automatic evaluation with GPT-4 used to compare the outputs of two systems?",
+      "matched": 2,
+      "groups": 3,
+      "missing": [
+        "compare"
       ]
     }
   ]

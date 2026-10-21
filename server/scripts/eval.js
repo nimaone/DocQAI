@@ -26,7 +26,7 @@ process.env.NODE_ENV = process.env.NODE_ENV || 'production';
 
 const { initDb } = require('../db/sqlite');
 const chatService = require('../services/chatService');
-const { getSettings: readSettings } = require('../routes/settingsRoutes');
+const { getSettings: readSettings, initSettings } = require('../routes/settingsRoutes');
 
 const GOLDEN_FILE = path.join(__dirname, '..', 'test', 'golden', 'questions.json');
 
@@ -45,6 +45,17 @@ const useDense = !flag('--no-dense');
 const full = flag('--full');
 const only = option('--only', null); // filter by language: fa | en
 const questionsFile = option('--questions', GOLDEN_FILE);
+// 'on' | 'off' — overrides the context expansion for this run
+const expansionArg = option('--context-expansion', null);
+// 'on' | 'off' — overrides the query decomposition for this run
+const decompositionArg = option('--decomposition', null);
+// filter by category: single-hop | multi-hop | comparative | negative
+const category = option('--category', null);
+// The generation is stochastic by default: a fixed temperature makes the
+// comparison of two runs meaningful.
+const temperatureArg = option('--temperature', null);
+// The reasoning block is not needed for the measurement: it only costs time.
+const think = args.includes('--think');
 
 // --- metrics ---------------------------------------------------------------
 /**
@@ -90,20 +101,73 @@ function groupBy(rows, key) {
   return out;
 }
 
+// --- answer checking ------------------------------------------------------
+/**
+ * Normalize an answer so the term matching is not defeated by the writing
+ * style: no spaces, no ZWNJ, no punctuation, and the Arabic letter variants
+ * are folded to their Persian form.
+ */
+function normalizeForMatch(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[يى]/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/[‌‍‎‏]/g, '')
+    .replace(/[\s\p{P}\p{S}]/gu, '');
+}
+
+/**
+ * The answer passes when it contains at least one term of every group.
+ * @returns {{ok:boolean, matched:number, groups:number, missing:string[]}}
+ */
+function checkAnswerTerms(answer, groups) {
+  if (!Array.isArray(groups) || groups.length === 0) return null;
+  const haystack = normalizeForMatch(answer);
+  const missing = [];
+  let matched = 0;
+  for (const group of groups) {
+    const hit = group.some(term => haystack.includes(normalizeForMatch(term)));
+    if (hit) matched += 1;
+    else missing.push(group[0]);
+  }
+  return { ok: matched === groups.length, matched, groups: groups.length, missing };
+}
+
 // --- run -------------------------------------------------------------------
 async function main() {
   await initDb();
+  // The settings live in the database: without this the service would use the
+  // defaults (and a model that does not exist).
+  await initSettings();
 
   const golden = JSON.parse(fs.readFileSync(questionsFile, 'utf8'));
   let questions = golden.questions;
   if (only) questions = questions.filter(q => q.language === only);
+  if (category) questions = questions.filter(q => q.category === category);
 
   const settings = readSettings() || {};
   const threshold = thresholdArg !== null
     ? Math.min(1, Math.max(0, parseFloat(thresholdArg)))
     : (settings.similarityThreshold ?? 0);
 
-  console.log(`\nEval: ${questions.length} questions | top-k ${topK} | threshold ${threshold} | dense ${useDense ? 'on' : 'off'}`);
+  // The context expansion can be forced for one run, so the same script
+  // measures the "before" and the "after" of the idea.
+  if (expansionArg !== null) {
+    settings.contextExpansion = expansionArg === 'on' || expansionArg === 'true';
+  }
+  const windowArg = option('--window', null);
+  if (windowArg !== null) {
+    settings.contextExpansionWindow = parseInt(windowArg, 10);
+  }
+  if (decompositionArg !== null) {
+    settings.queryDecomposition = decompositionArg === 'on' || decompositionArg === 'true';
+  }
+  if (temperatureArg !== null) {
+    settings.temperature = parseFloat(temperatureArg);
+  }
+
+  console.log(`\nEval: ${questions.length} questions | top-k ${topK} | threshold ${threshold} | dense ${useDense ? 'on' : 'off'} | expansion ${settings.contextExpansion ? 'on' : 'off'} | decomposition ${settings.queryDecomposition ? 'on' : 'off'} | temperature ${settings.temperature}`);
   if (!useDense) {
     // Without the embedding model the dense signal is simply missing.
     const { EmbeddingService } = require('../services/embeddingService');
@@ -118,12 +182,25 @@ async function main() {
     const t0 = Date.now();
     let retrieved = [];
     let error = null;
+    let answer = null;
+    let answerCheck = null;
     try {
       const sources = await chatService.findRelevantSources(q.question, q.documentIds, {
         topK,
         threshold,
       });
       retrieved = sources.map(s => s.id);
+
+      if (full && q.category !== 'negative') {
+        const response = await chatService.generateResponse(q.question, q.documentIds, true, [], { think });
+        answer = response.answer;
+        answerCheck = checkAnswerTerms(answer, q.answerTerms);
+        if (response.fallback) {
+          // A degraded answer quotes the excerpts: the terms would be found in
+          // them, so a fallback must never count as a correct answer.
+          answerCheck = { ok: false, matched: 0, groups: answerCheck ? answerCheck.groups : 0, missing: ['degraded'], degraded: true };
+        }
+      }
     } catch (e) {
       error = e.message;
     }
@@ -139,9 +216,13 @@ async function main() {
       ms,
       error,
       ...(s || {}),
+      ...(answerCheck ? { answerCheck, answer: (answer || '').slice(0, 400) } : {}),
     });
     const flagHit = q.category === 'negative' ? '  —  ' : (s && s.hit ? ' hit ' : ' MISS');
-    console.log(`${flagHit} ${q.id}  ${String(ms).padStart(5)}ms  ${q.category.padEnd(12)} ${q.question.slice(0, 62)}`);
+    const flagAnswer = answerCheck
+      ? (answerCheck.degraded ? ' [DEGRADED]' : (answerCheck.ok ? ' [ans ok]' : ` [ans ${answerCheck.matched}/${answerCheck.groups}]`))
+      : '';
+    console.log(`${flagHit} ${q.id}  ${String(ms).padStart(5)}ms  ${q.category.padEnd(12)}${flagAnswer}  ${q.question.slice(0, 56)}`);
   }
 
   const elapsed = Date.now() - started;
@@ -154,6 +235,10 @@ async function main() {
     if (!subset.length) return null;
     const recall3 = average(subset.map(r => (r.hit && r.firstRank <= 3) ? 1 : 0));
     const recall5 = average(subset.map(r => (r.hit && r.firstRank <= 5) ? 1 : 0));
+    const answers = subset.filter(r => r.answerCheck);
+    const answerRate = answers.length
+      ? Math.round(average(answers.map(r => (r.answerCheck.ok ? 1 : 0))) * 1000) / 10
+      : null;
     return {
       count: subset.length,
       recallAt3: recall3 === null ? null : Math.round(recall3 * 1000) / 10,
@@ -161,13 +246,15 @@ async function main() {
       mrr: Math.round(average(subset.map(r => r.reciprocalRank)) * 1000) / 1000,
       ndcgAt5: Math.round(average(subset.map(r => r.ndcg5)) * 1000) / 1000,
       avgMs: Math.round(average(subset.map(r => r.ms))),
+      answerRate,
+      answered: answers.length,
     };
   };
 
   const report = {
     generatedAt: new Date().toISOString(),
     questionsFile: path.relative(process.cwd(), questionsFile),
-    config: { topK, threshold, dense: useDense, full },
+    config: { topK, threshold, dense: useDense, full, contextExpansion: !!settings.contextExpansion, queryDecomposition: !!settings.queryDecomposition },
     settings: {
       maxRetrievalResults: settings.maxRetrievalResults,
       similarityThreshold: settings.similarityThreshold,
@@ -208,13 +295,15 @@ async function main() {
 
 function printAggregate(label, agg) {
   if (!agg) return;
+  const answer = agg.answered ? `  answer ${String(agg.answerRate).padStart(5)}%` : '';
   console.log(
     `${label.padEnd(14)} n=${String(agg.count).padStart(3)}  ` +
     `recall@3 ${String(agg.recallAt3).padStart(5)}%  ` +
     `recall@5 ${String(agg.recallAt5).padStart(5)}%  ` +
     `MRR ${String(agg.mrr).padStart(6)}  ` +
     `nDCG@5 ${String(agg.ndcgAt5).padStart(6)}  ` +
-    `avg ${String(agg.avgMs).padStart(5)}ms`
+    `avg ${String(agg.avgMs).padStart(5)}ms` +
+    answer
   );
 }
 
