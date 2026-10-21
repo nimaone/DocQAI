@@ -44,6 +44,15 @@ const DEFAULT_SETTINGS = {
   // Query decomposition: a complex question is split into sub-questions, each
   // one is retrieved on its own. It costs one more model call.
   queryDecomposition: false,
+  // Context expansion: the neighbouring chunks of the same document are added
+  // to the context of every source.
+  contextExpansion: false,
+  contextExpansionWindow: 1,
+  // Custom provider: any endpoint that speaks the OpenAI chat API.
+  // The key never leaves the server (it is not part of the public settings).
+  customApiBaseUrl: '',
+  customApiKey: '',
+  customModelName: '',
   storageLocation: 'data',
   systemPrompt: 'You are a helpful assistant that answers questions using ONLY the provided document context.\nRules:\n- Answer in the same language as the question.\n- Base your answer strictly on the Context provided. If the context does not contain the answer, say so explicitly.\n- Cite the sources you used with markers like [Source 1], [Source 2].',
   systemPromptRag: 'You are a helpful assistant that answers questions using ONLY the provided document context.\nRules:\n- Answer in the same language as the question.\n- Base your answer strictly on the Context provided. If the context does not contain the answer, say so explicitly.\n- Cite the sources you used with markers like [Source 1], [Source 2].',
@@ -158,8 +167,29 @@ function validateSetting(key, value) {
       return null;
     }
     case 'llmProvider': {
-      if (typeof value !== 'string' || !['auto', 'local', 'llamacpp', 'ollama', 'openai', 'anthropic'].includes(value.toLowerCase())) {
-        return "llmProvider must be one of 'auto', 'local', 'llamacpp', 'ollama', 'openai', 'anthropic'";
+      if (typeof value !== 'string' || !['auto', 'local', 'llamacpp', 'ollama', 'openai', 'anthropic', 'custom'].includes(value.toLowerCase())) {
+        return "llmProvider must be one of 'auto', 'local', 'llamacpp', 'ollama', 'openai', 'anthropic', 'custom'";
+      }
+      return null;
+    }
+    case 'customApiBaseUrl': {
+      if (typeof value !== 'string') {
+        return 'customApiBaseUrl must be a string';
+      }
+      if (value.trim() && !/^https?:\/\/.+/i.test(value.trim())) {
+        return 'customApiBaseUrl must start with http:// or https://';
+      }
+      return null;
+    }
+    case 'customApiKey': {
+      if (typeof value !== 'string') {
+        return 'customApiKey must be a string';
+      }
+      return null;
+    }
+    case 'customModelName': {
+      if (typeof value !== 'string') {
+        return 'customModelName must be a string';
       }
       return null;
     }
@@ -262,6 +292,18 @@ function validateSetting(key, value) {
       }
       return null;
     }
+    case 'contextExpansion': {
+      if (typeof value !== 'boolean') {
+        return 'contextExpansion must be a boolean';
+      }
+      return null;
+    }
+    case 'contextExpansionWindow': {
+      if (!Number.isInteger(value) || value < 0 || value > 3) {
+        return 'contextExpansionWindow must be an integer between 0 and 3';
+      }
+      return null;
+    }
     default:
       return null;
   }
@@ -271,8 +313,9 @@ const getSettings = () => settings;
 
 /** The settings payload clients may see (internal bookkeeping stripped). */
 function publicSettings() {
-  const { modelLibrarySeeded, ...rest } = settings;
-  return rest;
+  const { modelLibrarySeeded, customApiKey, ...rest } = settings;
+  // The key is never sent back: the client only learns whether one is set.
+  return { ...rest, customApiKeySet: !!customApiKey };
 }
 
 // Settings are user-scoped reads; writes require auth to prevent tampering.
@@ -288,9 +331,13 @@ router.put('/', authenticate, async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid settings payload' });
     }
     for (const [key, value] of Object.entries(incoming)) {
+      // A read-only flag of the public settings: it is not a setting.
+      if (key === 'customApiKeySet') continue;
       if (!(key in settings) && !isPromptKey(key)) {
         return res.status(400).json({ success: false, message: `Unknown setting: ${key}` });
       }
+      // An empty key means "keep the stored one" (the UI never receives it).
+      if (key === 'customApiKey' && (value === '' || value === '********')) continue;
       if (isPromptKey(key) && value !== null && value !== undefined && typeof value !== 'string') {
         return res.status(400).json({ success: false, message: `${key} must be a string` });
       }
@@ -325,6 +372,9 @@ router.patch('/:key', authenticate, async (req, res) => {
     const { value } = req.body || {};
     if (value === undefined) {
       return res.status(400).json({ success: false, message: 'Missing value in request body' });
+    }
+    if (key === 'customApiKey' && (value === '' || value === '********')) {
+      return res.status(400).json({ success: false, message: 'An empty API key is not accepted' });
     }
     if (isPromptKey(key) && value !== null && value !== undefined && typeof value !== 'string') {
       return res.status(400).json({ success: false, message: `${key} must be a string` });
@@ -482,6 +532,35 @@ router.post('/switch-local-model', authenticate, async (req, res) => {
   } catch (error) {
     log.error({ err: error.message }, 'Error switching the local model');
     res.status(500).json({ success: false, message: error.message || 'Failed to switch the model' });
+  }
+});
+
+/** Test the custom (OpenAI compatible) provider with a tiny request. */
+router.post('/test-custom-provider', authenticate, async (req, res) => {
+  try {
+    const { baseUrl, apiKey } = req.body || {};
+    const { customProviderConfig } = require('../services/llmService');
+    const configured = customProviderConfig();
+
+    const url = String(baseUrl || configured.baseUrl || '').trim();
+    const key = String(apiKey || configured.apiKey || '').trim();
+    if (!url) {
+      return res.status(400).json({ success: false, message: 'customApiBaseUrl is not set' });
+    }
+    if (!key) {
+      return res.status(400).json({ success: false, message: 'customApiKey is not set' });
+    }
+
+    // The models endpoint is the cheapest way to know that the URL and the
+    // key are right.
+    const OpenAI = require('openai');
+    const client = new OpenAI({ apiKey: key, baseURL: url });
+    const models = await client.models.list();
+    const ids = (models && models.data ? models.data : []).map(m => m.id).filter(Boolean);
+    res.json({ success: true, baseUrl: url, models: ids });
+  } catch (error) {
+    log.warn({ err: error.message }, 'Custom provider test failed');
+    res.status(502).json({ success: false, message: error.message || 'Could not reach the provider' });
   }
 });
 
@@ -768,3 +847,4 @@ router.delete('/models/:id', authenticate, async (req, res) => {
 module.exports = router;
 module.exports.getSettings = getSettings;
 module.exports.initSettings = initSettings;
+module.exports.publicSettingsForTest = publicSettings;

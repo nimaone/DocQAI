@@ -19,7 +19,7 @@ export const getSettings = async () => {
 // Response: { success: boolean, message: string }
 export interface SettingsPayload {
   modelName?: string
-  llmProvider?: "auto" | "local" | "llamacpp" | "ollama" | "openai" | "anthropic"
+  llmProvider?: "auto" | "local" | "llamacpp" | "ollama" | "openai" | "anthropic" | "custom"
   llamaCppUrl?: string
   llamaCppMode?: "bundled" | "external"
   llamaCppModel?: string
@@ -38,6 +38,11 @@ export interface SettingsPayload {
   useModelDefaults?: boolean
   enableStreaming?: boolean
   enableCaching?: boolean
+  customApiBaseUrl?: string
+  customApiKey?: string
+  customModelName?: string
+  contextExpansion?: boolean
+  contextExpansionWindow?: number
   storageLocation?: string
   systemPrompt?: string
   systemPromptRag?: string
@@ -300,6 +305,23 @@ export const getLlamaCppStatus = async (): Promise<{
     const data = (error as { response?: { data?: { message?: string } } })?.response?.data
     const msg = data?.message || (error instanceof Error ? error.message : String(error));
     return { success: false, message: msg };
+  }
+}
+
+// Description: Test the custom (OpenAI compatible) provider
+// Endpoint: POST /api/settings/test-custom-provider
+export const testCustomProvider = async (payload?: { baseUrl?: string; apiKey?: string }): Promise<{
+  success: boolean
+  baseUrl?: string
+  models?: string[]
+  message?: string
+}> => {
+  try {
+    const response = await api.post('/settings/test-custom-provider', payload || {})
+    return response.data
+  } catch (error: unknown) {
+    const data = (error as { response?: { data?: { message?: string } } })?.response?.data
+    return { success: false, message: data?.message || (error instanceof Error ? error.message : String(error)) }
   }
 }
 

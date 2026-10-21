@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Save, Brain, Database, Sliders, Shield, ShieldCheck, Split, Download, Upload, Globe, Palette, FileText, Search, Settings2, CircleCheck, Loader2, RefreshCw, Info, Zap } from "lucide-react"
+import { Save, Brain, Database, Sliders, Shield, ShieldCheck, Split, Files, Download, Upload, Globe, Palette, FileText, Search, Settings2, CircleCheck, Loader2, RefreshCw, Info, Zap } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -23,7 +23,7 @@ import { useSearchParams } from "react-router-dom"
 
 interface Settings {
   modelName: string
-  llmProvider: "auto" | "local" | "llamacpp" | "ollama" | "openai" | "anthropic"
+  llmProvider: "auto" | "local" | "llamacpp" | "ollama" | "openai" | "anthropic" | "custom"
   llamaCppMode: "bundled" | "external"
   llamaCppUrl: string
   llamaCppModel: string
@@ -48,6 +48,12 @@ interface Settings {
   answerVerification: boolean
   answerVerificationMinConfidence: number
   queryDecomposition: boolean
+  contextExpansion: boolean
+  contextExpansionWindow: number
+  customApiBaseUrl: string
+  customApiKey: string
+  customModelName: string
+  customApiKeySet: boolean
   storageLocation: string
   systemPrompt: string
   systemPromptRag: string
@@ -77,6 +83,11 @@ const FIELD_LABELS: Partial<Record<keyof Settings, string>> = {
   answerVerification: 'settings.answerVerification',
   answerVerificationMinConfidence: 'settings.answerVerificationMinConfidenceLabel',
   queryDecomposition: 'settings.queryDecomposition',
+  contextExpansion: 'settings.contextExpansion',
+  contextExpansionWindow: 'settings.contextExpansionWindowLabel',
+  customApiBaseUrl: 'settings.customProviderUrl',
+  customApiKey: 'settings.customProviderKey',
+  customModelName: 'settings.customProviderModel',
   storageLocation: 'settings.storageLocation',
   systemPrompt: 'settings.systemPrompt',
   systemPromptRag: 'settings.systemPromptRag',
@@ -184,7 +195,11 @@ export function SettingsPage() {
 
     setSaving(true)
     try {
-      const payload: SettingsPayload = { ...settings }
+      // The read-only flags and the masked key are not settings of the server.
+      const { customApiKeySet, customApiKey, ...rest } = settings
+      const payload: SettingsPayload = { ...rest }
+      // The key is only sent when the user typed a new one.
+      if (customApiKey && customApiKey.trim()) payload.customApiKey = customApiKey.trim()
       await updateSettings(payload)
       setSavedSnapshot(JSON.stringify(settings))
       toast({
@@ -465,6 +480,21 @@ export function SettingsPage() {
               if (patch.url !== undefined) updateSetting("llamaCppUrl", patch.url)
               if (patch.model !== undefined) updateSetting("llamaCppModel", patch.model)
               if (patch.embeddingModel !== undefined) updateSetting("llamaCppEmbeddingModel", patch.embeddingModel)
+            }}
+            custom={{
+              baseUrl: settings.customApiBaseUrl || "",
+              apiKey: settings.customApiKey || "",
+              model: settings.customModelName || "",
+              apiKeySet: !!settings.customApiKeySet,
+            }}
+            onCustomChange={(patch) => {
+              if (patch.baseUrl !== undefined) updateSetting("customApiBaseUrl", patch.baseUrl)
+              if (patch.apiKey !== undefined && patch.apiKey.trim() !== "") updateSetting("customApiKey", patch.apiKey.trim())
+              if (patch.model !== undefined) {
+                updateSetting("customModelName", patch.model)
+                // The model of the custom provider is also the active chat model.
+                updateSetting("modelName", `custom:${patch.model}`)
+              }
             }}
             modelName={settings.modelName}
             embeddingModel={settings.embeddingModel}
@@ -1118,6 +1148,59 @@ export function SettingsPage() {
                   checked={settings.queryDecomposition}
                   onCheckedChange={(checked) => updateSetting("queryDecomposition", checked)}
                 />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="bg-card border border-border rounded-lg">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
+                  <Files className="h-4 w-4 text-primary" />
+                </div>
+                {t('settings.contextExpansion')}
+              </CardTitle>
+              <CardDescription>
+                {t('settings.contextExpansionDescription')}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex items-center justify-between">
+                <Label htmlFor="setting-contextExpansion">{t('settings.contextExpansionEnabled')}</Label>
+                <Switch
+                  id="setting-contextExpansion"
+                  checked={settings.contextExpansion}
+                  onCheckedChange={(checked) => updateSetting("contextExpansion", checked)}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <Label htmlFor="setting-contextExpansionWindow">{t('settings.contextExpansionWindowLabel')}</Label>
+                  <Input
+                    id="setting-contextExpansionWindow"
+                    type="number"
+                    inputMode="numeric"
+                    value={settings.contextExpansionWindow}
+                    max={3}
+                    min={0}
+                    step={1}
+                    onChange={(event) => {
+                      const parsed = event.target.value === "" ? 0 : Number(event.target.value)
+                      if (!Number.isNaN(parsed)) {
+                        updateSetting("contextExpansionWindow", Math.min(3, Math.max(0, Math.round(parsed))))
+                      }
+                    }}
+                    onBlur={() => {
+                      const current = settings.contextExpansionWindow
+                      if (typeof current === "number" && current < 0) updateSetting("contextExpansionWindow", 0)
+                    }}
+                    className="h-8 w-24 text-end tabular-nums"
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {t('settings.contextExpansionWindowDescription')}
+                </p>
               </div>
             </CardContent>
           </Card>

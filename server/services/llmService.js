@@ -15,6 +15,8 @@ const RETRY_DELAY = 1000;
 // Lazy initialization of clients
 let openaiClient = null;
 let anthropicClient = null;
+// One client per base URL + key for the custom (OpenAI compatible) provider
+const customClients = new Map();
 
 function getOpenAIClient() {
   if (!openaiClient && process.env.OPENAI_API_KEY) {
@@ -24,6 +26,41 @@ function getOpenAIClient() {
     });
   }
   return openaiClient;
+}
+
+/**
+ * The custom provider: any endpoint that speaks the OpenAI chat API.
+ * The base URL and the key come from the settings (the UI) or from the
+ * environment (CUSTOM_API_BASE_URL / CUSTOM_API_KEY).
+ */
+function getCustomClient() {
+  const { baseUrl, apiKey } = customProviderConfig();
+  if (!baseUrl) throw new Error('Custom provider: no base URL is configured');
+  if (!apiKey) throw new Error('Custom provider: no API key is configured');
+  const key = `${baseUrl}|${apiKey}`;
+  if (!customClients.has(key)) {
+    const OpenAI = require('openai');
+    customClients.set(key, new OpenAI({ apiKey, baseURL: baseUrl }));
+  }
+  return customClients.get(key);
+}
+
+/** The custom provider configuration, from the settings first. */
+function customProviderConfig() {
+  let settings = {};
+  try {
+    const { getSettings } = require('../routes/settingsRoutes');
+    settings = (getSettings && getSettings()) || {};
+  } catch { /* the settings are not loaded yet */ }
+  return {
+    baseUrl: String(settings.customApiBaseUrl || process.env.CUSTOM_API_BASE_URL || '').trim(),
+    apiKey: String(settings.customApiKey || process.env.CUSTOM_API_KEY || '').trim(),
+  };
+}
+
+/** Drop the clients of a provider that is not used anymore. */
+function clearCustomClient() {
+  customClients.clear();
 }
 
 function getAnthropicClient() {
@@ -234,8 +271,81 @@ async function sendRequestToOpenAI(model, message, options = {}) {
   }
 }
 
+/**
+ * A request to a custom OpenAI compatible endpoint.
+ * The response is read the same way as the OpenAI one: some gateways return
+ * the reasoning in "reasoning_content" and the text in "content".
+ */
+async function sendRequestToCustom(model, message, options = {}) {
+  const client = getCustomClient();
+  const params = {
+    model,
+    messages: [{ role: 'user', content: message }],
+    max_tokens: clampMaxTokens(options.maxTokens, 1024),
+  };
+  const temperature = clampTemperature(options.temperature);
+  if (temperature !== undefined) params.temperature = temperature;
+  // "Think off": the gateway is asked to not return a reasoning block.
+  if (options.think === false) params.include_reasoning = false;
+
+  const wantsStream = typeof options.onChunk === 'function';
+
+  for (let i = 0; i < MAX_RETRIES; i++) {
+    try {
+      const started = Date.now();
+      if (wantsStream) {
+        const stream = await client.chat.completions.create({
+          ...params,
+          stream: true,
+          stream_options: { include_usage: true },
+        });
+        let content = '';
+        let reasoning = '';
+        let usage = null;
+        for await (const chunk of stream) {
+          const delta = chunk.choices && chunk.choices[0] && chunk.choices[0].delta;
+          if (delta) {
+            const think = delta.reasoning_content || delta.reasoning;
+            if (typeof think === 'string' && think) {
+              reasoning += think;
+              if (options.onReasoning) options.onReasoning(think);
+            }
+            if (typeof delta.content === 'string' && delta.content) {
+              content += delta.content;
+              options.onChunk(delta.content);
+            }
+          }
+          if (chunk.usage) usage = chunk.usage;
+        }
+        const answer = reasoning ? { answer: content, reasoning: reasoning.trim() } : parseThinking(content);
+        return {
+          ...answer,
+          tokenCount: usage && usage.completion_tokens,
+          tokensPerSecond: tokensPerSecondFrom(usage && usage.completion_tokens, Date.now() - started),
+        };
+      }
+
+      const response = await client.chat.completions.create(params);
+      const usage = response.usage;
+      const message_ = response.choices[0].message || {};
+      const reasoning = message_.reasoning_content || message_.reasoning;
+      const answer = reasoning
+        ? { answer: String(message_.content || '').trim(), reasoning: String(reasoning).trim() }
+        : parseThinking(message_.content || '');
+      return {
+        ...answer,
+        tokenCount: usage && usage.completion_tokens,
+        tokensPerSecond: tokensPerSecondFrom(usage && usage.completion_tokens, Date.now() - started),
+      };
+    } catch (error) {
+      log.error({ attempt: i + 1, err: error.message }, 'Error sending request to the custom provider');
+      if (i === MAX_RETRIES - 1) throw error;
+      await sleep(RETRY_DELAY);
+    }
+  }
+}
+
 async function sendRequestToAnthropic(model, message, options = {}) {
-  // Check if API key is available
   if (!process.env.ANTHROPIC_API_KEY) {
     throw new Error('ANTHROPIC_API_KEY environment variable is not set');
   }
@@ -588,9 +698,10 @@ function resolveProviderRequested(provider, model) {
   const p = (provider || '').toLowerCase();
   if (p === 'llamacpp') return 'llamacpp';
   if (p === 'local') return 'local';
-  const prefix = String(model || '').match(/^(llamacpp)\s*:\s*(.+)$/i);
-  if (prefix) return 'llamacpp';
-  if (model && /\.(gguf)$/i.test(model)) return 'local'; // explicit GGUF path in settings
+  if (p === 'custom') return 'custom';
+  const prefix = String(model || '').match(/^(llamacpp|custom)\s*:\s*(.+)$/i);
+  if (prefix) return prefix[1].toLowerCase();
+  if (model && /\.(gguf)$/i.test(model)) return 'local';
   if (LOCAL_LLM_PROVIDER === 'local') return 'local';
   if (LOCAL_LLM_PROVIDER === 'auto' && process.env.LOCAL_MODEL_CHAT_PATH) return 'local';
   return p || 'ollama';
@@ -606,7 +717,7 @@ async function sendLLMRequest(provider, model, message, options = {}) {
 
   // Strip the "llamacpp:name" prefix before sending; the server routes by URL.
   const stripPrefix = (m) => {
-    const hit = String(m || '').match(/^(?:llamacpp|ollama|openai|anthropic)\s*:\s*(.+)$/i);
+    const hit = String(m || '').match(/^(?:llamacpp|ollama|openai|anthropic|custom)\s*:\s*(.+)$/i);
     return hit ? hit[1].trim() : m;
   };
 
@@ -614,6 +725,8 @@ async function sendLLMRequest(provider, model, message, options = {}) {
     switch (requested) {
       case 'openai':
         return await sendRequestToOpenAI(stripPrefix(model), message, options);
+      case 'custom':
+        return await sendRequestToCustom(stripPrefix(model), message, options);
       case 'anthropic':
         return await sendRequestToAnthropic(stripPrefix(model), message, options);
       case 'ollama':
@@ -652,6 +765,8 @@ module.exports = {
   sendLLMRequest,
   parseThinking,
   consumeSseStream,
+  customProviderConfig,
+  clearCustomClient,
 };
 
 

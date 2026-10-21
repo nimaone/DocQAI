@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import {
-  AlertTriangle, Brain, Check, CircleCheck, Cloud, Cpu, HardDriveDownload, HardDriveUpload,
+  AlertTriangle, Brain, Check, CircleCheck, Cloud, Cpu, Globe, HardDriveDownload, HardDriveUpload,
   Loader2, Plus, PlugZap, RefreshCw, Server, Sparkles, Trash2, Zap,
 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -9,16 +9,17 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useToast } from "@/hooks/useToast"
 import { cn } from "@/lib/utils"
 import { formatFileSize, formatNumber } from "@/lib/format"
 import {
   getLlamaCppModels, loadLlamaCppModel, unloadLlamaCppModel, switchLlamaCppModel,
-  testLlamaCppConnection, unloadModel, loadModel, switchLocalModel,
+  testLlamaCppConnection, unloadModel, loadModel, switchLocalModel, testCustomProvider,
   type LlamaCppModel, type ModelEntry, type ModelStatus,
 } from "@/api/settings"
 
-export type Engine = "auto" | "local" | "llamacpp" | "ollama" | "openai" | "anthropic"
+export type Engine = "auto" | "local" | "llamacpp" | "ollama" | "openai" | "anthropic" | "custom"
 export type ListKind = "chat" | "embed"
 
 const BUNDLED_URL = "http://127.0.0.1:8080"
@@ -31,6 +32,9 @@ export interface AiModelsSectionProps {
   onProviderChange: (provider: Engine) => void
   llamaCpp: { mode: "bundled" | "external"; url: string; model: string; embeddingModel: string }
   onLlamaCppChange: (patch: Partial<AiModelsSectionProps["llamaCpp"]>) => void
+  /** The custom (OpenAI compatible) endpoint. */
+  custom: { baseUrl: string; apiKey: string; model: string; apiKeySet: boolean }
+  onCustomChange: (patch: Partial<AiModelsSectionProps["custom"]>) => void
   modelName: string
   embeddingModel: string
   onModelNameChange: (value: string) => void
@@ -73,6 +77,7 @@ const ENGINES: { id: Engine; icon: typeof Cpu }[] = [
   { id: "local", icon: Cpu },
   { id: "llamacpp", icon: Server },
   { id: "ollama", icon: Cloud },
+  { id: "custom", icon: Globe },
   { id: "openai", icon: PlugZap },
   { id: "anthropic", icon: Sparkles },
   { id: "auto", icon: Zap },
@@ -86,7 +91,8 @@ const ENGINES: { id: Engine; icon: typeof Cpu }[] = [
  * llama.cpp engine — so no model ever shows up twice.
  */
 export function AiModelsSection({
-  provider, onProviderChange, llamaCpp, onLlamaCppChange, modelName, embeddingModel,
+  provider, onProviderChange, llamaCpp, onLlamaCppChange, custom, onCustomChange,
+  modelName, embeddingModel,
   onModelNameChange, onEmbeddingModelChange, library, ollamaModels, modelStatus,
   onRefresh, onRemoveModel, onAddModel, onModelActivated,
 }: AiModelsSectionProps) {
@@ -98,11 +104,37 @@ export function AiModelsSection({
   const [serverReachable, setServerReachable] = useState<boolean | null>(null)
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
+  const [customModels, setCustomModels] = useState<string[]>([])
+  const [customReachable, setCustomReachable] = useState<boolean | null>(null)
 
   const isLlamaCpp = provider === "llamacpp"
+  const isCustom = provider === "custom"
   const serverUrl = llamaCpp.mode === "bundled" ? BUNDLED_URL : llamaCpp.url.trim()
   /** The model became the active one (and was saved on the server). */
   const activateModel = onModelActivated ?? onModelNameChange
+
+  /** Test the custom endpoint and list the models it serves. */
+  const testCustom = useCallback(async () => {
+    setChecking(true)
+    try {
+      const res = await testCustomProvider({ baseUrl: custom.baseUrl, apiKey: custom.apiKey })
+      if (res.success) {
+        setCustomModels(res.models || [])
+        setCustomReachable(true)
+        toast({ title: t("settings.customProviderConnected"), description: `${res.models?.length ?? 0} models` })
+      } else {
+        setCustomModels([])
+        setCustomReachable(false)
+        toast({ title: t("common.error"), description: res.message || t("settings.customProviderConnectFailed"), variant: "destructive" })
+      }
+    } catch (error) {
+      setCustomModels([])
+      setCustomReachable(false)
+      toast({ title: t("common.error"), description: error instanceof Error ? error.message : String(error), variant: "destructive" })
+    } finally {
+      setChecking(false)
+    }
+  }, [custom.baseUrl, custom.apiKey, t, toast])
 
   const refreshServer = useCallback(async () => {
     if (!serverUrl) return
@@ -382,6 +414,92 @@ export function AiModelsSection({
               </label>
             ))}
           </RadioGroup>
+
+          {/* The custom (OpenAI compatible) endpoint */}
+          {isCustom && (
+            <div className="space-y-4 rounded-lg border border-border bg-muted/20 p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Globe className="h-4 w-4 text-primary" />
+                <span className="text-sm font-medium">{t("settings.customProviderTitle")}</span>
+                {customReachable === true && (
+                  <Badge className="bg-emerald-500/15 text-emerald-600 border-emerald-500/40 text-[10px] py-0">
+                    <CircleCheck className="h-3 w-3 me-1" />{t("settings.customProviderConnected")}
+                  </Badge>
+                )}
+                {customReachable === false && (
+                  <Badge variant="destructive" className="text-[10px] py-0">{t("settings.customProviderConnectFailed")}</Badge>
+                )}
+                {custom.apiKeySet && (
+                  <Badge variant="outline" className="text-[10px] py-0">{t("settings.customProviderKeySet")}</Badge>
+                )}
+                {custom.model && (
+                  <Badge variant="outline" className="font-english text-[10px] py-0" title={t("settings.customProviderModelHint")}>
+                    custom:{custom.model}
+                  </Badge>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="custom-url" className="text-xs text-muted-foreground">{t("settings.customProviderUrl")}</Label>
+                <div className="flex gap-2">
+                  <Input
+                    id="custom-url"
+                    dir="ltr"
+                    className="font-english text-start"
+                    placeholder="https://example.com/v1"
+                    value={custom.baseUrl}
+                    onChange={(e) => onCustomChange({ baseUrl: e.target.value })}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void testCustom() } }}
+                  />
+                  <Button type="button" variant="outline" size="sm" className="shrink-0" disabled={checking || !custom.baseUrl.trim()} onClick={() => void testCustom()}>
+                    {checking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PlugZap className="h-3.5 w-3.5" />}
+                    <span className="ms-1 hidden sm:inline">{t("settings.customProviderTest")}</span>
+                  </Button>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="custom-key" className="text-xs text-muted-foreground">{t("settings.customProviderKey")}</Label>
+                <Input
+                  id="custom-key"
+                  dir="ltr"
+                  type="password"
+                  className="font-english text-start"
+                  placeholder={custom.apiKeySet ? "••••••••" : "sk-..."}
+                  value={custom.apiKey}
+                  onChange={(e) => onCustomChange({ apiKey: e.target.value })}
+                />
+                <p className="text-[11px] text-muted-foreground">{t("settings.customProviderKeyHint")}</p>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="custom-model" className="text-xs text-muted-foreground">{t("settings.customProviderModel")}</Label>
+                {customModels.length > 0 ? (
+                  <Select value={custom.model} onValueChange={(v) => onCustomChange({ model: v })}>
+                    <SelectTrigger className="font-english"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {customModels.map((id) => (
+                        <SelectItem key={id} value={id} className="font-english">
+                          <span className="me-2 inline-block w-3 text-primary">{modelName === `custom:${id}` ? "●" : ""}</span>
+                          {id}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Input
+                    id="custom-model"
+                    dir="ltr"
+                    className="font-english text-start"
+                    placeholder="model-name"
+                    value={custom.model}
+                    onChange={(e) => onCustomChange({ model: e.target.value })}
+                  />
+                )}
+                <p className="text-[11px] text-muted-foreground">{t("settings.customProviderModelHint")}</p>
+              </div>
+            </div>
+          )}
 
           {/* llama.cpp server settings */}
           {isLlamaCpp && (
