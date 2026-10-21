@@ -4,9 +4,12 @@ const { DocumentRepo } = require('../sqlite_repos/documents');
 const EmbeddingService = require('./embeddingService');
 const { sendLLMRequest } = require('./llmService');
 const { getSettings } = require('../routes/settingsRoutes');
+const semanticCache = require('./semanticCache');
 
 // Retrieval tuning constants
 const RRF_K = 60; // Reciprocal Rank Fusion constant
+const BM25_K1 = 1.2; // BM25 term saturation (how fast a repeated term stops adding)
+const BM25_B = 0.75; // BM25 length normalization (0 = ignore length, 1 = full)
 const MAX_HISTORY_MESSAGES = 6; // conversation turns passed to the LLM
 const MAX_CONTEXT_CHARS = 6000; // cap on context sent to the LLM
 const MIN_TOP_K = 1;
@@ -23,7 +26,8 @@ class ChatService {
    * @param {string[]} documentIds scope of documents
    * @param {boolean} useRag whether to use retrieval augmentation
    * @param {Array<{type:string,content:string}>} history recent conversation (oldest first)
-   * @param {{onChunk?:(t:string)=>void, think?:boolean}} opts streaming + thinking controls
+   * @param {{onChunk?:(t:string)=>void, onReasoning?:(t:string)=>void, think?:boolean, cacheScope?:string}} opts
+   *        streaming + thinking controls, and the semantic-cache scope
    */
   async generateResponse(question, documentIds, useRag = true, history = [], opts = {}) {
     const startTime = Date.now();
@@ -31,6 +35,7 @@ class ChatService {
     try {
       const q = (question || '').trim();
       if (!q) throw new Error('Question is required');
+      const settings = safeSettings();
 
       log.info({ docs: (documentIds || []).length, useRag, think: !!opts.think }, 'Generating AI response');
 
@@ -41,10 +46,46 @@ class ChatService {
       let usedModel;
       let tokenCount;
       let tokensPerSecond;
+      let cached = false;
 
       if (useRag) {
+        // The question is embedded once: the cache lookup and the dense
+        // retrieval need the very same vector.
+        let questionVector = null;
+        try {
+          [questionVector] = await EmbeddingService.embedTexts([q]);
+        } catch (e) {
+          log.warn({ err: e.message }, 'Embedding question failed, using keyword search only');
+        }
+
+        // Semantic cache: a question close enough to an already answered one
+        // reuses that answer instead of running retrieval + the LLM again.
+        const scope = opts.cacheScope;
+        const threshold = cacheThreshold(settings);
+        const ttlMs = cacheTtlMs(settings);
+        const cacheUsable = cacheEnabled(settings) && !!scope && Array.isArray(questionVector);
+
+        if (cacheUsable) {
+          const hit = semanticCache.lookup(scope, questionVector, { threshold, ttlMs });
+          if (hit) {
+            log.info({ similarity: round4(hit.similarity) }, 'Semantic cache hit');
+            return {
+              answer: hit.payload.answer,
+              reasoning: hit.payload.reasoning,
+              sources: Array.isArray(hit.payload.sources) ? hit.payload.sources : [],
+              responseTime: Date.now() - startTime,
+              fallback: false,
+              cached: true,
+              similarity: round4(hit.similarity),
+              model: hit.payload.model,
+              tokenCount: hit.payload.tokenCount,
+              tokensPerSecond: hit.payload.tokensPerSecond,
+            };
+          }
+        }
+
         // Find relevant document chunks (honors maxRetrievalResults/similarityThreshold)
-        sources = await this.findRelevantSources(q, documentIds);
+        sources = await this.findRelevantSources(q, documentIds, { questionVector });
 
         // Generate AI response based on sources + conversation history
         const result = await this.generateAIAnswerWithRAG(q, sources, history, opts);
@@ -54,6 +95,22 @@ class ChatService {
         usedModel = result.model;
         tokenCount = result.tokenCount;
         tokensPerSecond = result.tokensPerSecond;
+
+        const displaySources = sources.map(source => ({
+          document: source.documentName,
+          documentId: source.documentId,
+          chunkIndex: source.chunkIndex,
+          page: source.page ?? null, // page numbers are not extracted yet; null instead of undefined
+          chunk: source.content.substring(0, 200) + '...',
+          relevance: round2(source.relevance)
+        }));
+
+        // A degraded answer is not worth remembering.
+        if (cacheUsable && !fallback) {
+          semanticCache.store(scope, questionVector, {
+            answer, reasoning, sources: displaySources, model: usedModel, tokenCount, tokensPerSecond
+          }, { ttlMs });
+        }
       } else {
         // Generate AI response without RAG (direct LLM call)
         const result = await this.generateAIAnswerWithoutRAG(q, history, opts);
@@ -69,13 +126,9 @@ class ChatService {
 
       // Generation speed: the provider value when available, otherwise derived
       // from the token count and the measured duration.
-      let speed = tokensPerSecond;
-      if (!speed && tokenCount && responseTime > 0) {
-        const derived = (Number(tokenCount) / responseTime) * 1000;
-        if (Number.isFinite(derived) && derived > 0) speed = Math.round(derived * 10) / 10;
-      }
+      const speed = deriveSpeed(tokensPerSecond, tokenCount, responseTime);
 
-      log.info({ responseTime, fallback, model: usedModel, tokensPerSecond: speed }, 'AI response generated');
+      log.info({ responseTime, fallback, cached, model: usedModel, tokensPerSecond: speed }, 'AI response generated');
 
       return {
         answer,
@@ -90,6 +143,7 @@ class ChatService {
         })) : [],
         responseTime,
         fallback,
+        cached,
         model: usedModel,
         tokenCount,
         tokensPerSecond: speed,
@@ -101,8 +155,9 @@ class ChatService {
   }
 
   /**
-   * Hybrid retrieval: dense (cosine) + keyword overlap, fused with RRF.
+   * Hybrid retrieval: dense (cosine) + BM25 keyword, fused with RRF.
    * Honors settings.maxRetrievalResults and settings.similarityThreshold.
+   * @param {number[]} [options.questionVector] pre-computed question embedding
    */
   async findRelevantSources(question, documentIds, options = {}) {
     const settings = safeSettings();
@@ -117,12 +172,14 @@ class ChatService {
         return [];
       }
 
-      // Embed the question
-      let questionVector = null;
-      try {
-        [questionVector] = await EmbeddingService.embedTexts([question]);
-      } catch (e) {
-        log.warn({ err: e.message }, 'Embedding question failed, using keyword search only');
+      // Embed the question (the caller may have done it already for the cache)
+      let questionVector = Array.isArray(options.questionVector) ? options.questionVector : null;
+      if (!questionVector) {
+        try {
+          [questionVector] = await EmbeddingService.embedTexts([question]);
+        } catch (e) {
+          log.warn({ err: e.message }, 'Embedding question failed, using keyword search only');
+        }
       }
 
       // Ensure all chunks have embeddings; batch-embed missing ones and persist
@@ -161,7 +218,7 @@ class ChatService {
           .sort((a, b) => b.relevance - a.relevance);
       }
 
-      // Keyword ranking (deterministic TF-overlap, no randomness)
+      // Keyword ranking (BM25 over the candidate chunks, no randomness)
       const keywordRanked = keywordSearch(question, chunks);
 
       // Fuse with Reciprocal Rank Fusion; fall back to whichever signal exists
@@ -268,6 +325,38 @@ function safeSettings() {
   } catch {
     return {};
   }
+}
+
+/** Is the semantic cache turned on? */
+function cacheEnabled(settings) {
+  return settings.semanticCacheEnabled !== false;
+}
+
+/** Cosine similarity two questions must reach to share an answer. */
+function cacheThreshold(settings) {
+  const value = Number(settings.semanticCacheThreshold);
+  if (!Number.isFinite(value)) return 0.95;
+  return Math.min(1, Math.max(0, value));
+}
+
+/** How long a cached answer stays valid. */
+function cacheTtlMs(settings) {
+  const minutes = Number(settings.semanticCacheTtlMinutes);
+  if (!Number.isFinite(minutes) || minutes <= 0) return 30 * 60 * 1000;
+  return minutes * 60 * 1000;
+}
+
+/**
+ * Generation speed: the provider value when available, otherwise derived from
+ * the token count and the measured duration.
+ */
+function deriveSpeed(tokensPerSecond, tokenCount, responseTime) {
+  if (tokensPerSecond) return tokensPerSecond;
+  if (tokenCount && responseTime > 0) {
+    const derived = (Number(tokenCount) / responseTime) * 1000;
+    if (Number.isFinite(derived) && derived > 0) return Math.round(derived * 10) / 10;
+  }
+  return tokensPerSecond;
 }
 
 /**
@@ -393,23 +482,61 @@ function buildDegradedRagAnswer(question, sources, error) {
     `However, here are the most relevant excerpts from your documents regarding "${question}":\n\n${excerpts}`;
 }
 
-/** Deterministic keyword search: token overlap ratio, tie-broken by chunk order. */
+/**
+ * Okapi BM25 keyword ranking over the candidate chunks.
+ *
+ * The previous implementation was a plain TF-overlap ratio: every query term
+ * counted the same, so a word that appears in almost every chunk ("فارسی")
+ * weighed as much as a rare, discriminating one. BM25 adds the IDF factor, so
+ * common terms get damped and the rare terms decide the ranking.
+ *
+ * @param {string} question
+ * @param {Array<object>} chunks candidate chunks; the corpus is the chunk set
+ * @returns {Array<object>} matching chunks, `relevance` normalized to 0..1
+ */
 function keywordSearch(question, chunks) {
-  const qTerms = tokenize(question);
-  if (qTerms.length === 0 || chunks.length === 0) return [];
-  const qSet = new Set(qTerms);
+  const qTerms = [...new Set(tokenize(question))];
+  if (qTerms.length === 0 || !Array.isArray(chunks) || chunks.length === 0) return [];
 
-  return chunks
-    .map(chunk => {
-      const cTerms = tokenize(chunk.content);
-      if (cTerms.length === 0) return { ...chunk, relevance: 0 };
-      let hits = 0;
-      for (const t of qSet) {
-        if (cTerms.includes(t)) hits += 1;
-      }
-      return { ...chunk, relevance: hits / qSet.size };
-    })
-    .filter(c => c.relevance > 0)
+  // One pass over the corpus: term frequencies and token count per chunk.
+  const stats = chunks.map(chunk => {
+    const terms = tokenize(chunk.content);
+    const tf = new Map();
+    for (const t of terms) tf.set(t, (tf.get(t) || 0) + 1);
+    return { chunk, tf, len: terms.length };
+  });
+
+  const N = stats.length;
+  const avgdl = stats.reduce((sum, s) => sum + s.len, 0) / N || 1;
+
+  // Document frequency of every query term inside the corpus.
+  const df = new Map();
+  for (const t of qTerms) {
+    let count = 0;
+    for (const s of stats) if (s.tf.has(t)) count++;
+    df.set(t, count);
+  }
+
+  const scored = [];
+  for (const s of stats) {
+    let score = 0;
+    for (const t of qTerms) {
+      const f = s.tf.get(t);
+      if (!f) continue;
+      const n = df.get(t);
+      // Lucene-style IDF: always positive, so common terms damp but never invert.
+      const idf = Math.log(1 + (N - n + 0.5) / (n + 0.5));
+      const norm = BM25_K1 * (1 - BM25_B + (BM25_B * s.len) / avgdl);
+      score += idf * ((f * (BM25_K1 + 1)) / (f + norm));
+    }
+    if (score > 0) scored.push({ chunk: s.chunk, score });
+  }
+  if (scored.length === 0) return [];
+
+  // Normalize to 0..1: the score doubles as the displayed relevance.
+  const max = scored.reduce((m, s) => (s.score > m ? s.score : m), 0);
+  return scored
+    .map(s => ({ ...s.chunk, relevance: max > 0 ? s.score / max : 0 }))
     .sort((a, b) => (b.relevance - a.relevance) || (a.chunkIndex - b.chunkIndex));
 }
 
@@ -443,12 +570,31 @@ function cosineSimilarity(a, b) {
   return sum;
 }
 
+/**
+ * Arabic letter variants that Persian documents often mix in, folded to their
+ * Persian equivalent so a query matches a document written in the other form.
+ */
+const CHAR_FOLD = new Map([
+  ['ي', 'ی'], // ARABIC YEH      -> FARSI YEH
+  ['ى', 'ی'], // ALEF MAKSURA    -> FARSI YEH
+  ['ك', 'ک'], // ARABIC KAF      -> KEHEH
+  ['ة', 'ه'], // TEH MARBUTA     -> HEH
+  ['ـ', ''], // TATWEEL          -> removed
+]);
+
 /** Unicode-aware tokenizer: keeps Persian/Arabic/Latin tokens, drops 1-char noise. */
 function tokenize(text) {
   if (!text) return [];
-  const matches = text.toLowerCase().match(/[\p{L}\p{N}]+/gu);
+  const matches = foldText(text).toLowerCase().match(/[\p{L}\p{N}]+/gu);
   if (!matches) return [];
   return matches.filter(t => t.length > 1);
+}
+
+/** Fold Arabic-Indic digits to ASCII and unify Arabic/Persian letter forms. */
+function foldText(text) {
+  return text
+    .replace(/[٠-٩]/g, d => String.fromCharCode(d.charCodeAt(0) - 0x0660))
+    .replace(/[يىكةـ]/g, ch => CHAR_FOLD.get(ch) ?? ch);
 }
 
 function clampInt(v, min, max) {
@@ -471,7 +617,12 @@ function round4(n) {
   return Number.isFinite(n) ? Math.round(n * 10000) / 10000 : 0;
 }
 
-module.exports = new ChatService();
+const service = new ChatService();
+
+// The keyword ranker is a pure function: exposed so it can be unit-tested.
+service.keywordSearch = keywordSearch;
+
+module.exports = service;
 
 
 

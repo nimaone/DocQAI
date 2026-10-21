@@ -85,7 +85,7 @@ export interface StreamCallbacks {
   onDelta?: (text: string) => void
   /** Model thinking block, streamed separately from the answer. */
   onReasoning?: (text: string) => void
-  onDone?: (payload: { assistantMessage: unknown; fallback?: boolean; userMessage: unknown }) => void
+  onDone?: (payload: { assistantMessage: unknown; fallback?: boolean; cached?: boolean; userMessage: unknown }) => void
   onError?: (message: string) => void
   onAbort?: () => void
 }
@@ -198,6 +198,8 @@ export interface HistoryMessage {
   responseTime?: number
   /** Model that produced the answer ("provider:model"). */
   model?: string
+  /** The answer was served from the semantic cache. */
+  cached?: boolean
   /** Generation speed in tokens per second. */
   tokensPerSecond?: number
   /** Number of generated tokens. */

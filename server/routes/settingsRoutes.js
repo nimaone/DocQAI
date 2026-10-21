@@ -31,6 +31,12 @@ const DEFAULT_SETTINGS = {
   useModelDefaults: true,
   enableStreaming: true,
   enableCaching: true,
+  // Semantic cache: a question similar enough to an answered one reuses the
+  // answer. The scope is one session + document set, so nothing leaks between
+  // documents.
+  semanticCacheEnabled: true,
+  semanticCacheThreshold: 0.95,
+  semanticCacheTtlMinutes: 30,
   storageLocation: 'data',
   systemPrompt: 'You are a helpful assistant that answers questions using ONLY the provided document context.\nRules:\n- Answer in the same language as the question.\n- Base your answer strictly on the Context provided. If the context does not contain the answer, say so explicitly.\n- Cite the sources you used with markers like [Source 1], [Source 2].',
   systemPromptRag: 'You are a helpful assistant that answers questions using ONLY the provided document context.\nRules:\n- Answer in the same language as the question.\n- Base your answer strictly on the Context provided. If the context does not contain the answer, say so explicitly.\n- Cite the sources you used with markers like [Source 1], [Source 2].',
@@ -210,6 +216,24 @@ function validateSetting(key, value) {
       }
       if (value.length > 10000) {
         return 'systemPromptNonRag must be at most 10000 characters';
+      }
+      return null;
+    }
+    case 'semanticCacheEnabled': {
+      if (typeof value !== 'boolean') {
+        return 'semanticCacheEnabled must be a boolean';
+      }
+      return null;
+    }
+    case 'semanticCacheThreshold': {
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0.5 || value > 1) {
+        return 'semanticCacheThreshold must be a number between 0.5 and 1';
+      }
+      return null;
+    }
+    case 'semanticCacheTtlMinutes': {
+      if (!Number.isInteger(value) || value < 1 || value > 1440) {
+        return 'semanticCacheTtlMinutes must be an integer between 1 and 1440';
       }
       return null;
     }

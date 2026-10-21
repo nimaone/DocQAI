@@ -34,6 +34,8 @@ export interface ChatMessage {
   tokenCount?: number
   /** The answer failed — offer a retry. */
   error?: boolean
+  /** The answer came from the semantic cache (no retrieval, no model call). */
+  cached?: boolean
 }
 
 interface Props {
@@ -178,6 +180,12 @@ export function ChatMessageList({
                   {!isUser && message.model && !message.streaming && (
                     <Badge variant="outline" className="font-english text-[10px]" dir="ltr" title={t("chat.answeredBy", { model: message.model })}>
                       {message.model}
+                    </Badge>
+                  )}
+
+                  {!isUser && message.cached && !message.streaming && (
+                    <Badge variant="secondary" className="text-[10px]" title={t("chat.cachedAnswerHint")}>
+                      {t("chat.cachedAnswer")}
                     </Badge>
                   )}
 

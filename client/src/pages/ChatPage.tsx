@@ -404,7 +404,7 @@ export function ChatPage() {
       if (index !== -1 && response.userMessage) {
         next[index] = { ...next[index], ...response.userMessage }
       }
-      return [...next, response.assistantMessage as ChatMessage]
+      return [...next, { ...(response.assistantMessage as ChatMessage), cached: !!response.cached }]
     })
 
     if (response.assistantMessage?.fallback) toastFallback()
@@ -510,7 +510,7 @@ export function ChatPage() {
                 if (index !== -1 && payload.userMessage) {
                   next[index] = { ...next[index], ...payload.userMessage }
                 }
-                return [...next, { ...am, fallback: !!(payload.fallback || am?.fallback) }]
+                return [...next, { ...am, fallback: !!(payload.fallback || am?.fallback), cached: !!(payload.cached || am?.cached) }]
               })
               if (payload.fallback) toastFallback()
             },

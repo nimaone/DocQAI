@@ -3,6 +3,7 @@ const { ChatSessionRepo } = require('../sqlite_repos/chatSessions');
 const { ChatMessageRepo } = require('../sqlite_repos/chatMessages');
 const { DocumentRepo } = require('../sqlite_repos/documents');
 const chatService = require('../services/chatService');
+const semanticCache = require('../services/semanticCache');
 const { authenticate } = require('../middleware/auth');
 const { log } = require('../middleware/security');
 const router = express.Router();
@@ -90,6 +91,8 @@ router.delete('/:id', async (req, res) => {
     if (!session) return res.status(404).json({ success: false, message: 'Chat session not found' });
     await ChatMessageRepo.deleteBySessionId(sessionId);
     await ChatSessionRepo.delete(sessionId, req.user.id);
+    // The answers cached for this session are gone with it.
+    semanticCache.clearByPrefix(`${req.user.id}::${sessionId}::`);
     res.json({ success: true, message: 'Chat session deleted successfully' });
   } catch (error) {
     log.error({ err: error.message }, 'Error deleting chat session');
@@ -148,6 +151,9 @@ router.post('/:id/messages', async (req, res) => {
       history = recent.slice(-7, -1).map(m => ({ type: m.type, content: m.content }));
     } catch (e) { log.warn('Could not load chat history'); }
     const documentIds = session.documents.map(doc => doc.id);
+    // The semantic cache lives in this scope: the user, the session and the
+    // document set. A different document set is a different cache.
+    const cacheScope = `${req.user.id}::${sessionId}::${documentIds.slice().sort().join(',')}`;
 
     if (stream) {
       const startedAt = Date.now();
@@ -181,10 +187,12 @@ router.post('/:id/messages', async (req, res) => {
         const aiResponse = await chatService.generateResponse(question.trim(), documentIds, useRag, history, {
           onChunk,
           onReasoning,
-          think: typeof think === 'boolean' ? think : undefined
+          think: typeof think === 'boolean' ? think : undefined,
+          cacheScope
         });
-        if (aiResponse.fallback) {
-          // Degraded text never got streamed chunk-by-chunk as deltas; send once
+        if (aiResponse.fallback || aiResponse.cached) {
+          // Neither the degraded text nor a cached answer was streamed
+          // chunk-by-chunk as deltas; send it once.
           send({ type: 'delta', text: aiResponse.answer });
         }
         const assistantMessage = await ChatMessageRepo.create({
@@ -202,7 +210,7 @@ router.post('/:id/messages', async (req, res) => {
           lastMessageAt: new Date().toISOString(),
           messageCount: (session.messageCount || 0) + 2
         }, req.user.id);
-        send({ type: 'done', userMessage, assistantMessage, fallback: !!aiResponse.fallback });
+        send({ type: 'done', userMessage, assistantMessage, fallback: !!aiResponse.fallback, cached: !!aiResponse.cached });
       } catch (err) {
         log.error({ err: err.message }, 'Streaming message failed');
         send({ type: 'error', message: 'Failed to send message' });
@@ -211,7 +219,8 @@ router.post('/:id/messages', async (req, res) => {
     }
 
     const aiResponse = await chatService.generateResponse(question.trim(), documentIds, useRag, history, {
-      think: typeof think === 'boolean' ? think : undefined
+      think: typeof think === 'boolean' ? think : undefined,
+      cacheScope
     });
       const assistantMessage = await ChatMessageRepo.create({
         sessionId, userId: req.user.id, type: 'assistant', content: aiResponse.answer,
@@ -226,7 +235,7 @@ router.post('/:id/messages', async (req, res) => {
       lastMessageAt: new Date().toISOString(),
       messageCount: (session.messageCount || 0) + 2
     }, req.user.id);
-    res.json({ success: true, fallback: !!aiResponse.fallback, userMessage, assistantMessage });
+    res.json({ success: true, fallback: !!aiResponse.fallback, cached: !!aiResponse.cached, userMessage, assistantMessage });
   } catch (error) {
     log.error({ err: error.message }, 'Error sending message');
     if (res.headersSent) {
