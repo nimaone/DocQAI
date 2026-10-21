@@ -50,10 +50,8 @@ interface Settings {
   queryDecomposition: boolean
   contextExpansion: boolean
   contextExpansionWindow: number
-  customApiBaseUrl: string
-  customApiKey: string
-  customModelName: string
-  customApiKeySet: boolean
+  customProviders: CustomProvider[]
+  activeCustomProviderId: string
   storageLocation: string
   systemPrompt: string
   systemPromptRag: string
@@ -85,9 +83,7 @@ const FIELD_LABELS: Partial<Record<keyof Settings, string>> = {
   queryDecomposition: 'settings.queryDecomposition',
   contextExpansion: 'settings.contextExpansion',
   contextExpansionWindow: 'settings.contextExpansionWindowLabel',
-  customApiBaseUrl: 'settings.customProviderUrl',
-  customApiKey: 'settings.customProviderKey',
-  customModelName: 'settings.customProviderModel',
+  activeCustomProviderId: 'settings.customProviderActive',
   storageLocation: 'settings.storageLocation',
   systemPrompt: 'settings.systemPrompt',
   systemPromptRag: 'settings.systemPromptRag',
@@ -195,11 +191,10 @@ export function SettingsPage() {
 
     setSaving(true)
     try {
-      // The read-only flags and the masked key are not settings of the server.
-      const { customApiKeySet, customApiKey, ...rest } = settings
-      const payload: SettingsPayload = { ...rest }
-      // The key is only sent when the user typed a new one.
-      if (customApiKey && customApiKey.trim()) payload.customApiKey = customApiKey.trim()
+      // The providers have their own endpoints: they are not part of the
+      // general settings (their keys stay on the server).
+      const payload: SettingsPayload = { ...settings }
+      delete (payload as { customProviders?: unknown }).customProviders
       await updateSettings(payload)
       setSavedSnapshot(JSON.stringify(settings))
       toast({
@@ -481,20 +476,24 @@ export function SettingsPage() {
               if (patch.model !== undefined) updateSetting("llamaCppModel", patch.model)
               if (patch.embeddingModel !== undefined) updateSetting("llamaCppEmbeddingModel", patch.embeddingModel)
             }}
-            custom={{
-              baseUrl: settings.customApiBaseUrl || "",
-              apiKey: settings.customApiKey || "",
-              model: settings.customModelName || "",
-              apiKeySet: !!settings.customApiKeySet,
-            }}
-            onCustomChange={(patch) => {
-              if (patch.baseUrl !== undefined) updateSetting("customApiBaseUrl", patch.baseUrl)
-              if (patch.apiKey !== undefined && patch.apiKey.trim() !== "") updateSetting("customApiKey", patch.apiKey.trim())
-              if (patch.model !== undefined) {
-                updateSetting("customModelName", patch.model)
-                // The model of the custom provider is also the active chat model.
-                updateSetting("modelName", `custom:${patch.model}`)
-              }
+            customProviders={settings.customProviders || []}
+            activeCustomProviderId={settings.activeCustomProviderId || ""}
+            onCustomProvidersChange={(providers, activeId) => {
+              // The panel stores its changes on the server: the page only
+              // follows them.
+              updateSetting("customProviders", providers)
+              updateSetting("activeCustomProviderId", activeId)
+              setSavedSnapshot((prev) => {
+                if (!prev) return prev
+                try {
+                  const parsed = JSON.parse(prev) as Settings
+                  parsed.customProviders = providers
+                  parsed.activeCustomProviderId = activeId
+                  return JSON.stringify(parsed)
+                } catch {
+                  return prev
+                }
+              })
             }}
             modelName={settings.modelName}
             embeddingModel={settings.embeddingModel}
@@ -509,6 +508,13 @@ export function SettingsPage() {
             onModelActivated={(value) => {
               // The server already saved the model: it is not an unsaved edit.
               updateSetting("modelName", value)
+              // A model of a custom provider: the id of the provider is part
+              // of the name ("custom:<providerId>:<model>").
+              const customModel = value.startsWith("custom:") ? value.slice("custom:".length) : undefined
+              if (customModel) {
+                const [providerId] = customModel.split(":")
+                if (providerId) updateSetting("activeCustomProviderId", providerId)
+              }
               setSavedSnapshot((prev) => {
                 if (!prev) return prev
                 try {

@@ -9,15 +9,15 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useToast } from "@/hooks/useToast"
 import { cn } from "@/lib/utils"
 import { formatFileSize, formatNumber } from "@/lib/format"
 import {
   getLlamaCppModels, loadLlamaCppModel, unloadLlamaCppModel, switchLlamaCppModel,
-  testLlamaCppConnection, unloadModel, loadModel, switchLocalModel, testCustomProvider,
-  type LlamaCppModel, type ModelEntry, type ModelStatus,
+  testLlamaCppConnection, unloadModel, loadModel, switchLocalModel,
+  type CustomProvider, type LlamaCppModel, type ModelEntry, type ModelStatus,
 } from "@/api/settings"
+import { CustomProvidersPanel } from "./CustomProvidersPanel"
 
 export type Engine = "auto" | "local" | "llamacpp" | "ollama" | "openai" | "anthropic" | "custom"
 export type ListKind = "chat" | "embed"
@@ -32,9 +32,10 @@ export interface AiModelsSectionProps {
   onProviderChange: (provider: Engine) => void
   llamaCpp: { mode: "bundled" | "external"; url: string; model: string; embeddingModel: string }
   onLlamaCppChange: (patch: Partial<AiModelsSectionProps["llamaCpp"]>) => void
-  /** The custom (OpenAI compatible) endpoint. */
-  custom: { baseUrl: string; apiKey: string; model: string; apiKeySet: boolean }
-  onCustomChange: (patch: Partial<AiModelsSectionProps["custom"]>) => void
+  /** The custom (OpenAI compatible) providers and the one that is active. */
+  customProviders: CustomProvider[]
+  activeCustomProviderId: string
+  onCustomProvidersChange: (providers: CustomProvider[], activeProviderId: string) => void
   modelName: string
   embeddingModel: string
   onModelNameChange: (value: string) => void
@@ -91,7 +92,8 @@ const ENGINES: { id: Engine; icon: typeof Cpu }[] = [
  * llama.cpp engine — so no model ever shows up twice.
  */
 export function AiModelsSection({
-  provider, onProviderChange, llamaCpp, onLlamaCppChange, custom, onCustomChange,
+  provider, onProviderChange, llamaCpp, onLlamaCppChange,
+  customProviders, activeCustomProviderId, onCustomProvidersChange,
   modelName, embeddingModel,
   onModelNameChange, onEmbeddingModelChange, library, ollamaModels, modelStatus,
   onRefresh, onRemoveModel, onAddModel, onModelActivated,
@@ -104,8 +106,6 @@ export function AiModelsSection({
   const [serverReachable, setServerReachable] = useState<boolean | null>(null)
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
-  const [customModels, setCustomModels] = useState<string[]>([])
-  const [customReachable, setCustomReachable] = useState<boolean | null>(null)
 
   const isLlamaCpp = provider === "llamacpp"
   const isCustom = provider === "custom"
@@ -114,30 +114,29 @@ export function AiModelsSection({
   const activateModel = onModelActivated ?? onModelNameChange
 
   /** Test the custom endpoint and list the models it serves. */
-  const testCustom = useCallback(async () => {
-    setChecking(true)
+  /**
+   * Make a model of a custom provider the model of the chat. The server
+   * stores it, so the next question uses it right away.
+   */
+  const activateCustomModel = useCallback(async (providerId: string, model: string) => {
+    const key = `custom:${providerId}:${model}`
+    setBusyKey(key)
     try {
-      const res = await testCustomProvider({ baseUrl: custom.baseUrl, apiKey: custom.apiKey })
+      const res = await activateCustomProviderModel(providerId, model)
       if (res.success) {
-        setCustomModels(res.models || [])
-        setCustomReachable(true)
-        toast({ title: t("settings.customProviderConnected"), description: `${res.models?.length ?? 0} models` })
+        activateModel(key)
+        toast({ title: t("settings.customProviderModelSwitched", { model }) })
       } else {
-        setCustomModels([])
-        setCustomReachable(false)
-        toast({ title: t("common.error"), description: res.message || t("settings.customProviderConnectFailed"), variant: "destructive" })
+        toast({ title: t("common.error"), description: res.message || t("settings.customProviderSwitchFailed"), variant: "destructive" })
       }
     } catch (error) {
-      setCustomModels([])
-      setCustomReachable(false)
       toast({ title: t("common.error"), description: error instanceof Error ? error.message : String(error), variant: "destructive" })
     } finally {
-      setChecking(false)
+      setBusyKey(null)
     }
-  }, [custom.baseUrl, custom.apiKey, t, toast])
+  }, [activateModel, t, toast])
 
   const refreshServer = useCallback(async () => {
-    if (!serverUrl) return
     setChecking(true)
     try {
       const res = await getLlamaCppModels(serverUrl)
@@ -193,6 +192,19 @@ export function AiModelsSection({
           onUnload: serverRouter && ["loaded", "loading"].includes(m.loadState ?? "") ? () => void unloadServerModel(id) : undefined,
         }
       })
+    }
+
+    if (provider === "custom") {
+      // Every provider owns its own models: the name of the model carries the
+      // id of the provider, so the models of two providers never collide.
+      if (kind === "embed") return []
+      return customProviders.flatMap((p) => p.models.map((id) => ({
+        key: `custom:${p.id}:${id}`,
+        name: id,
+        subtitle: `${p.name} · custom:${p.id}:${id}`,
+        active: modelName === `custom:${p.id}:${id}`,
+        onSelect: () => void activateCustomModel(p.id, id),
+      })))
     }
 
     if (provider === "ollama") {
@@ -376,10 +388,12 @@ export function AiModelsSection({
       : t("settings.llamaCppNoServerModels")
     : provider === "ollama"
       ? t("settings.noModels")
-      : t("settings.noModelsYetHint")
+      : provider === "custom"
+        ? t("settings.customProviderNoModels")
+        : t("settings.noModelsYetHint")
 
   // The library feeds the in-process engine and the bundled llama.cpp server.
-  const canManageLibrary = isLlamaCpp ? llamaCpp.mode === "bundled" : provider !== "ollama"
+  const canManageLibrary = isLlamaCpp ? llamaCpp.mode === "bundled" : (provider !== "ollama" && provider !== "custom")
 
   return (
     <div className="space-y-4">
@@ -415,89 +429,15 @@ export function AiModelsSection({
             ))}
           </RadioGroup>
 
-          {/* The custom (OpenAI compatible) endpoint */}
+          {/* The custom providers: every endpoint has its own key and models. */}
           {isCustom && (
-            <div className="space-y-4 rounded-lg border border-border bg-muted/20 p-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <Globe className="h-4 w-4 text-primary" />
-                <span className="text-sm font-medium">{t("settings.customProviderTitle")}</span>
-                {customReachable === true && (
-                  <Badge className="bg-emerald-500/15 text-emerald-600 border-emerald-500/40 text-[10px] py-0">
-                    <CircleCheck className="h-3 w-3 me-1" />{t("settings.customProviderConnected")}
-                  </Badge>
-                )}
-                {customReachable === false && (
-                  <Badge variant="destructive" className="text-[10px] py-0">{t("settings.customProviderConnectFailed")}</Badge>
-                )}
-                {custom.apiKeySet && (
-                  <Badge variant="outline" className="text-[10px] py-0">{t("settings.customProviderKeySet")}</Badge>
-                )}
-                {custom.model && (
-                  <Badge variant="outline" className="font-english text-[10px] py-0" title={t("settings.customProviderModelHint")}>
-                    custom:{custom.model}
-                  </Badge>
-                )}
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="custom-url" className="text-xs text-muted-foreground">{t("settings.customProviderUrl")}</Label>
-                <div className="flex gap-2">
-                  <Input
-                    id="custom-url"
-                    dir="ltr"
-                    className="font-english text-start"
-                    placeholder="https://example.com/v1"
-                    value={custom.baseUrl}
-                    onChange={(e) => onCustomChange({ baseUrl: e.target.value })}
-                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void testCustom() } }}
-                  />
-                  <Button type="button" variant="outline" size="sm" className="shrink-0" disabled={checking || !custom.baseUrl.trim()} onClick={() => void testCustom()}>
-                    {checking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PlugZap className="h-3.5 w-3.5" />}
-                    <span className="ms-1 hidden sm:inline">{t("settings.customProviderTest")}</span>
-                  </Button>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="custom-key" className="text-xs text-muted-foreground">{t("settings.customProviderKey")}</Label>
-                <Input
-                  id="custom-key"
-                  dir="ltr"
-                  type="password"
-                  className="font-english text-start"
-                  placeholder={custom.apiKeySet ? "••••••••" : "sk-..."}
-                  value={custom.apiKey}
-                  onChange={(e) => onCustomChange({ apiKey: e.target.value })}
-                />
-                <p className="text-[11px] text-muted-foreground">{t("settings.customProviderKeyHint")}</p>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="custom-model" className="text-xs text-muted-foreground">{t("settings.customProviderModel")}</Label>
-                {customModels.length > 0 ? (
-                  <Select value={custom.model} onValueChange={(v) => onCustomChange({ model: v })}>
-                    <SelectTrigger className="font-english"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {customModels.map((id) => (
-                        <SelectItem key={id} value={id} className="font-english">
-                          <span className="me-2 inline-block w-3 text-primary">{modelName === `custom:${id}` ? "●" : ""}</span>
-                          {id}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : (
-                  <Input
-                    id="custom-model"
-                    dir="ltr"
-                    className="font-english text-start"
-                    placeholder="model-name"
-                    value={custom.model}
-                    onChange={(e) => onCustomChange({ model: e.target.value })}
-                  />
-                )}
-                <p className="text-[11px] text-muted-foreground">{t("settings.customProviderModelHint")}</p>
-              </div>
+            <div className="rounded-lg border border-border bg-muted/20 p-3">
+              <CustomProvidersPanel
+                providers={customProviders}
+                activeProviderId={activeCustomProviderId}
+                activeModel={modelName}
+                onChanged={onCustomProvidersChange}
+              />
             </div>
           )}
 
@@ -654,7 +594,7 @@ export function AiModelsSection({
             <div className="rounded-lg border border-dashed border-border px-4 py-8 text-center">
               <p className="text-sm font-medium">{t("settings.noModelsYet")}</p>
               <p className="mt-1 text-xs text-muted-foreground">{emptyHint}</p>
-              {!isLlamaCpp && provider !== "ollama" && (
+              {!isLlamaCpp && provider !== "ollama" && provider !== "custom" && (
                 <Button size="sm" variant="outline" className="mt-3" onClick={onAddModel}>
                   <Plus className="me-1 h-4 w-4" />
                   {t("settings.addModel")}
@@ -788,3 +728,4 @@ export function AiModelsSection({
     </div>
   )
 }
+

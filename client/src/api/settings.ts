@@ -41,6 +41,7 @@ export interface SettingsPayload {
   customApiBaseUrl?: string
   customApiKey?: string
   customModelName?: string
+  activeCustomProviderId?: string
   contextExpansion?: boolean
   contextExpansionWindow?: number
   storageLocation?: string
@@ -310,14 +311,122 @@ export const getLlamaCppStatus = async (): Promise<{
 
 // Description: Test the custom (OpenAI compatible) provider
 // Endpoint: POST /api/settings/test-custom-provider
+/** A custom (OpenAI compatible) provider. The key never leaves the server. */
+export interface CustomProvider {
+  id: string
+  name: string
+  baseUrl: string
+  models: string[]
+  apiKeySet: boolean
+}
+
+/** The custom providers and the one that is active. */
+export const getCustomProviders = async (): Promise<{
+  success: boolean
+  providers?: CustomProvider[]
+  activeProviderId?: string
+  message?: string
+}> => {
+  try {
+    const response = await api.get('/settings/custom-providers')
+    return response.data
+  } catch (error: unknown) {
+    const data = (error as { response?: { data?: { message?: string } } })?.response?.data
+    return { success: false, message: data?.message || (error instanceof Error ? error.message : String(error)) }
+  }
+}
+
+/** Add a custom provider. */
+export const addCustomProvider = async (payload: {
+  id?: string
+  name: string
+  baseUrl: string
+  apiKey: string
+}): Promise<{ success: boolean; providers?: CustomProvider[]; message?: string }> => {
+  try {
+    const response = await api.post('/settings/custom-providers', payload)
+    return response.data
+  } catch (error: unknown) {
+    const data = (error as { response?: { data?: { message?: string } } })?.response?.data
+    return { success: false, message: data?.message || (error instanceof Error ? error.message : String(error)) }
+  }
+}
+
+/** Update a custom provider (the name, the address, the key, the models). */
+export const updateCustomProvider = async (id: string, payload: {
+  name?: string
+  baseUrl?: string
+  apiKey?: string
+  models?: string[]
+}): Promise<{ success: boolean; providers?: CustomProvider[]; message?: string }> => {
+  try {
+    const response = await api.put(`/settings/custom-providers/${encodeURIComponent(id)}`, payload)
+    return response.data
+  } catch (error: unknown) {
+    const data = (error as { response?: { data?: { message?: string } } })?.response?.data
+    return { success: false, message: data?.message || (error instanceof Error ? error.message : String(error)) }
+  }
+}
+
+/** Remove a custom provider. */
+export const removeCustomProvider = async (id: string): Promise<{
+  success: boolean
+  providers?: CustomProvider[]
+  message?: string
+}> => {
+  try {
+    const response = await api.delete(`/settings/custom-providers/${encodeURIComponent(id)}`)
+    return response.data
+  } catch (error: unknown) {
+    const data = (error as { response?: { data?: { message?: string } } })?.response?.data
+    return { success: false, message: data?.message || (error instanceof Error ? error.message : String(error)) }
+  }
+}
+
+/** The models a provider serves (the cheapest way to know that it works). */
+export const testCustomProviderById = async (id: string): Promise<{
+  success: boolean
+  models?: string[]
+  added?: string[]
+  message?: string
+}> => {
+  try {
+    const response = await api.post(`/settings/custom-providers/${encodeURIComponent(id)}/test`, {})
+    return response.data
+  } catch (error: unknown) {
+    const data = (error as { response?: { data?: { message?: string } } })?.response?.data
+    return { success: false, message: data?.message || (error instanceof Error ? error.message : String(error)) }
+  }
+}
+
+/** Test an address and a key that are not stored yet. */
 export const testCustomProvider = async (payload?: { baseUrl?: string; apiKey?: string }): Promise<{
   success: boolean
   baseUrl?: string
   models?: string[]
+  added?: string[]
   message?: string
 }> => {
   try {
     const response = await api.post('/settings/test-custom-provider', payload || {})
+    return response.data
+  } catch (error: unknown) {
+    const data = (error as { response?: { data?: { message?: string } } })?.response?.data
+    return { success: false, message: data?.message || (error instanceof Error ? error.message : String(error)) }
+  }
+}
+
+/** Make a model of a custom provider the model of the chat (saved on the server). */
+export const activateCustomProviderModel = async (providerId: string, model: string): Promise<{
+  success: boolean
+  modelName?: string
+  message?: string
+}> => {
+  try {
+    const response = await api.post(
+      `/settings/custom-providers/${encodeURIComponent(providerId)}/activate`,
+      { model },
+    )
     return response.data
   } catch (error: unknown) {
     const data = (error as { response?: { data?: { message?: string } } })?.response?.data
