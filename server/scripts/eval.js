@@ -56,6 +56,9 @@ const category = option('--category', null);
 const temperatureArg = option('--temperature', null);
 // The reasoning block is not needed for the measurement: it only costs time.
 const think = args.includes('--think');
+// The remote model is not deterministic, so a single run says little.
+// With --repeat 3 the spread of the answer rate shows the noise of the model.
+const repeat = Math.max(1, parseInt(option('--repeat', '1'), 10) || 1);
 
 // --- metrics ---------------------------------------------------------------
 /**
@@ -175,10 +178,12 @@ async function main() {
   }
   console.log('');
 
-  const rows = [];
+  const allRows = [];
   const started = Date.now();
 
-  for (const q of questions) {
+  for (let run = 0; run < repeat; run++) {
+    if (repeat > 1) console.log(`\n--- run ${run + 1}/${repeat} ---`);
+    for (const q of questions) {
     const t0 = Date.now();
     let retrieved = [];
     let error = null;
@@ -206,7 +211,8 @@ async function main() {
     }
     const ms = Date.now() - t0;
     const s = score(retrieved, q.expectedSources);
-    rows.push({
+    allRows.push({
+      run,
       id: q.id,
       language: q.language,
       category: q.category,
@@ -223,11 +229,13 @@ async function main() {
       ? (answerCheck.degraded ? ' [DEGRADED]' : (answerCheck.ok ? ' [ans ok]' : ` [ans ${answerCheck.matched}/${answerCheck.groups}]`))
       : '';
     console.log(`${flagHit} ${q.id}  ${String(ms).padStart(5)}ms  ${q.category.padEnd(12)}${flagAnswer}  ${q.question.slice(0, 56)}`);
+    }
   }
 
   const elapsed = Date.now() - started;
 
   // --- aggregation --------------------------------------------------------
+  const rows = allRows;
   const scored = rows.filter(r => r.category !== 'negative');
   const negatives = rows.filter(r => r.category === 'negative');
 
@@ -239,6 +247,7 @@ async function main() {
     const answerRate = answers.length
       ? Math.round(average(answers.map(r => (r.answerCheck.ok ? 1 : 0))) * 1000) / 10
       : null;
+    const degraded = subset.filter(r => r.answerCheck && r.answerCheck.degraded).length;
     return {
       count: subset.length,
       recallAt3: recall3 === null ? null : Math.round(recall3 * 1000) / 10,
@@ -248,6 +257,8 @@ async function main() {
       avgMs: Math.round(average(subset.map(r => r.ms))),
       answerRate,
       answered: answers.length,
+      degraded,
+      errors: subset.filter(r => r.error).length,
     };
   };
 
@@ -273,6 +284,24 @@ async function main() {
   for (const [lang, subset] of groupBy(scored, 'language')) report.byLanguage[lang] = aggregate(subset);
   for (const [cat, subset] of groupBy(scored, 'category')) report.byCategory[cat] = aggregate(subset);
 
+  // The spread over the runs: without it a difference of a few percent is
+  // nothing but the noise of the model.
+  if (repeat > 1) {
+    report.runs = [];
+    for (let run = 0; run < repeat; run++) {
+      const subset = scored.filter(r => r.run === run);
+      report.runs.push({ run, ...aggregate(subset) });
+    }
+    const rates = report.runs.map(r => r.answerRate).filter(v => v !== null);
+    if (rates.length) {
+      report.answerRateSpread = {
+        min: Math.min(...rates),
+        max: Math.max(...rates),
+        delta: Math.round((Math.max(...rates) - Math.min(...rates)) * 10) / 10,
+      };
+    }
+  }
+
   // --- report -------------------------------------------------------------
   console.log('\n' + '='.repeat(72));
   console.log('OVERALL (factual questions)');
@@ -281,15 +310,15 @@ async function main() {
   for (const [lang, agg] of Object.entries(report.byLanguage)) printAggregate(lang, agg);
   for (const [cat, agg] of Object.entries(report.byCategory)) printAggregate(cat, agg);
   console.log(`\nnegative questions: ${report.negatives.count} (not scorable in retrieval-only mode)`);
+  if (report.runs && report.answerRateSpread) {
+    console.log(`\nanswer rate per run: ${report.runs.map(r => `${r.answerRate}%`).join('  ')}` +
+      `   (spread ${report.answerRateSpread.delta} points)`);
+  }
   console.log(`total duration: ${(elapsed / 1000).toFixed(1)}s`);
 
   if (outFile) {
     fs.writeFileSync(path.resolve(outFile), JSON.stringify(report, null, 2), 'utf8');
     console.log(`report written: ${outFile}`);
-  }
-
-  if (full) {
-    console.log('\n(!) --full (answer generation) is not implemented in this script yet.');
   }
 }
 
