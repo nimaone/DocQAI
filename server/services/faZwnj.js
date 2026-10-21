@@ -275,6 +275,82 @@ function applyZwnjCompounds(text) {
 }
 
 /**
+ * Regex-based prefix/suffix rules for Persian ZWNJ.
+ *
+ * These are the high-confidence patterns that Persian typography ALWAYS
+ * writes with a ZWNJ. They complement the dictionary and persian-tools'
+ * halfSpace() by covering cases the dictionary misses.
+ *
+ * Prefixes (left token):  می، نمی، بی، نا  → always join with next word
+ * Suffixes (right token): ها، تر، ترین، ام، ات، اش، مان، تان، شان، های، ...
+ */
+const ZWNJ_PREFIXES = new Set(['می', 'نمی', 'بی', 'نا']);
+const ZWNJ_SUFFIXES = new Set([
+  'ها', 'های', 'هایم', 'هایت', 'هایش', 'هایمان', 'هایتان', 'هایشان',
+  'تر', 'ترین', 'تری', 'ام', 'ات', 'اش', 'مان', 'تان', 'شان',
+  'ای', 'ایم', 'اید', 'اند', 'است', 'بود', 'شد', 'کرد',
+]);
+
+/**
+ * Apply prefix/suffix regex rules to join adjacent tokens with ZWNJ.
+ * Returns the text with ZWNJ inserted where rules fire.
+ */
+function applyPrefixSuffixRules(text) {
+  const src = String(text || '');
+  if (!src || !AR_RE.test(src)) return src;
+
+  const parts = src.split(/(\s+)/);
+  const out = [];
+
+  for (let i = 0; i < parts.length; i++) {
+    const tok = parts[i];
+    if (!tok || /^\s+$/.test(tok)) {
+      out.push(tok);
+      continue;
+    }
+
+    const [lp, lc, ls] = splitToken(tok);
+    if (!isPersianCore(lc)) {
+      out.push(tok);
+      continue;
+    }
+
+    // Check if current token is a prefix → join with next
+    if (ZWNJ_PREFIXES.has(lc) && i + 2 < parts.length) {
+      let k = i + 1;
+      while (k < parts.length && /^\s+$/.test(parts[k])) k++;
+      if (k < parts.length) {
+        const [, rc] = splitToken(parts[k]);
+        if (isPersianCore(rc)) {
+          // Join: prefix + ZWNJ + next word
+          const [, , rs] = splitToken(parts[k]);
+          out.push(lp + lc + ZWNJ + rc + (rs || ''));
+          i = k;
+          continue;
+        }
+      }
+    }
+
+    // Check if next token is a suffix → join current + suffix
+    let k = i + 1;
+    while (k < parts.length && /^\s+$/.test(parts[k])) k++;
+    if (k < parts.length) {
+      const [, rc, rs] = splitToken(parts[k]);
+      if (ZWNJ_SUFFIXES.has(rc) && isPersianCore(lc)) {
+        out.push(lp + lc + ZWNJ + rc + (rs || ''));
+        i = k;
+        continue;
+      }
+    }
+
+    out.push(tok);
+  }
+
+  return out.join('');
+}
+
+
+/**
  * Full repair.
  *
  * Order of operations:
@@ -291,11 +367,14 @@ function repairHalfSpaces(text) {
   const src = String(text || '');
   if (!src || !AR_RE.test(src)) return src;
   const withPairs = applyZwnjCompounds(src);
-  let out = withPairs;
+  // Apply regex-based prefix/suffix rules for high-confidence patterns
+  // (می‌، بی‌، نا‌، ـها، ـتر، ـترین) that the dictionary may miss.
+  const withRules = applyPrefixSuffixRules(withPairs);
+  let out = withRules;
   try {
-    out = halfSpace(withPairs);
+    out = halfSpace(withRules);
   } catch {
-    out = withPairs;
+    out = withRules;
   }
   return undoVetoedJoins(out);
 }
@@ -325,6 +404,7 @@ function undoVetoedJoins(text) {
 module.exports = {
   ZWNJ,
   applyZwnjCompounds,
+  applyPrefixSuffixRules,
   repairHalfSpaces,
   loadPairs,
 };
