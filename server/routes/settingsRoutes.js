@@ -41,6 +41,9 @@ const DEFAULT_SETTINGS = {
   // the retrieved chunks. It costs one more model call, so it is opt-in.
   answerVerification: false,
   answerVerificationMinConfidence: 70,
+  // Query decomposition: a complex question is split into sub-questions, each
+  // one is retrieved on its own. It costs one more model call.
+  queryDecomposition: false,
   storageLocation: 'data',
   systemPrompt: 'You are a helpful assistant that answers questions using ONLY the provided document context.\nRules:\n- Answer in the same language as the question.\n- Base your answer strictly on the Context provided. If the context does not contain the answer, say so explicitly.\n- Cite the sources you used with markers like [Source 1], [Source 2].',
   systemPromptRag: 'You are a helpful assistant that answers questions using ONLY the provided document context.\nRules:\n- Answer in the same language as the question.\n- Base your answer strictly on the Context provided. If the context does not contain the answer, say so explicitly.\n- Cite the sources you used with markers like [Source 1], [Source 2].',
@@ -250,6 +253,12 @@ function validateSetting(key, value) {
     case 'answerVerificationMinConfidence': {
       if (!Number.isInteger(value) || value < 0 || value > 100) {
         return 'answerVerificationMinConfidence must be an integer between 0 and 100';
+      }
+      return null;
+    }
+    case 'queryDecomposition': {
+      if (typeof value !== 'boolean') {
+        return 'queryDecomposition must be a boolean';
       }
       return null;
     }

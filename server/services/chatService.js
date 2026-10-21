@@ -6,6 +6,7 @@ const { sendLLMRequest } = require('./llmService');
 const { getSettings } = require('../routes/settingsRoutes');
 const semanticCache = require('./semanticCache');
 const { verifyAnswer } = require('./answerVerifier');
+const { decomposeQuery } = require('./queryDecomposer');
 
 // Retrieval tuning constants
 const RRF_K = 60; // Reciprocal Rank Fusion constant
@@ -89,7 +90,7 @@ class ChatService {
         }
 
         // Find relevant document chunks (honors maxRetrievalResults/similarityThreshold)
-        sources = await this.findRelevantSources(q, documentIds, { questionVector });
+        sources = await this.findRelevantSources(q, documentIds, { questionVector, history });
 
         // Generate AI response based on sources + conversation history
         const result = await this.generateAIAnswerWithRAG(q, sources, history, opts);
@@ -159,8 +160,11 @@ class ChatService {
 
   /**
    * Hybrid retrieval: dense (cosine) + BM25 keyword, fused with RRF.
+   * With the decomposition enabled the question is split into sub-questions:
+   * every one of them is retrieved on its own and the rankings are fused.
    * Honors settings.maxRetrievalResults and settings.similarityThreshold.
    * @param {number[]} [options.questionVector] pre-computed question embedding
+   * @param {Array} [options.history] recent conversation, for the decomposition
    */
   async findRelevantSources(question, documentIds, options = {}) {
     const settings = safeSettings();
@@ -175,18 +179,15 @@ class ChatService {
         return [];
       }
 
-      // Embed the question (the caller may have done it already for the cache)
-      let questionVector = Array.isArray(options.questionVector) ? options.questionVector : null;
-      if (!questionVector) {
-        try {
-          [questionVector] = await EmbeddingService.embedTexts([question]);
-        } catch (e) {
-          log.warn({ err: e.message }, 'Embedding question failed, using keyword search only');
-        }
-      }
+      // The queries used for the retrieval: the question itself, or the
+      // sub-questions of the decomposer.
+      const queries = await this.buildSearchQueries(question, options.history || [], settings);
+
+      // Embed every query in ONE call (the vector of the question is reused)
+      const vectors = await this.embedQueries(queries, question, options.questionVector);
 
       // Ensure all chunks have embeddings; batch-embed missing ones and persist
-      if (questionVector) {
+      if (vectors.some(Boolean)) {
         const missing = chunks
           .map((c, idx) => ({ idx, c }))
           .filter(({ c }) => !Array.isArray(c.embedding));
@@ -211,34 +212,92 @@ class ChatService {
         }
       }
 
-      // Dense ranking (only chunks that actually have a usable vector)
-      let denseRanked = [];
-      if (questionVector) {
-        denseRanked = chunks
-          .filter(c => Array.isArray(c.embedding) && c.embedding.length === questionVector.length)
-          .map(c => ({ ...c, relevance: cosineSimilarity(questionVector, c.embedding) }))
-          .filter(c => Number.isFinite(c.relevance) && c.relevance >= threshold)
-          .sort((a, b) => b.relevance - a.relevance);
-      }
+      // One ranking per query: dense (only the chunks with a usable vector)
+      // plus BM25, fused with RRF.
+      const perQuery = queries.map((query, index) => {
+        const vector = vectors[index];
+        let denseRanked = [];
+        if (vector) {
+          denseRanked = chunks
+            .filter(c => Array.isArray(c.embedding) && c.embedding.length === vector.length)
+            .map(c => ({ ...c, relevance: cosineSimilarity(vector, c.embedding) }))
+            .filter(c => Number.isFinite(c.relevance) && c.relevance >= threshold)
+            .sort((a, b) => b.relevance - a.relevance);
+        }
 
-      // Keyword ranking (BM25 over the candidate chunks, no randomness)
-      const keywordRanked = keywordSearch(question, chunks);
+        // Keyword ranking (BM25 over the candidate chunks, no randomness)
+        const keywordRanked = keywordSearch(query, chunks);
 
-      // Fuse with Reciprocal Rank Fusion; fall back to whichever signal exists
-      let fused;
-      if (denseRanked.length > 0 && keywordRanked.length > 0) {
-        fused = rrfFuse(denseRanked, keywordRanked);
-      } else if (denseRanked.length > 0) {
-        fused = denseRanked.map(c => ({ ...c, retrievalScore: c.relevance }));
-      } else {
-        fused = keywordRanked.map(c => ({ ...c, retrievalScore: c.relevance }));
-      }
+        let fused;
+        if (denseRanked.length > 0 && keywordRanked.length > 0) {
+          fused = rrfFuse(denseRanked, keywordRanked);
+        } else if (denseRanked.length > 0) {
+          fused = denseRanked.map(c => ({ ...c, retrievalScore: c.relevance }));
+        } else {
+          fused = keywordRanked.map(c => ({ ...c, retrievalScore: c.relevance }));
+        }
+        return { dense: denseRanked, keyword: keywordRanked, fused };
+      });
+
+      // Several queries: fuse their rankings together
+      const fused = perQuery.length === 1 ? perQuery[0].fused : mergeQueryRankings(perQuery);
 
       return fused.slice(0, topK);
     } catch (error) {
       log.error({ err: error.message }, 'Error finding relevant sources');
       return [];
     }
+  }
+
+  /**
+   * The queries used for the retrieval. Without the decomposition there is
+   * only the question itself.
+   * @returns {Promise<string[]>}
+   */
+  async buildSearchQueries(question, history, settings) {
+    if (!settings.queryDecomposition) return [question];
+    try {
+      const { provider, model } = resolveProvider(settings);
+      const result = await decomposeQuery({ question, history, provider, model });
+      const queries = result.subQueries.filter(q => typeof q === 'string' && q.trim());
+      if (queries.length === 0) return [question];
+      log.info({ queries: queries.length, decomposed: result.requiresDecomposition }, 'Query decomposition done');
+      return queries;
+    } catch (error) {
+      log.warn({ err: error.message }, 'Query decomposition failed, using the question as it is');
+      return [question];
+    }
+  }
+
+  /**
+   * Embed every query in ONE call. The vector of the question is reused when
+   * the question is one of the queries.
+   * @returns {Promise<Array<number[]|null>>}
+   */
+  async embedQueries(queries, question, questionVector) {
+    const vectors = new Array(queries.length).fill(null);
+    const pending = [];
+
+    queries.forEach((text, index) => {
+      if (text === question && Array.isArray(questionVector)) {
+        vectors[index] = questionVector;
+      } else {
+        pending.push({ index, text });
+      }
+    });
+
+    if (pending.length > 0) {
+      try {
+        const embedded = await EmbeddingService.embedTexts(pending.map(p => p.text));
+        pending.forEach((p, i) => {
+          if (Array.isArray(embedded[i])) vectors[p.index] = embedded[i];
+        });
+      } catch (e) {
+        log.warn({ err: e.message }, 'Embedding the queries failed, using keyword search only');
+      }
+    }
+
+    return vectors;
   }
 
   async generateAIAnswerWithRAG(question, sources, history = [], opts = {}) {
@@ -607,6 +666,48 @@ function rrfFuse(denseRanked, keywordRanked, k = RRF_K) {
   return [...fused.values()]
     .sort((a, b) => b.score - a.score)
     .map(({ chunk, score }) => ({ ...chunk, retrievalScore: round4(score) }));
+}
+
+/**
+ * Fuse the rankings of several queries (the sub-questions of a decomposed
+ * question) with RRF. The relevance shown to the user is the best semantic
+ * score of the chunk over all the queries.
+ */
+function mergeQueryRankings(perQuery, k = RRF_K) {
+  const fused = new Map();
+  for (const { fused: list } of perQuery) {
+    list.forEach((c, rank) => {
+      const entry = fused.get(c.id) || { chunk: c, score: 0 };
+      entry.score += 1 / (k + rank + 1);
+      fused.set(c.id, entry);
+    });
+  }
+
+  // The best dense score of every chunk over all the queries.
+  const best = new Map();
+  for (const { dense, keyword } of perQuery) {
+    for (const c of dense) {
+      const current = best.get(c.id);
+      if (!current || c.relevance > (current.dense ?? -Infinity)) {
+        best.set(c.id, { ...current, dense: c.relevance });
+      }
+    }
+    for (const c of keyword) {
+      const current = best.get(c.id) || {};
+      if (current.dense === undefined) {
+        current.bm25 = Math.max(current.bm25 || 0, c.relevance);
+        best.set(c.id, current);
+      }
+    }
+  }
+
+  return [...fused.values()]
+    .sort((a, b) => b.score - a.score)
+    .map(({ chunk, score }) => {
+      const scores = best.get(chunk.id) || {};
+      const relevance = scores.dense !== undefined ? scores.dense : (scores.bm25 ?? chunk.relevance ?? 0);
+      return { ...chunk, relevance, retrievalScore: round4(score) };
+    });
 }
 
 /** Dot product; embeddings from the service are L2-normalized so this is cosine. */

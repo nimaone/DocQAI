@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Save, Brain, Database, Sliders, Shield, ShieldCheck, Download, Upload, Globe, Palette, FileText, Search, Settings2, CircleCheck, Loader2, RefreshCw, Info, Zap } from "lucide-react"
+import { Save, Brain, Database, Sliders, Shield, ShieldCheck, Split, Download, Upload, Globe, Palette, FileText, Search, Settings2, CircleCheck, Loader2, RefreshCw, Info, Zap } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -47,6 +47,7 @@ interface Settings {
   semanticCacheTtlMinutes: number
   answerVerification: boolean
   answerVerificationMinConfidence: number
+  queryDecomposition: boolean
   storageLocation: string
   systemPrompt: string
   systemPromptRag: string
@@ -75,6 +76,7 @@ const FIELD_LABELS: Partial<Record<keyof Settings, string>> = {
   semanticCacheTtlMinutes: 'settings.semanticCacheTtlLabel',
   answerVerification: 'settings.answerVerification',
   answerVerificationMinConfidence: 'settings.answerVerificationMinConfidenceLabel',
+  queryDecomposition: 'settings.queryDecomposition',
   storageLocation: 'settings.storageLocation',
   systemPrompt: 'settings.systemPrompt',
   systemPromptRag: 'settings.systemPromptRag',
@@ -1092,6 +1094,30 @@ export function SettingsPage() {
                 <p className="text-xs text-muted-foreground">
                   {t('settings.answerVerificationMinConfidenceDescription')}
                 </p>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="bg-card border border-border rounded-lg">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
+                  <Split className="h-4 w-4 text-primary" />
+                </div>
+                {t('settings.queryDecomposition')}
+              </CardTitle>
+              <CardDescription>
+                {t('settings.queryDecompositionDescription')}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex items-center justify-between">
+                <Label htmlFor="setting-queryDecomposition">{t('settings.queryDecompositionEnabled')}</Label>
+                <Switch
+                  id="setting-queryDecomposition"
+                  checked={settings.queryDecomposition}
+                  onCheckedChange={(checked) => updateSetting("queryDecomposition", checked)}
+                />
               </div>
             </CardContent>
           </Card>
