@@ -59,6 +59,19 @@ const think = args.includes('--think');
 // The remote model is not deterministic, so a single run says little.
 // With --repeat 3 the spread of the answer rate shows the noise of the model.
 const repeat = Math.max(1, parseInt(option('--repeat', '1'), 10) || 1);
+// How many questions are asked at the same time. The free models of the
+// providers are slow: a few questions in parallel cut the waiting time.
+const concurrency = Math.max(1, parseInt(option('--concurrency', '1'), 10) || 1);
+// How many errors of the provider in a row stop the run. A provider that is
+// out of quota does not come back in the middle of a run: the rest of the
+// questions would only be errors too.
+const maxConsecutiveErrors = Math.max(1, parseInt(option('--max-errors', '3'), 10) || 3);
+
+/** The error of the provider is not about the question: the run has to stop. */
+function isProviderFailure(message) {
+  const m = String(message || '').toLowerCase();
+  return /rate limit|429|quota|credits|401|403|forbidden|unauthorized|api key|network|econn|etimedout|timeout|abort|socket|502|503|504/.test(m);
+}
 
 // --- metrics ---------------------------------------------------------------
 /**
@@ -180,10 +193,10 @@ async function main() {
 
   const allRows = [];
   const started = Date.now();
+  let consecutiveErrors = 0;
+  let stopped = null;
 
-  for (let run = 0; run < repeat; run++) {
-    if (repeat > 1) console.log(`\n--- run ${run + 1}/${repeat} ---`);
-    for (const q of questions) {
+  const askOne = async (q, run) => {
     const t0 = Date.now();
     let retrieved = [];
     let error = null;
@@ -204,6 +217,9 @@ async function main() {
           // A degraded answer quotes the excerpts: the terms would be found in
           // them, so a fallback must never count as a correct answer.
           answerCheck = { ok: false, matched: 0, groups: answerCheck ? answerCheck.groups : 0, missing: ['degraded'], degraded: true };
+          // The provider failed (no quota, no network): that is not a
+          // measurement of the retrieval, it is a broken run.
+          if (response.providerError) error = response.providerError;
         }
       }
     } catch (e) {
@@ -211,7 +227,7 @@ async function main() {
     }
     const ms = Date.now() - t0;
     const s = score(retrieved, q.expectedSources);
-    allRows.push({
+    const row = {
       run,
       id: q.id,
       language: q.language,
@@ -223,12 +239,54 @@ async function main() {
       error,
       ...(s || {}),
       ...(answerCheck ? { answerCheck, answer: (answer || '').slice(0, 400) } : {}),
-    });
+    };
     const flagHit = q.category === 'negative' ? '  —  ' : (s && s.hit ? ' hit ' : ' MISS');
     const flagAnswer = answerCheck
       ? (answerCheck.degraded ? ' [DEGRADED]' : (answerCheck.ok ? ' [ans ok]' : ` [ans ${answerCheck.matched}/${answerCheck.groups}]`))
       : '';
-    console.log(`${flagHit} ${q.id}  ${String(ms).padStart(5)}ms  ${q.category.padEnd(12)}${flagAnswer}  ${q.question.slice(0, 56)}`);
+    const flagError = error ? ` [ERR: ${String(error).slice(0, 70)}]` : '';
+    console.log(`${flagHit} ${q.id}  ${String(ms).padStart(5)}ms  ${q.category.padEnd(12)}${flagAnswer}${flagError}  ${q.question.slice(0, 56)}`);
+    return row;
+  };
+
+  for (let run = 0; run < repeat && !stopped; run++) {
+    if (repeat > 1) console.log(`\n--- run ${run + 1}/${repeat} ---`);
+    if (concurrency > 1) {
+      // The questions go in small groups: one slow provider must not hold the
+      // whole run back.
+      const queue = questions.slice();
+      const workers = Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
+        while (queue.length && !stopped) {
+          const q = queue.shift();
+          const row = await askOne(q, run);
+          allRows.push(row);
+          if (row.error) {
+            consecutiveErrors += 1;
+            if (consecutiveErrors >= maxConsecutiveErrors && isProviderFailure(row.error)) {
+              stopped = `stopped after ${consecutiveErrors} errors in a row: ${String(row.error).slice(0, 160)}`;
+              console.log(`\n!! ${stopped}`);
+            }
+          } else {
+            consecutiveErrors = 0;
+          }
+        }
+      });
+      await Promise.all(workers);
+    } else {
+      for (const q of questions) {
+        const row = await askOne(q, run);
+        allRows.push(row);
+        if (row.error) {
+          consecutiveErrors += 1;
+          if (consecutiveErrors >= maxConsecutiveErrors && isProviderFailure(row.error)) {
+            stopped = `stopped after ${consecutiveErrors} errors in a row: ${String(row.error).slice(0, 160)}`;
+            console.log(`\n!! ${stopped}`);
+            break;
+          }
+        } else {
+          consecutiveErrors = 0;
+        }
+      }
     }
   }
 
@@ -265,8 +323,10 @@ async function main() {
   const report = {
     generatedAt: new Date().toISOString(),
     questionsFile: path.relative(process.cwd(), questionsFile),
-    config: { topK, threshold, dense: useDense, full, contextExpansion: !!settings.contextExpansion, queryDecomposition: !!settings.queryDecomposition },
+    config: { topK, threshold, dense: useDense, full, contextExpansion: !!settings.contextExpansion, queryDecomposition: !!settings.queryDecomposition, concurrency, repeat },
     settings: {
+      modelName: settings.modelName,
+      llmProvider: settings.llmProvider,
       maxRetrievalResults: settings.maxRetrievalResults,
       similarityThreshold: settings.similarityThreshold,
       queryDecomposition: !!settings.queryDecomposition,
@@ -274,6 +334,7 @@ async function main() {
       semanticCacheEnabled: !!settings.semanticCacheEnabled,
     },
     durationMs: elapsed,
+    stopped,
     overall: aggregate(scored),
     byLanguage: {},
     byCategory: {},
@@ -315,11 +376,14 @@ async function main() {
       `   (spread ${report.answerRateSpread.delta} points)`);
   }
   console.log(`total duration: ${(elapsed / 1000).toFixed(1)}s`);
+  if (stopped) console.log(`\n!! the run was stopped early: ${stopped}`);
 
   if (outFile) {
     fs.writeFileSync(path.resolve(outFile), JSON.stringify(report, null, 2), 'utf8');
     console.log(`report written: ${outFile}`);
   }
+  // A run that was stopped early is not a measurement: the code says so.
+  if (stopped) process.exit(2);
 }
 
 function printAggregate(label, agg) {

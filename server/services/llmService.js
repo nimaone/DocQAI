@@ -12,6 +12,23 @@ const LOCAL_FALLBACK = true;
 const MAX_RETRIES = 3;
 const RETRY_DELAY = 1000;
 
+/**
+ * Some errors will not get better by asking again: the key is wrong, the
+ * model does not exist, or the daily quota of the free models is used up.
+ * Asking again only wastes the time of the caller.
+ */
+function isPermanentError(error) {
+  const status = error && (error.status || error.statusCode);
+  const message = String((error && error.message) || '').toLowerCase();
+  if (status === 401 || status === 403 || status === 404 || status === 422) return true;
+  if (/\b(401|403|404|422)\b/.test(message) && !/rate limit|429/.test(message)) return true;
+  // The daily quota of the free models: it is over until tomorrow.
+  if (status === 429) {
+    return /per-day|per day|daily|quota|insufficient_credits|add .* credits/.test(message);
+  }
+  return /free-models-per-day|insufficient_credits|insufficient quota|daily limit/.test(message);
+}
+
 // Lazy initialization of clients
 let openaiClient = null;
 let anthropicClient = null;
@@ -351,7 +368,7 @@ async function sendRequestToOpenAI(model, message, options = {}) {
       };
     } catch (error) {
       log.error({ attempt: i + 1, err: error.message }, 'Error sending request to OpenAI');
-      if (i === MAX_RETRIES - 1) throw error;
+      if (i === MAX_RETRIES - 1 || isPermanentError(error)) throw error;
       await sleep(RETRY_DELAY);
     }
   }
@@ -425,7 +442,7 @@ async function sendRequestToCustom(model, message, options = {}) {
       };
     } catch (error) {
       log.error({ attempt: i + 1, err: error.message }, 'Error sending request to the custom provider');
-      if (i === MAX_RETRIES - 1) throw error;
+      if (i === MAX_RETRIES - 1 || isPermanentError(error)) throw error;
       await sleep(RETRY_DELAY);
     }
   }
@@ -491,7 +508,7 @@ async function sendRequestToAnthropic(model, message, options = {}) {
       };
     } catch (error) {
       log.error({ attempt: i + 1, err: error.message }, 'Error sending request to Anthropic');
-      if (i === MAX_RETRIES - 1) throw error;
+      if (i === MAX_RETRIES - 1 || isPermanentError(error)) throw error;
       await sleep(RETRY_DELAY);
     }
   }
@@ -555,7 +572,7 @@ async function sendRequestToOllama(model, message, ollamaUrl = DEFAULT_OLLAMA_UR
       };
     } catch (error) {
       log.error({ attempt: i + 1, err: error.message }, 'Error sending request to Ollama');
-      if (i === MAX_RETRIES - 1) throw error;
+      if (i === MAX_RETRIES - 1 || isPermanentError(error)) throw error;
       await sleep(RETRY_DELAY);
     }
   }
@@ -844,7 +861,10 @@ async function sendLLMRequest(provider, model, message, options = {}) {
         throw new Error(`Unsupported LLM provider: ${provider}`);
     }
   } catch (err) {
-    if (LOCAL_FALLBACK) {
+    // A model of a remote provider has no local file: the local fallback can
+    // only help when the model comes from ollama or llama.cpp.
+    const localFallbackPossible = provider !== 'custom' && provider !== 'openai' && provider !== 'anthropic';
+    if (LOCAL_FALLBACK && localFallbackPossible) {
       log.warn({ err: err.message, requested }, 'Remote provider failed; falling back to in-process local model');
       return sendRequestToLocal(message, { ...options, modelLocalPath: model });
     }

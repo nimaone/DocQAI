@@ -48,6 +48,7 @@ class ChatService {
       let usedModel;
       let tokenCount;
       let tokensPerSecond;
+      let providerError = null;
       let cached = false;
       let verification = null;
       let displaySources = [];
@@ -100,6 +101,9 @@ class ChatService {
         usedModel = result.model;
         tokenCount = result.tokenCount;
         tokensPerSecond = result.tokensPerSecond;
+        // The reason of a degraded answer (the provider failed): the caller
+        // has to know that the model did not answer.
+        providerError = result.providerError || null;
 
         displaySources = sources.map(source => ({
           document: source.documentName,
@@ -151,6 +155,7 @@ class ChatService {
         model: usedModel,
         tokenCount,
         tokensPerSecond: speed,
+        providerError,
       };
     } catch (error) {
       log.error({ err: error.message }, 'Error generating AI response');
@@ -343,8 +348,10 @@ class ChatService {
       return { answer, reasoning, fallback: false, model: `${provider}:${model}`, tokenCount, tokensPerSecond };
     } catch (error) {
       log.error({ err: error.message }, 'Error generating AI response with RAG');
-      // Honest degraded response: surface retrieved excerpts instead of inventing an answer
-      return { answer: buildDegradedRagAnswer(question, sources, error), fallback: true };
+      // Honest degraded response: surface retrieved excerpts instead of inventing an answer.
+      // The reason of the failure comes with it: the caller has to know that
+      // the provider (and not the document) is the problem.
+      return { answer: buildDegradedRagAnswer(question, sources, error), fallback: true, providerError: error.message };
     }
   }
 
