@@ -37,6 +37,10 @@ const DEFAULT_SETTINGS = {
   semanticCacheEnabled: true,
   semanticCacheThreshold: 0.95,
   semanticCacheTtlMinutes: 30,
+  // Groundedness check: a second LLM pass that verifies the answer against
+  // the retrieved chunks. It costs one more model call, so it is opt-in.
+  answerVerification: false,
+  answerVerificationMinConfidence: 70,
   storageLocation: 'data',
   systemPrompt: 'You are a helpful assistant that answers questions using ONLY the provided document context.\nRules:\n- Answer in the same language as the question.\n- Base your answer strictly on the Context provided. If the context does not contain the answer, say so explicitly.\n- Cite the sources you used with markers like [Source 1], [Source 2].',
   systemPromptRag: 'You are a helpful assistant that answers questions using ONLY the provided document context.\nRules:\n- Answer in the same language as the question.\n- Base your answer strictly on the Context provided. If the context does not contain the answer, say so explicitly.\n- Cite the sources you used with markers like [Source 1], [Source 2].',
@@ -234,6 +238,18 @@ function validateSetting(key, value) {
     case 'semanticCacheTtlMinutes': {
       if (!Number.isInteger(value) || value < 1 || value > 1440) {
         return 'semanticCacheTtlMinutes must be an integer between 1 and 1440';
+      }
+      return null;
+    }
+    case 'answerVerification': {
+      if (typeof value !== 'boolean') {
+        return 'answerVerification must be a boolean';
+      }
+      return null;
+    }
+    case 'answerVerificationMinConfidence': {
+      if (!Number.isInteger(value) || value < 0 || value > 100) {
+        return 'answerVerificationMinConfidence must be an integer between 0 and 100';
       }
       return null;
     }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Save, Brain, Database, Sliders, Shield, Download, Upload, Globe, Palette, FileText, Search, Settings2, CircleCheck, Loader2, RefreshCw, Info, Zap } from "lucide-react"
+import { Save, Brain, Database, Sliders, Shield, ShieldCheck, Download, Upload, Globe, Palette, FileText, Search, Settings2, CircleCheck, Loader2, RefreshCw, Info, Zap } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -45,6 +45,8 @@ interface Settings {
   semanticCacheEnabled: boolean
   semanticCacheThreshold: number
   semanticCacheTtlMinutes: number
+  answerVerification: boolean
+  answerVerificationMinConfidence: number
   storageLocation: string
   systemPrompt: string
   systemPromptRag: string
@@ -71,6 +73,8 @@ const FIELD_LABELS: Partial<Record<keyof Settings, string>> = {
   semanticCacheEnabled: 'settings.semanticCacheEnabled',
   semanticCacheThreshold: 'settings.semanticCacheThresholdLabel',
   semanticCacheTtlMinutes: 'settings.semanticCacheTtlLabel',
+  answerVerification: 'settings.answerVerification',
+  answerVerificationMinConfidence: 'settings.answerVerificationMinConfidenceLabel',
   storageLocation: 'settings.storageLocation',
   systemPrompt: 'settings.systemPrompt',
   systemPromptRag: 'settings.systemPromptRag',
@@ -1033,6 +1037,61 @@ export function SettingsPage() {
                     {t('settings.semanticCacheTtlDescription')}
                   </p>
                 </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="bg-card border border-border rounded-lg">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
+                  <ShieldCheck className="h-4 w-4 text-primary" />
+                </div>
+                {t('settings.answerVerification')}
+              </CardTitle>
+              <CardDescription>
+                {t('settings.answerVerificationDescription')}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex items-center justify-between">
+                <Label htmlFor="setting-answerVerification">{t('settings.answerVerificationEnabled')}</Label>
+                <Switch
+                  id="setting-answerVerification"
+                  checked={settings.answerVerification}
+                  onCheckedChange={(checked) => updateSetting("answerVerification", checked)}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <Label htmlFor="setting-answerVerificationMinConfidence">
+                    {t('settings.answerVerificationMinConfidenceLabel')}
+                  </Label>
+                  <Input
+                    id="setting-answerVerificationMinConfidence"
+                    type="number"
+                    inputMode="numeric"
+                    value={settings.answerVerificationMinConfidence}
+                    max={100}
+                    min={0}
+                    step={5}
+                    onChange={(event) => {
+                      const parsed = event.target.value === "" ? 0 : Number(event.target.value)
+                      if (!Number.isNaN(parsed)) {
+                        updateSetting("answerVerificationMinConfidence", Math.min(100, Math.max(0, Math.round(parsed))))
+                      }
+                    }}
+                    onBlur={() => {
+                      const current = settings.answerVerificationMinConfidence
+                      if (typeof current === "number" && current < 0) updateSetting("answerVerificationMinConfidence", 0)
+                    }}
+                    className="h-8 w-24 text-end tabular-nums"
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {t('settings.answerVerificationMinConfidenceDescription')}
+                </p>
               </div>
             </CardContent>
           </Card>

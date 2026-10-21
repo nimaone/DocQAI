@@ -13,7 +13,7 @@
 | # | ایده | منبع در localGPT2 | وضعیت DocQAI | ارزش |
 |---|---|---|---|---|
 | ۱ | **Semantic Cache با TTL** — کش بر پایهٔ شباهت کسینوسی embedding پرسش (نه تطابق متن)، دو سطح scope: `session` و `global`، کنترل با `semantic_cache_threshold` | `rag_system/agent/loop.py:125` (`_find_in_semantic_cache`) | ✅ **پیاده شد** — `server/services/semanticCache.js`؛ scope = کاربر + سشن + مجموعه اسناد (نه نشت بین اسناد)، TTL و آستانهٔ شباهت از تنظیمات | 🔥 بالا |
-| ۲ | **Answer Verification / Groundedness** — یک LLM call جداگانه با پرامپت few-shot، خروجی JSON `{verdict, is_grounded, reasoning, confidence_score}`؛ در صورت تأییدنشدن grounding هشدار به کاربر | `rag_system/agent/verifier.py` | ❌ ندارد — فقط degraded response هنگام خطای LLM | 🔥 بالا |
+| ۲ | **Answer Verification / Groundedness** — یک LLM call جداگانه با پرامپت few-shot، خروجی JSON `{verdict, is_grounded, reasoning, confidence_score}`؛ در صورت تأییدنشدن grounding هشدار به کاربر | `rag_system/agent/verifier.py` | ✅ **پیاده شد** — `server/services/answerVerifier.js`؛ همان پرامپت few-shot، خروجی JSON، confidence به‌درصد و نشان در UI. یک LLM call اضافه است، پس پیش‌فرض خاموش است | 🔥 بالا |
 | ۳ | **Contextual Enrichment** — قبل از embed، خلاصهٔ ۲–۵ جمله‌ای از متن اطراف چانک prepend می‌شود: `Context: <summary>\n\n---\n\n<original>`؛ متن اصلی دست‌نخورده در `metadata.original_text` | `rag_system/indexing/contextualizer.py` | ❌ ندارد — `documentService.js:438` مستقیم `normalizeText → splitSentences → chunk` | 🔥 بالا |
 | ۴ | **Query Decomposition** — پرسش پیچیده به چند زیرپرسش شکسته، هرکدام جداگانه بازیابی و با `compose_sub_answers` ترکیب می‌شود | `rag_system/retrieval/query_transformer.py` (`QueryDecomposer`) | ❌ ندارد | 🔥 بالا |
 | ۵ | **Context Expansion / Neighboring Chunks** — بعد از رتبه‌بندی، چانک‌های مجاور هر نتیجهٔ برتر (`window_size`) به context اضافه می‌شوند | `rag_system/pipelines/retrieval_pipeline.py:170` (`_get_surrounding_chunks_lancedb`) | ❌ ندارد — فقط خود چانک برگردانده می‌شود | متوسط+ |
@@ -58,7 +58,7 @@
 | ایده | وضعیت در کد فعلی | شواهد |
 |---|---|---|
 | #1 Semantic Cache | ✅ **پیاده شد** | سرویس `server/services/semanticCache.js` (کش در حافظهٔ پروسه، LRU + TTL)، یکپارچه در `chatService.generateResponse` (بردار سؤال یک‌بار embed می‌شود و هم برای کش و هم برای بازیابی استفاده می‌شود)، scope = `user::session::documents` تا پاسخِ سند A به سند B نشت نکند، پاسخ degraded کش نمی‌شود، با حذف سشن کش پاک می‌شود. تنظیمات: `semanticCacheEnabled` / `semanticCacheThreshold` (۰٫۹۵) / `semanticCacheTtlMinutes` (۳۰). تست: `__tests__/semanticCache.test.js` (۹) + `__tests__/semanticCacheIntegration.test.js` (۴) |
-| #2 Answer Verification | ❌ پیاده نشده | `git log -S "verifier"` → هیچ نتیجه‌ای |
+| #2 Answer Verification | ✅ **پیاده شد** | `server/services/answerVerifier.js`: پرامپت few-shot همان verifier محلی (سه مثال + قالب JSON)، context به ۴۰۰۰ کاراکتر محدود، پارسینگ مقاوم (کدفنس JSON، متن اضافه، شیء متوازن) و **confidence صفر = خطای پارس = اصلاً گزارش نمی‌شود** (همان نکتهٔ تحلیل). در `chatService.verifyGroundedness` صدا زده می‌شود: فقط وقتی اسناد و پاسخ معتبر هستند، و پاسخ degraded بررسی نمی‌شود. نتیجه در ستون `verification` پیام ذخیره می‌شود (پس بعد از رفرش باقی می‌ماند) و نشان «مبتنی بر اسناد ۸۵٪ / پشتوانهٔ کافی ندارد» در UI نشان می‌دهد. تنظیمات: `answerVerification` (پیش‌فرض خاموش — یک LLM call اضافه روی CPU) و `answerVerificationMinConfidence` (۷۰). تست: `__tests__/answerVerifier.test.js` (۱۰) + `__tests__/answerVerificationIntegration.test.js` (۵) |
 | #3 Contextual Enrichment | ❌ پیاده نشده | `documentService.js:518-519` مستقیم normalize/split می‌کند؛ هیچ LLM call قبل از embed نیست |
 | #4 Query Decomposition | ❌ پیاده نشده | `git log -S "decompos" -i` → هیچ نتیجه‌ای |
 | #5 Context Expansion | ❌ پیاده نشده | در `chatService.js` هیچ ارجاعی به `chunkIndex±1` یا `windowSize` برای بازیابی نیست |
@@ -74,7 +74,7 @@
 - `4776a98` — بهینه‌سازی سرعت پردازش اسناد
 - بازنویسی UI چت با streaming/thinking، سوییچ مدل، حالت‌های RAG-off/Think/Stream (`c455192`, `79d5bd5`, `61b2655`, `e9184c1`)
 
-> **نتیجه:** از ۱۰ ایده، **#8 (BM25)** و **#1 (Semantic Cache)** پیاده شدند. بقیه هنوز وارد کد نشده‌اند؛ کارِ آن سشن روی ترمیم نیم‌فاصله و چانک‌بندی فارسی بوده.
+> **نتیجه:** از ۱۰ ایده، **#8 (BM25)**، **#1 (Semantic Cache)** و **#2 (Answer Verification)** پیاده شدند. بقیه هنوز وارد کد نشده‌اند؛ کارِ آن سشن روی ترمیم نیم‌فاصله و چانک‌بندی فارسی بوده.
 
 ### اثر عملی BM25 روی کوردوس واقعی (۲۷۸ چانک از دیتابیس خود پروژه)
 

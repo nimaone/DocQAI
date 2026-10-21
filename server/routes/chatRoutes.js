@@ -203,7 +203,8 @@ router.post('/:id/messages', async (req, res) => {
           reasoning: (reasoning || aiResponse.reasoning || '').trim() || undefined,
           model: aiResponse.model || undefined,
           tokensPerSecond: aiResponse.tokensPerSecond,
-          tokenCount: aiResponse.tokenCount
+          tokenCount: aiResponse.tokenCount,
+          verification: aiResponse.verification || undefined
         });
         await ChatSessionRepo.update(sessionId, {
           lastMessage: question.trim(),
@@ -228,7 +229,8 @@ router.post('/:id/messages', async (req, res) => {
         reasoning: (aiResponse.reasoning || '').trim() || undefined,
         model: aiResponse.model || undefined,
         tokensPerSecond: aiResponse.tokensPerSecond,
-        tokenCount: aiResponse.tokenCount
+        tokenCount: aiResponse.tokenCount,
+        verification: aiResponse.verification || undefined
       });
     await ChatSessionRepo.update(sessionId, {
       lastMessage: question.trim(),

@@ -5,6 +5,7 @@ const EmbeddingService = require('./embeddingService');
 const { sendLLMRequest } = require('./llmService');
 const { getSettings } = require('../routes/settingsRoutes');
 const semanticCache = require('./semanticCache');
+const { verifyAnswer } = require('./answerVerifier');
 
 // Retrieval tuning constants
 const RRF_K = 60; // Reciprocal Rank Fusion constant
@@ -47,6 +48,8 @@ class ChatService {
       let tokenCount;
       let tokensPerSecond;
       let cached = false;
+      let verification = null;
+      let displaySources = [];
 
       if (useRag) {
         // The question is embedded once: the cache lookup and the dense
@@ -77,6 +80,7 @@ class ChatService {
               fallback: false,
               cached: true,
               similarity: round4(hit.similarity),
+              verification: hit.payload.verification || null,
               model: hit.payload.model,
               tokenCount: hit.payload.tokenCount,
               tokensPerSecond: hit.payload.tokensPerSecond,
@@ -96,7 +100,7 @@ class ChatService {
         tokenCount = result.tokenCount;
         tokensPerSecond = result.tokensPerSecond;
 
-        const displaySources = sources.map(source => ({
+        displaySources = sources.map(source => ({
           document: source.documentName,
           documentId: source.documentId,
           chunkIndex: source.chunkIndex,
@@ -105,10 +109,15 @@ class ChatService {
           relevance: round2(source.relevance)
         }));
 
+        // Groundedness check: a second, independent pass that reads the
+        // question, the context and the answer, and says whether the answer is
+        // really supported by the documents.
+        verification = await this.verifyGroundedness(q, sources, result, settings);
+
         // A degraded answer is not worth remembering.
         if (cacheUsable && !fallback) {
           semanticCache.store(scope, questionVector, {
-            answer, reasoning, sources: displaySources, model: usedModel, tokenCount, tokensPerSecond
+            answer, reasoning, sources: displaySources, model: usedModel, tokenCount, tokensPerSecond, verification
           }, { ttlMs });
         }
       } else {
@@ -133,17 +142,11 @@ class ChatService {
       return {
         answer,
         reasoning,
-        sources: useRag ? sources.map(source => ({
-          document: source.documentName,
-          documentId: source.documentId,
-          chunkIndex: source.chunkIndex,
-          page: source.page ?? null, // page numbers are not extracted yet; null instead of undefined
-          chunk: source.content.substring(0, 200) + '...',
-          relevance: round2(source.relevance)
-        })) : [],
+        sources: displaySources,
         responseTime,
         fallback,
         cached,
+        verification,
         model: usedModel,
         tokenCount,
         tokensPerSecond: speed,
@@ -312,6 +315,50 @@ class ChatService {
    */
   keywordFallback(question, chunks, topK = 5) {
     return keywordSearch(question, chunks).slice(0, clampInt(topK, MIN_TOP_K, MAX_TOP_K));
+  }
+
+  /**
+   * Check that the answer is grounded in the retrieved chunks.
+   *
+   * The check is skipped when it is turned off, when there is no context to
+   * check against, or when the answer is a degraded one. A confidence of zero
+   * means the model did not return a usable verdict and is never reported.
+   *
+   * @returns {Promise<{verdict:string, grounded:boolean, confidence:number, reasoning:string}|null>}
+   */
+  async verifyGroundedness(question, sources, result, settings) {
+    if (!settings.answerVerification) return null;
+    if (!result || result.fallback) return null;
+    if (!Array.isArray(sources) || sources.length === 0) return null;
+
+    const context = sources
+      .map((s, i) => `[Source ${i + 1} — ${s.documentName}]\n${s.content}`)
+      .join('\n\n');
+    if (!context.trim()) return null;
+
+    try {
+      const { provider, model } = resolveProvider(settings);
+      const verdict = await verifyAnswer({
+        question,
+        context,
+        answer: result.answer,
+        provider,
+        model,
+      });
+      if (!verdict) return null;
+
+      const minConfidence = clampInt(settings.answerVerificationMinConfidence ?? 70, 0, 100);
+      return {
+        verdict: verdict.verdict,
+        // The verdict only counts as grounded when the judge is confident enough.
+        grounded: verdict.grounded && verdict.confidence >= minConfidence,
+        confidence: verdict.confidence,
+        reasoning: verdict.reasoning,
+      };
+    } catch (error) {
+      log.warn({ err: error.message }, 'Groundedness check failed');
+      return null;
+    }
   }
 }
 

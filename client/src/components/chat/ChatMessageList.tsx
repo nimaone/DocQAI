@@ -14,6 +14,17 @@ export interface ChatSource {
   relevance: number
 }
 
+export interface ChatVerification {
+  /** The answer is supported by the retrieved chunks. */
+  grounded: boolean
+  /** How sure the judge is (0..100). */
+  confidence: number
+  /** SUPPORTED | NOT_SUPPORTED | NEEDS_CLARIFICATION */
+  verdict?: string
+  /** Why the judge decided that. */
+  reasoning?: string
+}
+
 export interface ChatMessage {
   id?: string
   _id?: string
@@ -36,6 +47,8 @@ export interface ChatMessage {
   error?: boolean
   /** The answer came from the semantic cache (no retrieval, no model call). */
   cached?: boolean
+  /** Result of the groundedness check. */
+  verification?: ChatVerification
 }
 
 interface Props {
@@ -186,6 +199,18 @@ export function ChatMessageList({
                   {!isUser && message.cached && !message.streaming && (
                     <Badge variant="secondary" className="text-[10px]" title={t("chat.cachedAnswerHint")}>
                       {t("chat.cachedAnswer")}
+                    </Badge>
+                  )}
+
+                  {!isUser && message.verification && !message.streaming && (
+                    <Badge
+                      variant={message.verification.grounded ? "secondary" : "destructive"}
+                      className="text-[10px]"
+                      title={message.verification.reasoning || t("chat.verificationHint")}
+                    >
+                      {message.verification.grounded
+                        ? t("chat.verificationGrounded", { confidence: message.verification.confidence })
+                        : t("chat.verificationNotGrounded", { confidence: message.verification.confidence })}
                     </Badge>
                   )}
 

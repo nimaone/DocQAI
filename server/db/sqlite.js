@@ -240,6 +240,7 @@ async function runInitDb() {
   await ensureColumn('chat_messages', 'model', 'TEXT');
   await ensureColumn('chat_messages', 'tokensPerSecond', 'REAL');
   await ensureColumn('chat_messages', 'tokenCount', 'INTEGER');
+  await ensureColumn('chat_messages', 'verification', 'TEXT');
   await run(`CREATE INDEX IF NOT EXISTS idx_chat_messages_user_id ON chat_messages(user_id)`);
 
   await run(`CREATE TABLE IF NOT EXISTS settings (
