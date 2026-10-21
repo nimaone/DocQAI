@@ -15,6 +15,7 @@ import { formatFileSize, formatNumber } from "@/lib/format"
 import {
   getLlamaCppModels, loadLlamaCppModel, unloadLlamaCppModel, switchLlamaCppModel,
   testLlamaCppConnection, unloadModel, loadModel, switchLocalModel,
+  activateCustomProviderModel,
   type CustomProvider, type LlamaCppModel, type ModelEntry, type ModelStatus,
 } from "@/api/settings"
 import { CustomProvidersPanel } from "./CustomProvidersPanel"
@@ -36,6 +37,9 @@ export interface AiModelsSectionProps {
   customProviders: CustomProvider[]
   activeCustomProviderId: string
   onCustomProvidersChange: (providers: CustomProvider[], activeProviderId: string) => void
+  /** The proxy of the machine: some providers are only reachable through it. */
+  proxy: { enabled: boolean; url: string }
+  onProxyChange: (patch: { enabled?: boolean; url?: string }) => void
   modelName: string
   embeddingModel: string
   onModelNameChange: (value: string) => void
@@ -94,6 +98,7 @@ const ENGINES: { id: Engine; icon: typeof Cpu }[] = [
 export function AiModelsSection({
   provider, onProviderChange, llamaCpp, onLlamaCppChange,
   customProviders, activeCustomProviderId, onCustomProvidersChange,
+  proxy, onProxyChange,
   modelName, embeddingModel,
   onModelNameChange, onEmbeddingModelChange, library, ollamaModels, modelStatus,
   onRefresh, onRemoveModel, onAddModel, onModelActivated,
@@ -437,6 +442,8 @@ export function AiModelsSection({
                 activeProviderId={activeCustomProviderId}
                 activeModel={modelName}
                 onChanged={onCustomProvidersChange}
+                proxy={proxy}
+                onProxyChange={onProxyChange}
               />
             </div>
           )}

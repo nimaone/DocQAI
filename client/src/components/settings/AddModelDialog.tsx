@@ -59,7 +59,7 @@ function ModelMeta({ model }: { model: ModelEntry }) {
 }
 
 export function AddModelDialog({ open, onOpenChange, onAdded }: AddModelDialogProps) {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const [folder, setFolder] = useState("")
   const [scanning, setScanning] = useState(false)
   const [addingPath, setAddingPath] = useState<string | null>(null)
@@ -182,7 +182,7 @@ export function AddModelDialog({ open, onOpenChange, onAdded }: AddModelDialogPr
           {candidates.length > 0 && (
             <div className="space-y-2">
               <p className="text-xs text-muted-foreground">
-                {candidates.length === 1 ? t("settings.detectedModel") : t("settings.foundInFolder", { count: formatNumber(candidates.length, i18n.language) })}
+                {candidates.length === 1 ? t("settings.detectedModel") : t("settings.foundInFolder", { count: candidates.length })}
               </p>
               <ul className="max-h-64 space-y-2 overflow-y-auto pe-1">
                 {candidates.map((model) => (

@@ -1,15 +1,16 @@
 import { useCallback, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { CircleCheck, Globe, Loader2, Pencil, PlugZap, Plus, RefreshCw, Trash2 } from "lucide-react"
+import { CircleCheck, Globe, Loader2, Network, Pencil, PlugZap, Plus, RefreshCw, Trash2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
 import { useToast } from "@/hooks/useToast"
 import {
   addCustomProvider, activateCustomProviderModel, removeCustomProvider,
-  testCustomProviderById, updateCustomProvider, type CustomProvider,
+  testCustomProviderById, testProxySettings, updateCustomProvider, type CustomProvider, type ProxyTestResult,
 } from "@/api/settings"
 
 export interface CustomProvidersPanelProps {
@@ -18,6 +19,9 @@ export interface CustomProvidersPanelProps {
   /** The model of the chat, in the "custom:<providerId>:<model>" form. */
   activeModel: string
   onChanged: (providers: CustomProvider[], activeProviderId: string) => void
+  /** The proxy of the machine: some providers are only reachable through it. */
+  proxy: { enabled: boolean; url: string }
+  onProxyChange: (patch: { enabled?: boolean; url?: string }) => void
 }
 
 /**
@@ -29,6 +33,8 @@ export interface CustomProvidersPanelProps {
  */
 export function CustomProvidersPanel({
   providers, activeProviderId, activeModel, onChanged,
+  proxy = { enabled: true, url: "" },
+  onProxyChange = () => {},
 }: CustomProvidersPanelProps) {
   const { t } = useTranslation()
   const { toast } = useToast()
@@ -38,11 +44,43 @@ export function CustomProvidersPanel({
   const [pickerFor, setPickerFor] = useState<CustomProvider | null>(null)
   const [allModels, setAllModels] = useState<string[]>([])
   const [filter, setFilter] = useState("")
+  const [proxyTesting, setProxyTesting] = useState(false)
+  const [proxyResult, setProxyResult] = useState<{
+    proxyUrl?: string
+    providers?: {
+      id: string
+      name: string
+      withProxy: ProxyTestResult
+      withoutProxy: ProxyTestResult
+      needsProxy: boolean
+    }[]
+  } | null>(null)
 
   // The form of the "add provider" dialog.
   const [name, setName] = useState("")
   const [baseUrl, setBaseUrl] = useState("")
   const [apiKey, setApiKey] = useState("")
+
+  /** Test the proxy: the same request with and without it. */
+  const testProxy = useCallback(async () => {
+    setProxyTesting(true)
+    try {
+      const res = await testProxySettings(proxy.url.trim())
+      setProxyResult({ proxyUrl: res.proxyUrl, providers: res.providers })
+      const failed = res.providers?.filter(p => !p.withProxy.ok) || []
+      if (failed.length) {
+        toast({
+          title: t("settings.proxyConnectFailed"),
+          description: failed.map(p => `${p.name}: ${p.withProxy.message}`).join(" - "),
+          variant: "destructive",
+        })
+      } else {
+        toast({ title: t("settings.proxyWorks") })
+      }
+    } finally {
+      setProxyTesting(false)
+    }
+  }, [proxy.url, t, toast])
 
   const fillForm = (p?: CustomProvider) => {
     setName(p?.name || "")
@@ -216,6 +254,58 @@ export function CustomProvidersPanel({
         </Button>
       </div>
       <p className="text-[11px] text-muted-foreground">{t("settings.customProvidersHint")}</p>
+
+      {/* The proxy: some providers are only reachable through it. */}
+      <div className="space-y-2 rounded-md border border-border bg-background/40 p-2.5">
+        <div className="flex items-center gap-2">
+          <Network className="h-4 w-4 text-primary" />
+          <span className="text-xs font-medium">{t("settings.proxyTitle")}</span>
+          <div className="ms-auto flex items-center gap-2">
+            <span className="text-[11px] text-muted-foreground">
+              {proxy.enabled ? t("settings.proxyOn") : t("settings.proxyOff")}
+            </span>
+            <Switch
+              checked={proxy.enabled}
+              onCheckedChange={(checked) => onProxyChange({ enabled: checked })}
+            />
+          </div>
+        </div>
+        {proxy.enabled && (
+          <div className="flex gap-2">
+            <Input
+              dir="ltr"
+              className="font-english h-8 text-start text-xs"
+              placeholder={t("settings.proxyUrlPlaceholder")}
+              value={proxy.url}
+              onChange={(e) => onProxyChange({ url: e.target.value })}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 shrink-0"
+              disabled={proxyTesting}
+              onClick={() => void testProxy()}
+            >
+              {proxyTesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PlugZap className="h-3.5 w-3.5" />}
+              <span className="ms-1">{t("settings.proxyTest")}</span>
+            </Button>
+          </div>
+        )}
+        <p className="text-[11px] text-muted-foreground">{t("settings.proxyHint")}</p>
+        {proxyResult?.providers?.map(p => (
+          <p key={p.id} className="flex items-center gap-1.5 text-[11px]">
+            <span className="font-medium">{p.name}</span>
+            <span className={p.withProxy.ok ? "text-emerald-600" : "text-destructive"}>
+              {t("settings.proxyWith")}: {p.withProxy.ok ? `OK (${p.withProxy.models})` : p.withProxy.message}
+            </span>
+            <span className={p.withoutProxy.ok ? "text-emerald-600" : "text-muted-foreground"}>
+              {t("settings.proxyWithout")}: {p.withoutProxy.ok ? `OK (${p.withoutProxy.models})` : p.withoutProxy.message}
+            </span>
+            {p.needsProxy && <Badge variant="secondary" className="text-[10px]">{t("settings.proxyNeeded")}</Badge>}
+          </p>
+        ))}
+      </div>
 
       {providers.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border px-4 py-6 text-center">

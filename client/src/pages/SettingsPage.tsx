@@ -16,7 +16,7 @@ import { AddModelDialog } from "@/components/settings/AddModelDialog"
 import { AiModelsSection } from "@/components/settings/AiModelsSection"
 import { DocumentManager } from "@/components/documents/DocumentManager"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { getSettings, updateSettings, getAvailableModels, getModelStatus, removeModelFromLibrary, type ModelEntry, type SettingsPayload, type ModelStatus } from "@/api/settings"
+import { getSettings, updateSettings, updateSetting as updateSettingOnServer, getAvailableModels, getModelStatus, removeModelFromLibrary, type ModelEntry, type SettingsPayload, type ModelStatus, type CustomProvider } from "@/api/settings"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
 import { useSearchParams } from "react-router-dom"
@@ -52,6 +52,8 @@ interface Settings {
   contextExpansionWindow: number
   customProviders: CustomProvider[]
   activeCustomProviderId: string
+  proxyEnabled: boolean
+  proxyUrl: string
   storageLocation: string
   systemPrompt: string
   systemPromptRag: string
@@ -84,6 +86,8 @@ const FIELD_LABELS: Partial<Record<keyof Settings, string>> = {
   contextExpansion: 'settings.contextExpansion',
   contextExpansionWindow: 'settings.contextExpansionWindowLabel',
   activeCustomProviderId: 'settings.customProviderActive',
+  proxyEnabled: 'settings.proxyTitle',
+  proxyUrl: 'settings.proxyUrl',
   storageLocation: 'settings.storageLocation',
   systemPrompt: 'settings.systemPrompt',
   systemPromptRag: 'settings.systemPromptRag',
@@ -259,6 +263,29 @@ export function SettingsPage() {
 
   const updateSetting = <K extends keyof Settings>(key: K, value: Settings[K]) => {
     setSettings((prev) => (prev ? { ...prev, [key]: value } : prev))
+  }
+
+  /** Store one setting on the server right away (no waiting for the save). */
+  const saveSetting = async (key: string, value: unknown) => {
+    try {
+      await updateSettingOnServer(key, value)
+      setSavedSnapshot((prev) => {
+        if (!prev) return prev
+        try {
+          const parsed = JSON.parse(prev) as Settings
+          parsed[key as keyof Settings] = value as never
+          return JSON.stringify(parsed)
+        } catch {
+          return prev
+        }
+      })
+    } catch (error) {
+      toast({
+        title: t('common.error'),
+        description: error instanceof Error ? error.message : t('settings.failedToSaveSettings'),
+        variant: "destructive",
+      })
+    }
   }
 
   // The library holds the GGUF files the user added; Ollama contributes its own models.
@@ -497,6 +524,19 @@ export function SettingsPage() {
             }}
             modelName={settings.modelName}
             embeddingModel={settings.embeddingModel}
+            proxy={{ enabled: settings.proxyEnabled !== false, url: settings.proxyUrl || "" }}
+            onProxyChange={(patch) => {
+              // The proxy takes effect at once: it is stored on the server
+              // without waiting for the save button.
+              const next = {
+                enabled: patch.enabled !== undefined ? patch.enabled : settings.proxyEnabled !== false,
+                url: patch.url !== undefined ? patch.url : settings.proxyUrl || "",
+              }
+              updateSetting("proxyEnabled", next.enabled)
+              updateSetting("proxyUrl", next.url)
+              void saveSetting("proxyEnabled", next.enabled)
+              void saveSetting("proxyUrl", next.url)
+            }}
             onModelNameChange={(value) => updateSetting("modelName", value)}
             onEmbeddingModelChange={(value) => updateSetting("embeddingModel", value)}
             library={libraryModels}

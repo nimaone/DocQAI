@@ -17,23 +17,49 @@ let openaiClient = null;
 let anthropicClient = null;
 // One client per base URL + key for the custom (OpenAI compatible) provider
 const customClients = new Map();
+// One proxy agent per address
+const proxyAgents = new Map();
 
 /**
  * The proxy of the machine (HTTPS_PROXY / HTTP_PROXY). Some providers are
  * only reachable through it, so every client that goes to the internet gets
  * the agent.
+ *
+ * The settings win over the environment: the user can switch the proxy off
+ * from the UI without touching the .env.
  */
 function proxyAgentOptions() {
-  const proxyUrl = String(process.env.HTTPS_PROXY || process.env.HTTP_PROXY || '').trim();
+  const settings = proxySettings();
+  if (!settings.enabled) return {};
+  const proxyUrl = String(settings.url || '').trim();
   if (!proxyUrl) return {};
-  try {
-    const { HttpsProxyAgent } = require('https-proxy-agent');
-    const agent = new HttpsProxyAgent(proxyUrl);
-    return { httpAgent: agent, httpsAgent: agent };
-  } catch (error) {
-    log.warn({ err: error.message }, 'The proxy agent is not available');
-    return {};
+  // One agent per address: switching the proxy on and off must not create a
+  // new one every time.
+  if (!proxyAgents.has(proxyUrl)) {
+    try {
+      const { HttpsProxyAgent } = require('https-proxy-agent');
+      proxyAgents.set(proxyUrl, new HttpsProxyAgent(proxyUrl));
+    } catch (error) {
+      log.warn({ err: error.message }, 'The proxy agent is not available');
+      return {};
+    }
   }
+  const agent = proxyAgents.get(proxyUrl);
+  return { httpAgent: agent, httpsAgent: agent };
+}
+
+/** The proxy of the settings: the address of the environment when it is empty. */
+function proxySettings() {
+  let settings = {};
+  try {
+    const { getSettings } = require('../routes/settingsRoutes');
+    settings = (getSettings && getSettings()) || {};
+  } catch { /* the settings are not loaded yet */ }
+  const enabled = settings.proxyEnabled !== false;
+  const url = String(
+    settings.proxyUrl || process.env.HTTPS_PROXY || process.env.HTTP_PROXY || '',
+  ).trim();
+  return { enabled, url };
 }
 
 function getOpenAIClient() {
@@ -833,6 +859,7 @@ module.exports = {
   customProviders,
   parseCustomModel,
   proxyAgentOptions,
+  proxySettings,
   clearCustomClient,
 };
 

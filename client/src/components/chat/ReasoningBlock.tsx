@@ -2,7 +2,6 @@ import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Brain, Check, Copy, Loader2 } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { formatNumber } from "@/lib/format"
 
 interface ReasoningBlockProps {
   reasoning?: string
@@ -20,7 +19,7 @@ function estimateTokens(text: string) {
 }
 
 export function ReasoningBlock({ reasoning, streaming, hasAnswer }: ReasoningBlockProps) {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [copied, setCopied] = useState(false)
   const text = (reasoning || "").trim()
@@ -54,7 +53,7 @@ export function ReasoningBlock({ reasoning, streaming, hasAnswer }: ReasoningBlo
         {live ? t("chat.reasoningLive") : t("chat.reasoningTitle")}
         {!live && tokens > 0 && (
           <span className="font-normal text-muted-foreground" dir="auto">
-            · {t("chat.reasoningTokens", { defaultValue: "{{count}} tokens", count: formatNumber(tokens, i18n.language) })}
+            · {t("chat.reasoningTokens", { count: tokens })}
           </span>
         )}
         {!live && text && (

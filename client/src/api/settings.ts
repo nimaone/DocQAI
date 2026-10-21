@@ -416,6 +416,35 @@ export const testCustomProvider = async (payload?: { baseUrl?: string; apiKey?: 
   }
 }
 
+export type ProxyTestResult = {
+  ok: boolean
+  models?: number
+  message?: string
+  ms?: number
+}
+
+/** Is a provider reachable through the proxy? The test runs with and without it. */
+export const testProxySettings = async (url?: string): Promise<{
+  success: boolean
+  proxyUrl?: string
+  providers?: {
+    id: string
+    name: string
+    withProxy: ProxyTestResult
+    withoutProxy: ProxyTestResult
+    needsProxy: boolean
+  }[]
+  message?: string
+}> => {
+  try {
+    const response = await api.post('/settings/test-proxy', { url })
+    return response.data
+  } catch (error: unknown) {
+    const data = (error as { response?: { data?: { message?: string } } })?.response?.data
+    return { success: false, message: data?.message || (error instanceof Error ? error.message : String(error)) }
+  }
+}
+
 /** Make a model of a custom provider the model of the chat (saved on the server). */
 export const activateCustomProviderModel = async (providerId: string, model: string): Promise<{
   success: boolean

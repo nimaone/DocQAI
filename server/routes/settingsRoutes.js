@@ -53,6 +53,10 @@ const DEFAULT_SETTINGS = {
   // never leave the server (they are not part of the public settings).
   customProviders: [],
   activeCustomProviderId: '',
+  // The proxy of the machine: some providers are only reachable through it.
+  // An empty proxyUrl means the address of the environment (HTTPS_PROXY).
+  proxyEnabled: true,
+  proxyUrl: '',
   storageLocation: 'data',
   systemPrompt: 'You are a helpful assistant that answers questions using ONLY the provided document context.\nRules:\n- Answer in the same language as the question.\n- Base your answer strictly on the Context provided. If the context does not contain the answer, say so explicitly.\n- Cite the sources you used with markers like [Source 1], [Source 2].',
   systemPromptRag: 'You are a helpful assistant that answers questions using ONLY the provided document context.\nRules:\n- Answer in the same language as the question.\n- Base your answer strictly on the Context provided. If the context does not contain the answer, say so explicitly.\n- Cite the sources you used with markers like [Source 1], [Source 2].',
@@ -146,6 +150,14 @@ function publicCustomProviders() {
     models: Array.isArray(p.models) ? p.models : [],
     apiKeySet: !!p.apiKey,
   }));
+}
+
+/** The clients of the providers are built again (the proxy may have changed). */
+function resetProviderClients() {
+  try {
+    const { clearCustomClient } = require('../services/llmService');
+    clearCustomClient();
+  } catch { /* the service is not loaded yet */ }
 }
 
 async function saveSettingsToDb() {
@@ -250,6 +262,21 @@ function validateSetting(key, value) {
     case 'activeCustomProviderId': {
       if (typeof value !== 'string') {
         return 'activeCustomProviderId must be a string';
+      }
+      return null;
+    }
+    case 'proxyEnabled': {
+      if (typeof value !== 'boolean') {
+        return 'proxyEnabled must be a boolean';
+      }
+      return null;
+    }
+    case 'proxyUrl': {
+      if (typeof value !== 'string') {
+        return 'proxyUrl must be a string';
+      }
+      if (value.trim() && !/^https?:\/\/.+/i.test(value.trim())) {
+        return 'proxyUrl must start with http:// or https://';
       }
       return null;
     }
@@ -413,6 +440,9 @@ router.put('/', authenticate, async (req, res) => {
       }
     }
     settings = { ...settings, ...incoming };
+    // The clients of the providers keep the proxy they were built with: they
+    // have to be built again when the proxy changes.
+    if ('proxyEnabled' in incoming || 'proxyUrl' in incoming) resetProviderClients();
     try {
       await saveSettingsToDb();
     } catch (e) {
@@ -447,6 +477,7 @@ router.patch('/:key', authenticate, async (req, res) => {
       return res.status(400).json({ success: false, message: err });
     }
     settings = { ...settings, [key]: value };
+    if (key === 'proxyEnabled' || key === 'proxyUrl') resetProviderClients();
     try {
       await saveSettingsToDb();
     } catch (e) {
@@ -627,6 +658,72 @@ router.post('/test-custom-provider', authenticate, async (req, res) => {
     res.status(502).json({ success: false, message: error.message || 'Could not reach the provider' });
   }
 });
+
+/**
+ * The proxy: is a provider reachable through it? The same request is made
+ * with and without the proxy for every provider, so the user sees which one
+ * needs the proxy.
+ */
+router.post('/test-proxy', authenticate, async (req, res) => {
+  const body = req.body || {};
+  const url = String(body.url || '').trim();
+  const providers = settings.customProviders || [];
+  if (!providers.length) {
+    return res.status(400).json({ success: false, message: 'There is no custom provider to test' });
+  }
+  const OpenAI = require('openai');
+  const { proxyAgentOptions, proxySettings } = require('../services/llmService');
+  const proxyConfig = proxySettings();
+
+  const attempt = async (provider, withProxy) => {
+    const options = { apiKey: provider.apiKey, baseURL: provider.baseUrl };
+    if (withProxy) {
+      const agentOptions = url ? buildProxyAgent(url) : proxyAgentOptions();
+      if (!agentOptions.httpAgent) return { ok: false, message: 'No proxy address' };
+      Object.assign(options, agentOptions);
+    }
+    const started = Date.now();
+    try {
+      const client = new OpenAI(options);
+      const models = await client.models.list();
+      const ids = (models && models.data ? models.data : []).length;
+      return { ok: true, models: ids, ms: Date.now() - started };
+    } catch (error) {
+      return { ok: false, message: String(error.message || error).slice(0, 160), ms: Date.now() - started };
+    }
+  };
+
+  const results = [];
+  for (const provider of providers) {
+    const withProxy = await attempt(provider, true);
+    const withoutProxy = await attempt(provider, false);
+    results.push({
+      id: provider.id,
+      name: provider.name || provider.id,
+      withProxy,
+      withoutProxy,
+      // The proxy is what this provider needs.
+      needsProxy: !withoutProxy.ok && withProxy.ok,
+    });
+  }
+  const usable = results.find(r => r.withProxy.ok) || null;
+  res.json({
+    success: !!usable,
+    proxyUrl: url || proxyConfig.url,
+    providers: results,
+  });
+});
+
+/** A proxy agent for one address. */
+function buildProxyAgent(url) {
+  try {
+    const { HttpsProxyAgent } = require('https-proxy-agent');
+    const agent = new HttpsProxyAgent(url);
+    return { httpAgent: agent, httpsAgent: agent };
+  } catch {
+    return {};
+  }
+}
 
 /**
  * The custom providers: a list of endpoints, each with its own key and its
