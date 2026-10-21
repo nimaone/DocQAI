@@ -36,7 +36,8 @@
     "pdfjs-dist": "^4.10.38",
     "persian-normalize": "^1.0.0",
     "pino": "^9.5.0",
-    "sqlite3": "^5.1.7"
+    "sqlite3": "^5.1.7",
+    "virastar": "^0.22.1"
   },
   "devDependencies": {
     "jest": "^29.7.0",

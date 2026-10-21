@@ -287,8 +287,10 @@ function applyZwnjCompounds(text) {
 const ZWNJ_PREFIXES = new Set(['می', 'نمی', 'بی', 'نا']);
 const ZWNJ_SUFFIXES = new Set([
   'ها', 'های', 'هایم', 'هایت', 'هایش', 'هایمان', 'هایتان', 'هایشان',
+  'هایی', 'هایام', 'هایات', 'هایاش', 'هایتان', 'هایمان', 'هایشان',
   'تر', 'ترین', 'تری', 'ام', 'ات', 'اش', 'مان', 'تان', 'شان',
   'ای', 'ایم', 'اید', 'اند', 'است', 'بود', 'شد', 'کرد',
+  'ام', 'ات', 'اش', 'ei', 'eid', 'eem', 'and',
 ]);
 
 /**
@@ -367,8 +369,6 @@ function repairHalfSpaces(text) {
   const src = String(text || '');
   if (!src || !AR_RE.test(src)) return src;
   const withPairs = applyZwnjCompounds(src);
-  // Apply regex-based prefix/suffix rules for high-confidence patterns
-  // (می‌، بی‌، نا‌، ـها، ـتر، ـترین) that the dictionary may miss.
   const withRules = applyPrefixSuffixRules(withPairs);
   let out = withRules;
   try {
