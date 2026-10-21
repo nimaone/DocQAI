@@ -101,6 +101,9 @@ async function verifyAnswer({ question, context, answer, provider, model }) {
     raw = await sendLLMRequest(provider, model, prompt, {
       temperature: 0,
       maxTokens: VERIFIER_MAX_TOKENS,
+      // The verdict is plain JSON: the model must not waste tokens on a
+      // reasoning block.
+      think: false,
     });
   } catch (error) {
     log.warn({ err: error.message }, 'Answer verification failed');

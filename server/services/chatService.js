@@ -244,7 +244,16 @@ class ChatService {
       // Several queries: fuse their rankings together
       const fused = perQuery.length === 1 ? perQuery[0].fused : mergeQueryRankings(perQuery);
 
-      return fused.slice(0, topK);
+      const top = fused.slice(0, topK);
+
+      // Context expansion: a chunk that ends in the middle of a sentence is
+      // not enough to answer from. The neighbouring chunks of the same
+      // document are attached to every source, so the model reads the
+      // surrounding text. The ranking itself is untouched.
+      if (options.contextExpansion !== false && settings.contextExpansion) {
+        return expandWithNeighbours(top, chunks, settings.contextExpansionWindow ?? 1);
+      }
+      return top;
     } catch (error) {
       log.error({ err: error.message }, 'Error finding relevant sources');
       return [];
@@ -476,10 +485,19 @@ function deriveSpeed(tokensPerSecond, tokenCount, responseTime) {
 function resolveProvider(settings) {
   let raw = (settings.modelName || 'llama3.1').trim();
   let provider = (settings.llmProvider || 'auto').toLowerCase();
-  // llama.cpp remote models are stored as "llamacpp:<name>" or via settings.llamaCppModel
+  // The "custom:" prefix of the active model is more specific than the
+  // customModelName setting.
+  let customFromPrefix = false;
+  // llama.cpp remote models are stored as "llamacpp:<name>" and the custom
+  // (OpenAI compatible) models as "custom:<name>"
   if (raw.toLowerCase().startsWith('llamacpp:')) {
     provider = 'llamacpp';
     raw = raw.slice('llamacpp:'.length).trim() || raw;
+  }
+  if (raw.toLowerCase().startsWith('custom:')) {
+    provider = 'custom';
+    raw = raw.slice('custom:'.length).trim() || raw;
+    customFromPrefix = true;
   }
   if (provider === 'llamacpp') {
     const remote = raw && !/\.gguf$/i.test(raw)
@@ -489,8 +507,15 @@ function resolveProvider(settings) {
     if (/\.gguf$/i.test(remote)) remote = 'default';
     return { provider, model: remote };
   }
+  if (provider === 'custom') {
+    const fromSettings = (settings.customModelName || '').trim();
+    const custom = customFromPrefix
+      ? (raw || 'default')
+      : (fromSettings || (raw && !/^https?:\/\//i.test(raw) ? raw : '') || 'default');
+    return { provider, model: custom };
+  }
 
-  const prefixMatch = raw.match(/^(ollama|openai|anthropic)\s*:\s*(.+)$/i);
+  const prefixMatch = raw.match(/^(ollama|openai|anthropic|custom)\s*:\s*(.+)$/i);
   if (prefixMatch) {
     provider = prefixMatch[1].toLowerCase();
     raw = prefixMatch[2].trim();
@@ -517,8 +542,10 @@ function buildRagPrompt(question, sources, history) {
 - پاسخ را صرفاً بر اساس محتوای داده شده (Context) بنویسید. اگر پاسخ در اسناد موجود نباشد، صریحاً بگویید.
 - منابع مورد استفاده را با نشانه‌هایی مثل [منبع ۱]، [منبع ۲] ارجاع دهید.`;
   const historyText = formatHistory(history);
+  // The expanded content (the chunk with its neighbours) is used when the
+  // context expansion is on; the chunk itself otherwise.
   const contextText = truncateContext(
-    sources.map((s, i) => `[Source ${i + 1} — ${s.documentName}]\n${s.content}`).join('\\n\\n')
+    sources.map((s, i) => `[Source ${i + 1} — ${s.documentName}]\n${s.expandedContent || s.content}`).join('\\n\\n')
   );
 
   return `${systemPrompt}
@@ -526,9 +553,25 @@ ${historyText ? `\\nConversation history (for follow-up context only, not as fac
 Context:
 ${contextText}
 
+${languageInstruction(question)}
 Question: ${question}
 
 Answer:`;
+}
+
+/**
+ * The language of the answer.
+ *
+ * The system prompt is written in Persian, and a model that reads a Persian
+ * prompt tends to answer in Persian even when the question is in English. The
+ * rule is therefore repeated right before the question, in the language of the
+ * question itself.
+ */
+function languageInstruction(question) {
+  const isPersian = /[؀-ۿ]/.test(String(question || ''));
+  return isPersian
+    ? 'زبان پاسخ: دقیقاً همان زبانی که پرسش با آن نوشته شده است.'
+    : 'Answer language: exactly the language the question is written in.';
 }
 
 function buildPlainPrompt(question, history) {
@@ -648,7 +691,56 @@ function keywordSearch(question, chunks) {
     .sort((a, b) => (b.relevance - a.relevance) || (a.chunkIndex - b.chunkIndex));
 }
 
-/** Reciprocal Rank Fusion of dense + keyword rankings. */
+/**
+ * Attach the neighbouring chunks of the same document to every source.
+ *
+ * A chunk that stops in the middle of a sentence cannot be answered from: the
+ * fact is often in the next chunk. The neighbours are appended to the content
+ * of the source (and kept apart in `neighbours`), so the model sees the whole
+ * passage. The ranking and the number of sources do not change.
+ *
+ * @param {Array<object>} sources the ranked sources
+ * @param {Array<object>} chunks every chunk of the searched documents
+ * @param {number} window how many chunks on each side
+ * @returns {Array<object>} the sources with the expanded context
+ */
+function expandWithNeighbours(sources, chunks, window = 1) {
+  if (!Array.isArray(sources) || sources.length === 0) return sources;
+  const size = clampInt(window, 0, 3);
+  if (size === 0) return sources;
+
+  // index the chunks by document and chunk index
+  const byDocument = new Map();
+  for (const chunk of chunks) {
+    if (!byDocument.has(chunk.documentId)) byDocument.set(chunk.documentId, new Map());
+    byDocument.get(chunk.documentId).set(chunk.chunkIndex, chunk);
+  }
+
+  return sources.map(source => {
+    const index = byDocument.get(source.documentId);
+    if (!index) return source;
+    const neighbours = [];
+    for (let offset = 1; offset <= size; offset++) {
+      const before = index.get(source.chunkIndex - offset);
+      const after = index.get(source.chunkIndex + offset);
+      if (before) neighbours.push(before);
+      if (after) neighbours.push(after);
+    }
+    if (neighbours.length === 0) return source;
+    return {
+      ...source,
+      neighbours: neighbours.map(n => ({
+        chunkIndex: n.chunkIndex,
+        content: n.content,
+      })),
+      expandedContent: neighbours.map(n => n.content).join('\n\n') + '\n\n' + source.content,
+    };
+  });
+}
+
+/**
+ * Reciprocal Rank Fusion of dense + keyword rankings.
+ */
 function rrfFuse(denseRanked, keywordRanked, k = RRF_K) {
   const fused = new Map();
   const addList = (list) => {
@@ -771,6 +863,8 @@ const service = new ChatService();
 
 // The keyword ranker is a pure function: exposed so it can be unit-tested.
 service.keywordSearch = keywordSearch;
+// The provider resolution is pure too: the tests need it.
+service.resolveProvider = resolveProvider;
 
 module.exports = service;
 

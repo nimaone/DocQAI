@@ -103,6 +103,8 @@ async function decomposeQuery({ question, history, provider, model }) {
     raw = await sendLLMRequest(provider, model, prompt, {
       temperature: 0,
       maxTokens: DECOMPOSER_MAX_TOKENS,
+      // The answer is plain JSON: no reasoning block needed.
+      think: false,
     });
   } catch (error) {
     log.warn({ err: error.message }, 'Query decomposition failed');
