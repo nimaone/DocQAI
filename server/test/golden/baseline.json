@@ -1,0 +1,142 @@
+{
+  "generatedAt": "2026-10-21T10:47:56.113Z",
+  "questionsFile": "test\\golden\\questions.json",
+  "config": {
+    "topK": 5,
+    "threshold": 0.7,
+    "dense": true,
+    "full": false
+  },
+  "settings": {
+    "maxRetrievalResults": 5,
+    "similarityThreshold": 0.7,
+    "queryDecomposition": false,
+    "answerVerification": false,
+    "semanticCacheEnabled": true
+  },
+  "durationMs": 15896,
+  "overall": {
+    "count": 54,
+    "recallAt3": 90.7,
+    "recallAt5": 92.6,
+    "mrr": 0.841,
+    "ndcgAt5": 0.74,
+    "avgMs": 277
+  },
+  "byLanguage": {
+    "fa": {
+      "count": 36,
+      "recallAt3": 94.4,
+      "recallAt5": 94.4,
+      "mrr": 0.838,
+      "ndcgAt5": 0.743,
+      "avgMs": 328
+    },
+    "en": {
+      "count": 18,
+      "recallAt3": 83.3,
+      "recallAt5": 88.9,
+      "mrr": 0.847,
+      "ndcgAt5": 0.733,
+      "avgMs": 175
+    }
+  },
+  "byCategory": {
+    "multi-hop": {
+      "count": 12,
+      "recallAt3": 100,
+      "recallAt5": 100,
+      "mrr": 0.806,
+      "ndcgAt5": 0.612,
+      "avgMs": 658
+    },
+    "single-hop": {
+      "count": 34,
+      "recallAt3": 88.2,
+      "recallAt5": 91.2,
+      "mrr": 0.86,
+      "ndcgAt5": 0.827,
+      "avgMs": 158
+    },
+    "comparative": {
+      "count": 8,
+      "recallAt3": 87.5,
+      "recallAt5": 87.5,
+      "mrr": 0.813,
+      "ndcgAt5": 0.564,
+      "avgMs": 211
+    }
+  },
+  "negatives": {
+    "count": 6,
+    "note": "only measurable with --full"
+  },
+  "misses": [
+    {
+      "id": "fa-007",
+      "language": "fa",
+      "category": "single-hop",
+      "question": "نرخ ذخیرهٔ قانونی (rr) را تعریف کنید.",
+      "expected": [
+        "chk_e149fc2e155841ae93cb96b4eace22f2"
+      ],
+      "retrieved": [
+        "chk_4c9de63c7d554eea883d26ea5a0b961a",
+        "chk_7cabe69edd5544e3b491335b152e6c5d",
+        "chk_417183ad67bd47129c234aeccd370c7c",
+        "chk_68b3a57f805f41e9a40a27ac2bb005b7",
+        "chk_7249665260504a55bbfe793622b93f30"
+      ]
+    },
+    {
+      "id": "fa-031",
+      "language": "fa",
+      "category": "single-hop",
+      "question": "کاوه ۲۹ ساله که تنها از واژه‌های فنی و گیمی استفاده می‌کند، نمایندهٔ کدام مفهوم است؟",
+      "expected": [
+        "chk_9d6599e013314cbf8d42e93dd4fe0731",
+        "chk_f9072e0c4e844a82878c5769cbe78fbe"
+      ],
+      "retrieved": [
+        "chk_31c175c2e694492d9ae1bf296d77ee25",
+        "chk_f4361581e6a64303ab5e565278dbe6ef",
+        "chk_7f60d264baed4f26af1f9b1a9f60f257",
+        "chk_05877b6e1d7a420b94172a40619c6e90",
+        "chk_ac7ad2de721b47f58baf13dd294d0049"
+      ]
+    },
+    {
+      "id": "en-038",
+      "language": "en",
+      "category": "comparative",
+      "question": "How do Cluster A and Cluster B personality disorders differ?",
+      "expected": [
+        "chk_ujh7x0g87ame6cqz4a",
+        "chk_0sns4y5k21zme6cqz4z"
+      ],
+      "retrieved": [
+        "chk_a24uiwmtt67me6cqz3w",
+        "chk_2lde4gxl6cqme6cqzee",
+        "chk_p78bz2jaj29me6cqz1c",
+        "chk_yv1mvfve9apme6cqz2t",
+        "chk_l4f3js68w97me6cqz1p"
+      ]
+    },
+    {
+      "id": "en-040",
+      "language": "en",
+      "category": "single-hop",
+      "question": "What effects does DBT have for patients with borderline personality disorder?",
+      "expected": [
+        "chk_ciua7g75so6me6cqz8b"
+      ],
+      "retrieved": [
+        "chk_2lde4gxl6cqme6cqzee",
+        "chk_jjlz2tnklzme6cqz9j",
+        "chk_qbhfuwx63cmme6cqz7j",
+        "chk_ab2hfkyas5hme6cqz92",
+        "chk_85rh7ewr9zgme6cqze1"
+      ]
+    }
+  ]
+}

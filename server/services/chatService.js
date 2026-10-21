@@ -165,11 +165,13 @@ class ChatService {
    * Honors settings.maxRetrievalResults and settings.similarityThreshold.
    * @param {number[]} [options.questionVector] pre-computed question embedding
    * @param {Array} [options.history] recent conversation, for the decomposition
+   * @param {number} [options.threshold] override the similarity threshold
    */
   async findRelevantSources(question, documentIds, options = {}) {
     const settings = safeSettings();
     const topK = clampInt(options.topK ?? settings.maxRetrievalResults ?? 5, MIN_TOP_K, MAX_TOP_K);
-    const threshold = clampFloat(settings.similarityThreshold ?? 0, 0, 1);
+    const threshold = clampFloat(
+      options.threshold ?? settings.similarityThreshold ?? 0, 0, 1);
 
     try {
       // Load chunks for the given documents in ONE query (no N+1 loop)
