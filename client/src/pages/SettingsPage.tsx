@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Save, Brain, Database, Sliders, Shield, ShieldCheck, Split, Files, Download, Upload, Globe, Palette, FileText, Search, Settings2, CircleCheck, Loader2, RefreshCw, Info, Zap } from "lucide-react"
+import { Save, Brain, Database, Sliders, Shield, ShieldCheck, Split, Files, Download, Upload, Globe, Palette, FileText, Search, Settings2, CircleCheck, Loader2, RefreshCw, Info, Zap, Trash2, ExternalLink, ListOrdered } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -16,7 +16,7 @@ import { AddModelDialog } from "@/components/settings/AddModelDialog"
 import { AiModelsSection } from "@/components/settings/AiModelsSection"
 import { DocumentManager } from "@/components/documents/DocumentManager"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { getSettings, updateSettings, updateSetting as updateSettingOnServer, getAvailableModels, getModelStatus, removeModelFromLibrary, type ModelEntry, type SettingsPayload, type ModelStatus, type CustomProvider } from "@/api/settings"
+import { getSettings, updateSettings, updateSetting as updateSettingOnServer, getAvailableModels, getModelStatus, removeModelFromLibrary, testWebSearch, clearWebSearchApiKey, testRerank, type ModelEntry, type SettingsPayload, type ModelStatus, type CustomProvider, type WebSearchTestResult, type RerankTestResult } from "@/api/settings"
 import { useToast } from "@/hooks/useToast"
 import { useTranslation } from "react-i18next"
 import { useSearchParams } from "react-router-dom"
@@ -50,10 +50,28 @@ interface Settings {
   queryDecomposition: boolean
   contextExpansion: boolean
   contextExpansionWindow: number
+  /** Light Persian stemming in the BM25 keyword search (کتاب ↔ کتاب‌ها). */
+  bm25Stemming: boolean
+  /** LLM-written context prepended to each chunk before embedding (ingestion). */
+  contextualEnrichment: boolean
   customProviders: CustomProvider[]
   activeCustomProviderId: string
   proxyEnabled: boolean
   proxyUrl: string
+  /** Read-only: the proxy the server really uses, and where it comes from. */
+  proxyEffective?: { enabled: boolean; url: string; source: "setting" | "env" | "off" | "none" }
+  /** Web search: live results for questions the documents cannot answer. */
+  webSearchProvider: "tavily" | "langsearch" | "brave" | "searxng" | "duckduckgo" | "bing" | "googlenews" | "none"
+  /** Read-only: the key itself never comes back from the server. */
+  webSearchApiKeySet?: boolean
+  webSearchSearxngUrl: string
+  webSearchMaxResults: number
+  /** Cross-encoder reranker: the top of the hybrid ranking is re-scored. */
+  rerankEnabled: boolean
+  rerankUrl: string
+  rerankModel: string
+  rerankCandidates: number
+  rerankMinScore: number
   storageLocation: string
   systemPrompt: string
   systemPromptRag: string
@@ -85,9 +103,19 @@ const FIELD_LABELS: Partial<Record<keyof Settings, string>> = {
   queryDecomposition: 'settings.queryDecomposition',
   contextExpansion: 'settings.contextExpansion',
   contextExpansionWindow: 'settings.contextExpansionWindowLabel',
+  bm25Stemming: 'settings.bm25Stemming',
+  contextualEnrichment: 'settings.contextualEnrichment',
   activeCustomProviderId: 'settings.customProviderActive',
   proxyEnabled: 'settings.proxyTitle',
   proxyUrl: 'settings.proxyUrl',
+  webSearchProvider: 'settings.webSearchProvider',
+  webSearchSearxngUrl: 'settings.webSearchSearxngUrl',
+  webSearchMaxResults: 'settings.webSearchMaxResults',
+  rerankEnabled: 'settings.rerank',
+  rerankUrl: 'settings.rerankUrl',
+  rerankModel: 'settings.rerankModel',
+  rerankCandidates: 'settings.rerankCandidates',
+  rerankMinScore: 'settings.rerankMinScore',
   storageLocation: 'settings.storageLocation',
   systemPrompt: 'settings.systemPrompt',
   systemPromptRag: 'settings.systemPromptRag',
@@ -118,6 +146,13 @@ export function SettingsPage() {
   const [addModelOpen, setAddModelOpen] = useState(false)
   const [removingModel, setRemovingModel] = useState<ModelEntry | null>(null)
   const importInputRef = useRef<HTMLInputElement>(null)
+  // The web-search key never comes back from the server: the field starts
+  // empty and only a typed value is sent.
+  const [webSearchKeyInput, setWebSearchKeyInput] = useState("")
+  const [webSearchTesting, setWebSearchTesting] = useState(false)
+  const [webSearchTestResult, setWebSearchTestResult] = useState<WebSearchTestResult | null>(null)
+  const [rerankTesting, setRerankTesting] = useState(false)
+  const [rerankTestResult, setRerankTestResult] = useState<RerankTestResult | null>(null)
 
   useEffect(() => {
     loadSettings()
@@ -157,7 +192,9 @@ export function SettingsPage() {
     }
   }
 
-  const dirty = !!settings && !!savedSnapshot && JSON.stringify(settings) !== savedSnapshot
+  // A typed-but-unsaved web-search key counts as a change too.
+  const dirty = !!settings && !!savedSnapshot
+    && (JSON.stringify(settings) !== savedSnapshot || !!webSearchKeyInput.trim())
 
   const changedKeys = useMemo<(keyof Settings)[]>(() => {
     if (!settings || !savedSnapshot) return []
@@ -171,6 +208,7 @@ export function SettingsPage() {
   const revertChanges = () => {
     if (!savedSnapshot) return
     setSettings(JSON.parse(savedSnapshot) as Settings)
+    setWebSearchKeyInput("")
   }
 
   // Warn before losing unsaved edits on reload/close
@@ -199,8 +237,19 @@ export function SettingsPage() {
       // general settings (their keys stay on the server).
       const payload: SettingsPayload = { ...settings }
       delete (payload as { customProviders?: unknown }).customProviders
+      // A read-only flag of the public settings, not a setting.
+      delete (payload as { webSearchApiKeySet?: unknown }).webSearchApiKeySet
+      // Only a key the user has just typed is sent: an empty field must not
+      // wipe the stored one.
+      const typedKey = webSearchKeyInput.trim()
+      if (typedKey) payload.webSearchApiKey = typedKey
       await updateSettings(payload)
-      setSavedSnapshot(JSON.stringify(settings))
+      const nextSettings = typedKey ? { ...settings, webSearchApiKeySet: true } : settings
+      setSavedSnapshot(JSON.stringify(nextSettings))
+      if (typedKey) setWebSearchKeyInput("")
+      // Re-read: the server computes a few fields (the effective proxy, the
+      // key-is-set flag) that the form must show as they really are.
+      await loadSettings()
       toast({
         title: t('common.success'),
         description: t('settings.settingsSaved'),
@@ -288,6 +337,66 @@ export function SettingsPage() {
     }
   }
 
+  /** One real web search, so the connection can be proven before a chat uses it. */
+  const handleTestWebSearch = async () => {
+    if (!settings) return
+    setWebSearchTesting(true)
+    setWebSearchTestResult(null)
+    try {
+      const result = await testWebSearch({
+        provider: settings.webSearchProvider,
+        // The key of the field, or the one already stored on the server.
+        apiKey: webSearchKeyInput.trim() || undefined,
+        searxngUrl: settings.webSearchSearxngUrl,
+        maxResults: settings.webSearchMaxResults,
+      })
+      setWebSearchTestResult(result)
+    } finally {
+      setWebSearchTesting(false)
+    }
+  }
+
+  /** Forget the stored key (it is never sent back to the browser). */
+  const handleTestRerank = async () => {
+    if (!settings) return
+    setRerankTesting(true)
+    setRerankTestResult(null)
+    try {
+      const result = await testRerank({
+        url: settings.rerankUrl,
+        model: settings.rerankModel,
+      })
+      setRerankTestResult(result)
+    } finally {
+      setRerankTesting(false)
+    }
+  }
+
+  const handleClearWebSearchKey = async () => {
+    const result = await clearWebSearchApiKey()
+    if (!result.success) {
+      toast({
+        title: t('common.error'),
+        description: result.message || t('settings.failedToSaveSettings'),
+        variant: 'destructive',
+      })
+      return
+    }
+    setWebSearchKeyInput("")
+    setSettings((prev) => (prev ? { ...prev, webSearchApiKeySet: false } : prev))
+    setSavedSnapshot((prev) => {
+      if (!prev) return prev
+      try {
+        const parsed = JSON.parse(prev) as Settings
+        parsed.webSearchApiKeySet = false
+        return JSON.stringify(parsed)
+      } catch {
+        return prev
+      }
+    })
+    toast({ title: t('common.success'), description: t('settings.webSearchKeyCleared') })
+  }
+
   // The library holds the GGUF files the user added; Ollama contributes its own models.
   const libraryModels = useMemo(
     () => availableModels.filter((m) => m.provider === "local"),
@@ -298,6 +407,18 @@ export function SettingsPage() {
     [availableModels]
   )
   const modelDefaultsOn = !!settings?.useModelDefaults
+  // Web search: the key field only matters for the services that use one.
+  const webSearchProvider = settings?.webSearchProvider ?? 'tavily'
+  const webSearchNeedsKey = ['tavily', 'brave', 'langsearch'].includes(webSearchProvider)
+  // Tavily's key is optional (keyless mode); the other two cannot run without one.
+  const webSearchKeyMissing = ['brave', 'langsearch'].includes(webSearchProvider)
+    && !settings?.webSearchApiKeySet
+    && !webSearchKeyInput.trim()
+  const webSearchKeyPage = webSearchProvider === 'brave'
+    ? 'https://api-dashboard.search.brave.com/register'
+    : webSearchProvider === 'langsearch'
+      ? 'https://langsearch.com/dashboard'
+      : ''
 
   const handleModelAdded = (model: ModelEntry) => {
     toast({
@@ -903,6 +1024,20 @@ export function SettingsPage() {
                 </div>
               </div>
 
+              <div className="flex items-center justify-between pt-2">
+                <div className="space-y-0.5">
+                  <Label htmlFor="setting-contextualEnrichment">{t('settings.contextualEnrichment')}</Label>
+                  <p className="text-xs text-muted-foreground">
+                    {t('settings.contextualEnrichmentDescription')}
+                  </p>
+                </div>
+                <Switch
+                  id="setting-contextualEnrichment"
+                  checked={settings.contextualEnrichment}
+                  onCheckedChange={(checked) => updateSetting("contextualEnrichment", checked)}
+                />
+              </div>
+
               <div className="space-y-2">
                 <Label htmlFor="storageLocation">{t('settings.storageLocation')}</Label>
                 <Input
@@ -1028,6 +1163,394 @@ export function SettingsPage() {
                   </p>
                 </div>
               </div>
+
+              <div className="flex items-center justify-between pt-2">
+                <div className="space-y-0.5">
+                  <Label htmlFor="setting-bm25Stemming">{t('settings.bm25Stemming')}</Label>
+                  <p className="text-xs text-muted-foreground">
+                    {t('settings.bm25StemmingDescription')}
+                  </p>
+                </div>
+                <Switch
+                  id="setting-bm25Stemming"
+                  checked={settings.bm25Stemming}
+                  onCheckedChange={(checked) => updateSetting("bm25Stemming", checked)}
+                />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="bg-card border border-border rounded-lg">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
+                  <Search className="h-4 w-4 text-primary" />
+                </div>
+                {t('settings.webSearch')}
+              </CardTitle>
+              <CardDescription>{t('settings.webSearchDescription')}</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="setting-webSearchProvider">{t('settings.webSearchProvider')}</Label>
+                  <Select
+                    value={webSearchProvider}
+                    onValueChange={(value) => {
+                      // The result of the previous provider says nothing about the new one.
+                      setWebSearchTestResult(null)
+                      updateSetting('webSearchProvider', value as Settings['webSearchProvider'])
+                    }}
+                  >
+                    <SelectTrigger id="setting-webSearchProvider" aria-label={t('settings.webSearchProvider')}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="tavily">{t('settings.webSearchProviderTavily')}</SelectItem>
+                      <SelectItem value="langsearch">{t('settings.webSearchProviderLangsearch')}</SelectItem>
+                      <SelectItem value="brave">{t('settings.webSearchProviderBrave')}</SelectItem>
+                      <SelectItem value="searxng">{t('settings.webSearchProviderSearxng')}</SelectItem>
+                      <SelectItem value="duckduckgo">{t('settings.webSearchProviderDdg')}</SelectItem>
+                      <SelectItem value="bing">{t('settings.webSearchProviderBing')}</SelectItem>
+                      <SelectItem value="googlenews">{t('settings.webSearchProviderGoogleNews')}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">{t('settings.webSearchProviderHint')}</p>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <Label htmlFor="setting-webSearchMaxResults">{t('settings.webSearchMaxResults')}</Label>
+                    <Input
+                      id="setting-webSearchMaxResults"
+                      type="number"
+                      inputMode="numeric"
+                      value={settings.webSearchMaxResults}
+                      max={10}
+                      min={1}
+                      step={1}
+                      onChange={(event) => {
+                        const parsed = event.target.value === "" ? 0 : Number(event.target.value)
+                        if (!Number.isNaN(parsed)) updateSetting("webSearchMaxResults", Math.min(10, parsed))
+                      }}
+                      onBlur={() => {
+                        const current = settings.webSearchMaxResults
+                        if (typeof current !== "number" || current < 1) updateSetting("webSearchMaxResults", 1)
+                      }}
+                      className="h-8 w-24 text-end tabular-nums"
+                    />
+                  </div>
+                  <Slider
+                    value={[Math.min(10, Math.max(1, settings.webSearchMaxResults || 1))]}
+                    onValueChange={([value]) => updateSetting("webSearchMaxResults", value)}
+                    max={10}
+                    min={1}
+                    step={1}
+                    className="w-full"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {t('settings.webSearchMaxResultsDescription')}
+                  </p>
+                </div>
+              </div>
+
+              {webSearchNeedsKey && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <Label htmlFor="setting-webSearchApiKey">{t('settings.webSearchApiKey')}</Label>
+                    <span className="flex items-center gap-2">
+                      {webSearchKeyPage && (
+                        <a
+                          href={webSearchKeyPage}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                          {t('settings.webSearchGetKey')}
+                        </a>
+                      )}
+                      {settings.webSearchApiKeySet && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void handleClearWebSearchKey()}
+                          className="h-7 gap-1.5 text-xs text-destructive hover:text-destructive"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          {t('settings.webSearchClearKey')}
+                        </Button>
+                      )}
+                    </span>
+                  </div>
+                  <Input
+                    id="setting-webSearchApiKey"
+                    type="password"
+                    autoComplete="off"
+                    dir="ltr"
+                    placeholder={settings.webSearchApiKeySet
+                      ? t('settings.webSearchApiKeyStored')
+                      : (webSearchProvider === 'tavily'
+                        ? t('settings.webSearchApiKeyPlaceholder')
+                        : t('settings.webSearchApiKeyPlaceholderRequired'))}
+                    value={webSearchKeyInput}
+                    onChange={(event) => setWebSearchKeyInput(event.target.value)}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {webSearchProvider === 'langsearch'
+                      ? t('settings.webSearchApiKeyHintLangsearch')
+                      : t('settings.webSearchApiKeyHint')}
+                  </p>
+                </div>
+              )}
+
+              {webSearchProvider === 'searxng' && (
+                <div className="space-y-2">
+                  <Label htmlFor="setting-webSearchSearxngUrl">{t('settings.webSearchSearxngUrl')}</Label>
+                  <Input
+                    id="setting-webSearchSearxngUrl"
+                    dir="ltr"
+                    placeholder="http://127.0.0.1:8081"
+                    value={settings.webSearchSearxngUrl}
+                    onChange={(event) => updateSetting("webSearchSearxngUrl", event.target.value)}
+                  />
+                  <p className="text-xs text-muted-foreground">{t('settings.webSearchSearxngHint')}</p>
+                </div>
+              )}
+
+              <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                {settings.proxyEffective?.enabled ? (
+                  <>
+                    {t('settings.webSearchViaProxy', { url: settings.proxyEffective.url })}
+                    {settings.proxyEffective.source === 'env' && ` — ${t('settings.webSearchProxyFromEnv')}`}
+                  </>
+                ) : (
+                  t('settings.webSearchDirect')
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleTestWebSearch()}
+                  disabled={webSearchTesting || webSearchKeyMissing}
+                  className="gap-1.5"
+                >
+                  {webSearchTesting
+                    ? <Loader2 className="h-4 w-4 animate-spin" />
+                    : <Search className="h-4 w-4" />}
+                  {t('settings.webSearchTest')}
+                </Button>
+                <span className="text-xs text-muted-foreground">
+                  {webSearchKeyMissing ? t('settings.webSearchKeyRequired') : t('settings.webSearchTestHint')}
+                </span>
+              </div>
+
+              {webSearchTestResult && (
+                <div
+                  className={`rounded-lg border p-3 text-sm ${
+                    webSearchTestResult.success
+                      ? 'border-emerald-500/40 bg-emerald-500/5'
+                      : 'border-destructive/40 bg-destructive/5'
+                  }`}
+                >
+                  {webSearchTestResult.success ? (
+                    <>
+                      <p className="font-medium text-foreground">
+                        {t('settings.webSearchTestOk', {
+                          count: webSearchTestResult.results?.length ?? 0,
+                          ms: webSearchTestResult.ms ?? 0,
+                        })}
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {webSearchTestResult.viaProxy
+                          ? t('settings.webSearchViaProxy', { url: webSearchTestResult.viaProxy })
+                          : t('settings.webSearchDirect')}
+                        {webSearchTestResult.fallback && ` — ${t('settings.webSearchFallback')}`}
+                      </p>
+                      {!!webSearchTestResult.results?.length ? (
+                        <ul className="mt-2 space-y-1">
+                          {webSearchTestResult.results.slice(0, 5).map((result) => (
+                            <li key={result.url} className="truncate text-xs">
+                              <a
+                                href={result.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-primary hover:underline"
+                                title={result.url}
+                              >
+                                {result.title}
+                              </a>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="mt-1 text-xs text-muted-foreground">{t('settings.webSearchTestEmpty')}</p>
+                      )}
+                    </>
+                  ) : (
+                    <p className="text-destructive">
+                      {t('settings.webSearchTestFailed', { message: webSearchTestResult.message ?? '' })}
+                    </p>
+                  )}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card className="bg-card border border-border rounded-lg">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
+                  <ListOrdered className="h-4 w-4 text-primary" />
+                </div>
+                {t('settings.rerank')}
+              </CardTitle>
+              <CardDescription>{t('settings.rerankDescription')}</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex items-center justify-between">
+                <Label htmlFor="setting-rerankEnabled">{t('settings.rerankEnabled')}</Label>
+                <Switch
+                  id="setting-rerankEnabled"
+                  checked={settings.rerankEnabled}
+                  onCheckedChange={(checked) => updateSetting("rerankEnabled", checked)}
+                />
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="setting-rerankUrl">{t('settings.rerankUrl')}</Label>
+                  <Input
+                    id="setting-rerankUrl"
+                    dir="ltr"
+                    placeholder="http://127.0.0.1:8081"
+                    value={settings.rerankUrl}
+                    onChange={(event) => updateSetting("rerankUrl", event.target.value)}
+                  />
+                  <p className="text-xs text-muted-foreground">{t('settings.rerankUrlHint')}</p>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="setting-rerankModel">{t('settings.rerankModel')}</Label>
+                  <Input
+                    id="setting-rerankModel"
+                    dir="ltr"
+                    placeholder="bge-reranker-v2-m3"
+                    value={settings.rerankModel}
+                    onChange={(event) => updateSetting("rerankModel", event.target.value)}
+                  />
+                  <p className="text-xs text-muted-foreground">{t('settings.rerankModelHint')}</p>
+                </div>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <Label htmlFor="setting-rerankCandidates">{t('settings.rerankCandidates')}</Label>
+                    <Input
+                      id="setting-rerankCandidates"
+                      type="number"
+                      inputMode="numeric"
+                      value={settings.rerankCandidates}
+                      max={50}
+                      min={2}
+                      step={1}
+                      onChange={(event) => {
+                        const parsed = event.target.value === "" ? 2 : Number(event.target.value)
+                        if (!Number.isNaN(parsed)) updateSetting("rerankCandidates", Math.min(50, Math.max(2, parsed)))
+                      }}
+                      className="h-8 w-24 text-end tabular-nums"
+                    />
+                  </div>
+                  <Slider
+                    value={[Math.min(50, Math.max(2, settings.rerankCandidates || 20))]}
+                    onValueChange={([value]) => updateSetting("rerankCandidates", value)}
+                    max={50}
+                    min={2}
+                    step={1}
+                    className="w-full"
+                  />
+                  <p className="text-xs text-muted-foreground">{t('settings.rerankCandidatesDescription')}</p>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <Label htmlFor="setting-rerankMinScore">{t('settings.rerankMinScore')}</Label>
+                    <Input
+                      id="setting-rerankMinScore"
+                      type="number"
+                      inputMode="decimal"
+                      value={settings.rerankMinScore}
+                      max={1}
+                      min={0}
+                      step={0.05}
+                      onChange={(event) => {
+                        const parsed = event.target.value === "" ? 0 : Number(event.target.value)
+                        if (!Number.isNaN(parsed)) updateSetting("rerankMinScore", Math.min(1, Math.max(0, parsed)))
+                      }}
+                      className="h-8 w-24 text-end tabular-nums"
+                    />
+                  </div>
+                  <p className="text-xs text-muted-foreground">{t('settings.rerankMinScoreDescription')}</p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleTestRerank()}
+                  disabled={rerankTesting}
+                  className="gap-1.5"
+                >
+                  {rerankTesting
+                    ? <Loader2 className="h-4 w-4 animate-spin" />
+                    : <ListOrdered className="h-4 w-4" />}
+                  {t('settings.rerankTest')}
+                </Button>
+                <span className="text-xs text-muted-foreground">{t('settings.rerankTestHint')}</span>
+              </div>
+
+              {rerankTestResult && (
+                <div
+                  className={`rounded-lg border p-3 text-sm ${
+                    rerankTestResult.success
+                      ? 'border-emerald-500/40 bg-emerald-500/5'
+                      : 'border-destructive/40 bg-destructive/5'
+                  }`}
+                >
+                  {rerankTestResult.success ? (
+                    <>
+                      <p className="font-medium text-foreground">
+                        {t('settings.rerankTestOk', { ms: rerankTestResult.ms ?? 0 })}
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {rerankTestResult.bestIndex === 0
+                          ? t('settings.rerankTestRelevantFirst')
+                          : t('settings.rerankTestRelevantNotFirst')}
+                      </p>
+                      {!!rerankTestResult.results?.length ? (
+                        <ul className="mt-2 space-y-1">
+                          {rerankTestResult.results.map((result) => (
+                            <li key={result.index} className="truncate text-xs" dir="auto">
+                              {result.score.toFixed(3)} — {result.snippet}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </>
+                  ) : (
+                    <p className="text-destructive">
+                      {t('settings.rerankTestFailed', { message: rerankTestResult.message ?? '' })}
+                    </p>
+                  )}
+                </div>
+              )}
             </CardContent>
           </Card>
 

@@ -49,6 +49,12 @@ const questionsFile = option('--questions', GOLDEN_FILE);
 const expansionArg = option('--context-expansion', null);
 // 'on' | 'off' — overrides the query decomposition for this run
 const decompositionArg = option('--decomposition', null);
+// 'on' | 'off' — overrides the cross-encoder reranker for this run
+const rerankArg = option('--rerank', null);
+// 'on' | 'off' — overrides the light Persian stemming in BM25 for this run
+const stemmingArg = option('--stemming', null);
+// 'off' — force the JS dense scan instead of the sqlite-vec index (A/B)
+const vecArg = option('--vec', null);
 // filter by category: single-hop | multi-hop | comparative | negative
 const category = option('--category', null);
 // The generation is stochastic by default: a fixed temperature makes the
@@ -179,14 +185,30 @@ async function main() {
   if (decompositionArg !== null) {
     settings.queryDecomposition = decompositionArg === 'on' || decompositionArg === 'true';
   }
+  if (rerankArg !== null) {
+    settings.rerankEnabled = rerankArg === 'on' || rerankArg === 'true';
+  }
+  if (stemmingArg !== null) {
+    settings.bm25Stemming = stemmingArg === 'on' || stemmingArg === 'true';
+  }
   if (temperatureArg !== null) {
     settings.temperature = parseFloat(temperatureArg);
   }
 
-  console.log(`\nEval: ${questions.length} questions | top-k ${topK} | threshold ${threshold} | dense ${useDense ? 'on' : 'off'} | expansion ${settings.contextExpansion ? 'on' : 'off'} | decomposition ${settings.queryDecomposition ? 'on' : 'off'} | temperature ${settings.temperature}`);
+  // The vector index is filled before the measurement: the first --vec run of
+  // a corpus would otherwise pay (and measure) the one-time backfill.
+  const vecIndex = require('../db/vecIndex');
+  await vecIndex.ensureReady();
+  if (vecIndex.isAvailable() && vecArg !== 'off') {
+    await vecIndex.backfill();
+  }
+  const vecMode = vecArg === 'off' ? 'off' : (vecIndex.isAvailable() ? 'on' : 'n/a');
+
+  console.log(`\nEval: ${questions.length} questions | top-k ${topK} | threshold ${threshold} | dense ${useDense ? 'on' : 'off'} | expansion ${settings.contextExpansion ? 'on' : 'off'} | decomposition ${settings.queryDecomposition ? 'on' : 'off'} | rerank ${settings.rerankEnabled ? 'on' : 'off'} | stemming ${settings.bm25Stemming ? 'on' : 'off'} | vec ${vecMode} | temperature ${settings.temperature}`);
   if (!useDense) {
     // Without the embedding model the dense signal is simply missing.
-    const { EmbeddingService } = require('../services/embeddingService');
+    // (The module exports a singleton instance, not a class holder.)
+    const EmbeddingService = require('../services/embeddingService');
     EmbeddingService.embedTexts = async () => { throw new Error('dense disabled'); };
   }
   console.log('');
@@ -206,6 +228,7 @@ async function main() {
       const sources = await chatService.findRelevantSources(q.question, q.documentIds, {
         topK,
         threshold,
+        vec: vecArg === 'off' ? false : undefined,
       });
       retrieved = sources.map(s => s.id);
 
@@ -323,7 +346,7 @@ async function main() {
   const report = {
     generatedAt: new Date().toISOString(),
     questionsFile: path.relative(process.cwd(), questionsFile),
-    config: { topK, threshold, dense: useDense, full, contextExpansion: !!settings.contextExpansion, queryDecomposition: !!settings.queryDecomposition, concurrency, repeat },
+    config: { topK, threshold, dense: useDense, full, contextExpansion: !!settings.contextExpansion, queryDecomposition: !!settings.queryDecomposition, rerank: !!settings.rerankEnabled, stemming: !!settings.bm25Stemming, vec: vecArg !== 'off', concurrency, repeat },
     settings: {
       modelName: settings.modelName,
       llmProvider: settings.llmProvider,

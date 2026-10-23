@@ -7,6 +7,13 @@ const { getSettings } = require('../routes/settingsRoutes');
 const semanticCache = require('./semanticCache');
 const { verifyAnswer } = require('./answerVerifier');
 const { decomposeQuery } = require('./queryDecomposer');
+const webSearch = require('./webSearchService');
+const rerankService = require('./rerankService');
+const vecIndex = require('../db/vecIndex');
+const { stemToken, isSuffixParticle } = require('./faStemmer');
+
+/** How many web results are added to the context of one answer. */
+const WEB_SEARCH_MAX_RESULTS = 5;
 
 // Retrieval tuning constants
 const RRF_K = 60; // Reciprocal Rank Fusion constant
@@ -16,6 +23,9 @@ const MAX_HISTORY_MESSAGES = 6; // conversation turns passed to the LLM
 const MAX_CONTEXT_CHARS = 6000; // cap on context sent to the LLM
 const MIN_TOP_K = 1;
 const MAX_TOP_K = 20;
+// How deep the vec-index KNN goes per (query x document). RRF reads relative
+// ranks only, so 100 neighbours are more than the fusion can feel.
+const VEC_DENSE_DEPTH = parseInt(process.env.VEC_DENSE_DEPTH || '100', 10);
 
 class ChatService {
   constructor() {
@@ -28,8 +38,10 @@ class ChatService {
    * @param {string[]} documentIds scope of documents
    * @param {boolean} useRag whether to use retrieval augmentation
    * @param {Array<{type:string,content:string}>} history recent conversation (oldest first)
-   * @param {{onChunk?:(t:string)=>void, onReasoning?:(t:string)=>void, think?:boolean, cacheScope?:string}} opts
-   *        streaming + thinking controls, and the semantic-cache scope
+   * @param {{onChunk?:(t:string)=>void, onReasoning?:(t:string)=>void, think?:boolean, cacheScope?:string,
+   *          webSearch?:boolean}} opts
+   *        streaming + thinking controls, the semantic-cache scope and the
+   *        opt-in live web search (results join the document sources)
    */
   async generateResponse(question, documentIds, useRag = true, history = [], opts = {}) {
     const startTime = Date.now();
@@ -52,8 +64,15 @@ class ChatService {
       let cached = false;
       let verification = null;
       let displaySources = [];
+      // Reported to the client so that a failed search is not a silent no-op.
+      const webSearchInfo = opts.webSearch
+        ? { requested: true, results: 0, failed: !webSearch.isAvailable() }
+        : null;
 
-      if (useRag) {
+      // The live web results need the same pipeline as RAG (sources -> prompt ->
+      // citations), so turning the web search on also works with the document
+      // retrieval turned off.
+      if (useRag || opts.webSearch) {
         // The question is embedded once: the cache lookup and the dense
         // retrieval need the very same vector.
         let questionVector = null;
@@ -91,10 +110,45 @@ class ChatService {
         }
 
         // Find relevant document chunks (honors maxRetrievalResults/similarityThreshold)
-        sources = await this.findRelevantSources(q, documentIds, { questionVector, history });
+        sources = useRag
+          ? await this.findRelevantSources(q, documentIds, { questionVector, history })
+          : [];
 
-        // Generate AI response based on sources + conversation history
-        const result = await this.generateAIAnswerWithRAG(q, sources, history, opts);
+        // Live web search (opt-in). The results are appended to the document
+        // sources: the prompt, the citations and the groundedness check then
+        // treat them exactly like a retrieved chunk. A failure is not fatal —
+        // the answer is generated from the documents alone.
+        if (opts.webSearch && webSearch.isAvailable()) {
+          let hits = [];
+          try {
+            hits = await webSearch.searchWeb(q, { maxResults: WEB_SEARCH_MAX_RESULTS });
+          } catch (e) {
+            log.warn({ err: e.message }, 'Web search failed, answering from the documents only');
+            if (webSearchInfo) webSearchInfo.failed = true;
+          }
+          if (webSearchInfo) webSearchInfo.results = hits.length;
+          sources = sources.concat(hits.map((hit, index) => ({
+            // No document: the id is the url, which is what the citation shows.
+            id: `web:${hit.url}`,
+            documentId: null,
+            documentName: `وب: ${hit.title}`,
+            content: hit.snippet,
+            url: hit.url,
+            chunkIndex: index,
+            page: null,
+            relevance: hit.score,
+            sourceType: 'web',
+          })));
+        }
+
+        // Generate AI response based on sources + conversation history.
+        // With the web search on and nothing to ground on (no document chunk,
+        // no web result) the model still answers from its own knowledge: the
+        // canned "not in your documents" reply would make the toggle useless.
+        // Without the web search the answer stays document-only by design.
+        const result = sources.length === 0 && opts.webSearch
+          ? await this.generateAIAnswerWithoutRAG(q, history, opts)
+          : await this.generateAIAnswerWithRAG(q, sources, history, opts);
         answer = result.answer;
         reasoning = result.reasoning;
         fallback = result.fallback;
@@ -110,8 +164,12 @@ class ChatService {
           documentId: source.documentId,
           chunkIndex: source.chunkIndex,
           page: source.page ?? null, // page numbers are not extracted yet; null instead of undefined
-          chunk: source.content.substring(0, 200) + '...',
-          relevance: round2(source.relevance)
+          chunk: String(source.content || '').substring(0, 200) + '...',
+          relevance: round2(source.relevance),
+          // Web sources carry their url: the UI links to it instead of opening
+          // a document that does not exist.
+          type: source.sourceType || 'document',
+          url: source.url || undefined
         }));
 
         // Groundedness check: a second, independent pass that reads the
@@ -156,6 +214,8 @@ class ChatService {
         tokenCount,
         tokensPerSecond: speed,
         providerError,
+        // null when the web search was not requested.
+        webSearch: webSearchInfo,
       };
     } catch (error) {
       log.error({ err: error.message }, 'Error generating AI response');
@@ -179,8 +239,19 @@ class ChatService {
       options.threshold ?? settings.similarityThreshold ?? 0, 0, 1);
 
     try {
+      // The vec index serves the dense ranking when it has a table for the
+      // dimension of the question vector (the sub-queries share it). Then the
+      // embedding blobs are not even loaded — decoding every vector in JS was
+      // the old bottleneck. Otherwise everything is scanned in JS as before.
+      const vecActive = options.vec !== false && process.env.VEC_INDEX !== '0'
+        && Array.isArray(options.questionVector)
+        && vecIndex.isAvailable()
+        && await vecIndex.hasTable(options.questionVector.length);
+
       // Load chunks for the given documents in ONE query (no N+1 loop)
-      const chunks = await DocumentChunkRepo.listByDocumentIds(documentIds || []);
+      const chunks = await DocumentChunkRepo.listByDocumentIds(documentIds || [], {
+        includeEmbeddings: !vecActive,
+      });
 
       if (chunks.length === 0) {
         return [];
@@ -195,9 +266,18 @@ class ChatService {
 
       // Ensure all chunks have embeddings; batch-embed missing ones and persist
       if (vectors.some(Boolean)) {
-        const missing = chunks
-          .map((c, idx) => ({ idx, c }))
-          .filter(({ c }) => !Array.isArray(c.embedding));
+        // With the vec index active the blobs were not loaded: the database
+        // itself says which chunks still lack a vector.
+        let missing;
+        if (vecActive) {
+          const rows = await DocumentChunkRepo.listIdsWithoutEmbedding(documentIds || []);
+          const byId = new Map(chunks.map((c, idx) => [c.id, { c, idx }]));
+          missing = rows.map(({ id }) => byId.get(id)).filter(Boolean);
+        } else {
+          missing = chunks
+            .map((c, idx) => ({ idx, c }))
+            .filter(({ c }) => !Array.isArray(c.embedding));
+        }
         if (missing.length > 0) {
           try {
             const toEmbed = missing.map(({ c }) => c.content);
@@ -219,21 +299,49 @@ class ChatService {
         }
       }
 
+      // The dense neighbours of every query come from the vec index (one KNN
+      // per query x document, merged per query). A query whose KNN fails
+      // simply ranks by keywords — the JS fallback would need the blobs.
+      let knnResults = null;
+      if (vecActive) {
+        knnResults = await Promise.all(vectors.map(async (vector) => {
+          if (!Array.isArray(vector)) return undefined;
+          try {
+            const hits = await vecIndex.knnSearch(vector, documentIds || [], VEC_DENSE_DEPTH);
+            return hits ? new Map(hits.map((h) => [h.id, h.similarity])) : undefined;
+          } catch (e) {
+            log.warn({ err: e.message }, 'Vec index search failed, that query ranks by keywords only');
+            return undefined;
+          }
+        }));
+      }
+
       // One ranking per query: dense (only the chunks with a usable vector)
       // plus BM25, fused with RRF.
       const perQuery = queries.map((query, index) => {
         const vector = vectors[index];
         let denseRanked = [];
         if (vector) {
-          denseRanked = chunks
-            .filter(c => Array.isArray(c.embedding) && c.embedding.length === vector.length)
-            .map(c => ({ ...c, relevance: cosineSimilarity(vector, c.embedding) }))
-            .filter(c => Number.isFinite(c.relevance) && c.relevance >= threshold)
-            .sort((a, b) => b.relevance - a.relevance);
+          const knnMap = knnResults ? knnResults[index] : null;
+          if (knnMap instanceof Map) {
+            // The similarity comes from the cosine distance of the KNN.
+            denseRanked = chunks
+              .filter(c => knnMap.has(c.id))
+              .map(c => ({ ...c, relevance: knnMap.get(c.id) }))
+              .filter(c => Number.isFinite(c.relevance) && c.relevance >= threshold)
+              .sort((a, b) => b.relevance - a.relevance);
+          } else {
+            denseRanked = chunks
+              .filter(c => Array.isArray(c.embedding) && c.embedding.length === vector.length)
+              .map(c => ({ ...c, relevance: cosineSimilarity(vector, c.embedding) }))
+              .filter(c => Number.isFinite(c.relevance) && c.relevance >= threshold)
+              .sort((a, b) => b.relevance - a.relevance);
+          }
         }
 
-        // Keyword ranking (BM25 over the candidate chunks, no randomness)
-        const keywordRanked = keywordSearch(query, chunks);
+        // Keyword ranking (BM25 over the candidate chunks, no randomness).
+        // The light Persian stemmer runs on the query and the chunks alike.
+        const keywordRanked = keywordSearch(query, chunks, { stem: !!settings.bm25Stemming });
 
         let fused;
         if (denseRanked.length > 0 && keywordRanked.length > 0) {
@@ -249,7 +357,12 @@ class ChatService {
       // Several queries: fuse their rankings together
       const fused = perQuery.length === 1 ? perQuery[0].fused : mergeQueryRankings(perQuery);
 
-      const top = fused.slice(0, topK);
+      // Cross-encoder reranking: the top of the hybrid ranking is re-scored
+      // against the question by the reranker model (opt-in, failure-tolerant).
+      let top = fused.slice(0, topK);
+      if (settings.rerankEnabled && fused.length >= 2) {
+        top = await this.rerankSources(question, fused, topK, settings);
+      }
 
       // Context expansion: a chunk that ends in the middle of a sentence is
       // not enough to answer from. The neighbouring chunks of the same
@@ -282,6 +395,44 @@ class ChatService {
     } catch (error) {
       log.warn({ err: error.message }, 'Query decomposition failed, using the question as it is');
       return [question];
+    }
+  }
+
+  /**
+   * Re-score the top of the hybrid ranking with the cross-encoder reranker.
+   *
+   * The reranker decides the order of the sources and their displayed
+   * relevance (its score, 0..1). Chunks below rerankMinScore are dropped —
+   * with the default 0 that never happens, so the source count stays at
+   * top-K. A failing reranker is not an error: the RRF order stays.
+   * @param {string} question the question as the user asked it
+   * @param {Array<object>} fused the RRF-fused ranking (best first)
+   * @param {number} topK how many sources are needed
+   * @param {object} settings the live settings
+   * @returns {Promise<Array<object>>} the reranked (or unchanged) top-K
+   */
+  async rerankSources(question, fused, topK, settings) {
+    const candidates = clampInt(settings.rerankCandidates ?? 20, Math.max(2, topK), 50);
+    const pool = fused.slice(0, candidates);
+    if (pool.length < 2) return fused.slice(0, topK);
+
+    try {
+      // The chunk content is what the cross-encoder judges; the neighbour
+      // expansion happens later, on the winners only.
+      const documents = pool.map(c => String(c.content || ''));
+      const scored = await rerankService.rerank(question, documents, { topN: topK });
+      const minScore = clampFloat(settings.rerankMinScore ?? 0, 0, 1);
+      const reranked = scored
+        .filter(s => s.score >= minScore)
+        .map(s => ({ ...pool[s.index], relevance: round4(s.score), rerankScore: round4(s.score) }))
+        .filter(c => !!c.id)
+        .slice(0, topK);
+      if (reranked.length === 0) return fused.slice(0, topK);
+      log.info({ pool: pool.length, reranked: reranked.length }, 'Reranking done');
+      return reranked;
+    } catch (error) {
+      log.warn({ err: error.message }, 'Reranking failed, the hybrid ranking stays');
+      return fused.slice(0, topK);
     }
   }
 
@@ -555,13 +706,22 @@ function buildRagPrompt(question, sources, history) {
 - منابع مورد استفاده را با نشانه‌هایی مثل [منبع ۱]، [منبع ۲] ارجاع دهید.`;
   const historyText = formatHistory(history);
   // The expanded content (the chunk with its neighbours) is used when the
-  // context expansion is on; the chunk itself otherwise.
+  // context expansion is on; the chunk itself otherwise. A web result carries
+  // its url next to the title so the model can cite the page.
   const contextText = truncateContext(
-    sources.map((s, i) => `[Source ${i + 1} — ${s.documentName}]\n${s.expandedContent || s.content}`).join('\\n\\n')
+    sources.map((s, i) => {
+      const url = s.url ? ` (${s.url})` : '';
+      return `[Source ${i + 1} — ${s.documentName}]${url}\n${s.expandedContent || s.content}`;
+    }).join('\n\n')
   );
+  // Said only when the context really holds live results: a web page can be
+  // newer than the documents, and the model has to attribute it.
+  const webNote = sources.some(s => s.sourceType === 'web')
+    ? '\nSome sources were fetched live from the web: they may be newer than the documents. Cite them by url.\n'
+    : '';
 
   return `${systemPrompt}
-${historyText ? `\\nConversation history (for follow-up context only, not as factual source):\\n${historyText}\\n` : ''}
+${webNote}${historyText ? `\nConversation history (for follow-up context only, not as factual source):\n${historyText}\n` : ''}
 Context:
 ${contextText}
 
@@ -657,13 +817,13 @@ function buildDegradedRagAnswer(question, sources, error) {
  * @param {Array<object>} chunks candidate chunks; the corpus is the chunk set
  * @returns {Array<object>} matching chunks, `relevance` normalized to 0..1
  */
-function keywordSearch(question, chunks) {
-  const qTerms = [...new Set(tokenize(question))];
+function keywordSearch(question, chunks, options = {}) {
+  const qTerms = [...new Set(tokenize(question, options))];
   if (qTerms.length === 0 || !Array.isArray(chunks) || chunks.length === 0) return [];
 
   // One pass over the corpus: term frequencies and token count per chunk.
   const stats = chunks.map(chunk => {
-    const terms = tokenize(chunk.content);
+    const terms = tokenize(chunk.content, options);
     const tf = new Map();
     for (const t of terms) tf.set(t, (tf.get(t) || 0) + 1);
     return { chunk, tf, len: terms.length };
@@ -836,12 +996,18 @@ const CHAR_FOLD = new Map([
   ['ـ', ''], // TATWEEL          -> removed
 ]);
 
-/** Unicode-aware tokenizer: keeps Persian/Arabic/Latin tokens, drops 1-char noise. */
-function tokenize(text) {
+/** Unicode-aware tokenizer: keeps Persian/Arabic/Latin tokens, drops 1-char noise.
+ * With `stem` on, the Persian light stemmer conflates the word forms of the
+ * query and the chunks (کتاب / کتاب‌ها / کتابها → کتاب). */
+function tokenize(text, options = {}) {
   if (!text) return [];
   const matches = foldText(text).toLowerCase().match(/[\p{L}\p{N}]+/gu);
   if (!matches) return [];
-  return matches.filter(t => t.length > 1);
+  const tokens = matches.filter(t => t.length > 1);
+  if (!options.stem) return tokens;
+  return tokens
+    .filter(t => !isSuffixParticle(t))
+    .map(t => stemToken(t));
 }
 
 /** Fold Arabic-Indic digits to ASCII and unify Arabic/Persian letter forms. */

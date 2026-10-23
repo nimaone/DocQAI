@@ -42,6 +42,15 @@ export interface SettingsPayload {
   customApiKey?: string
   customModelName?: string
   activeCustomProviderId?: string
+  webSearchProvider?: "tavily" | "langsearch" | "brave" | "searxng" | "duckduckgo" | "bing" | "googlenews" | "none"
+  webSearchApiKey?: string
+  webSearchSearxngUrl?: string
+  webSearchMaxResults?: number
+  rerankEnabled?: boolean
+  rerankUrl?: string
+  rerankModel?: string
+  rerankCandidates?: number
+  rerankMinScore?: number
   contextExpansion?: boolean
   contextExpansionWindow?: number
   storageLocation?: string
@@ -438,6 +447,93 @@ export const testProxySettings = async (url?: string): Promise<{
 }> => {
   try {
     const response = await api.post('/settings/test-proxy', { url })
+    return response.data
+  } catch (error: unknown) {
+    const data = (error as { response?: { data?: { message?: string } } })?.response?.data
+    return { success: false, message: data?.message || (error instanceof Error ? error.message : String(error)) }
+  }
+}
+
+/** One result of the Test button of the web-search settings. */
+export interface WebSearchTestResult {
+  success: boolean
+  provider?: string
+  requestedProvider?: string
+  /** True when the chosen provider was unreachable and the keyless fallback answered. */
+  fallback?: boolean
+  query?: string
+  /** The proxy the request went through, or null for a direct request. */
+  viaProxy?: string | null
+  ms?: number
+  results?: { title: string; url: string; snippet: string }[]
+  message?: string
+}
+
+/**
+ * Run one real web search with the stored configuration, or with the values the
+ * user has just typed (so the settings can be proven before they are saved).
+ */
+export const testWebSearch = async (payload?: {
+  provider?: string
+  apiKey?: string
+  searxngUrl?: string
+  maxResults?: number
+  query?: string
+}): Promise<WebSearchTestResult> => {
+  try {
+    const response = await api.post('/settings/web-search/test', payload || {})
+    return response.data
+  } catch (error: unknown) {
+    const data = (error as { response?: { data?: { message?: string } } })?.response?.data
+    const raw = error instanceof Error ? error.message : String(error)
+    // "Network Error" here means the browser could not reach this app's own API,
+    // which is a different problem from the search service being blocked.
+    const message = data?.message || (raw === 'Network Error'
+      ? 'The app could not reach its own API (Network Error). Is the backend still running?'
+      : raw)
+    return { success: false, message }
+  }
+}
+
+/** One result of the Test button of the reranker settings. */
+export interface RerankTestResult {
+  success: boolean
+  query?: string
+  baseUrl?: string
+  model?: string
+  ms?: number
+  /** The document the reranker put first (0 = the relevant one). */
+  bestIndex?: number | null
+  results?: { index: number; score: number; snippet: string }[]
+  message?: string
+}
+
+/**
+ * Score one canned question against two documents with the reranker server —
+ * proves the endpoint answers AND that the relevant document wins.
+ */
+export const testRerank = async (payload?: {
+  url?: string
+  model?: string
+  query?: string
+}): Promise<RerankTestResult> => {
+  try {
+    const response = await api.post('/settings/rerank/test', payload || {})
+    return response.data
+  } catch (error: unknown) {
+    const data = (error as { response?: { data?: { message?: string } } })?.response?.data
+    const raw = error instanceof Error ? error.message : String(error)
+    const message = data?.message || (raw === 'Network Error'
+      ? 'The app could not reach its own API (Network Error). Is the backend still running?'
+      : raw)
+    return { success: false, message }
+  }
+}
+
+/** Forget the stored web-search key: the browser never receives it back. */
+export const clearWebSearchApiKey = async (): Promise<{ success: boolean; message?: string }> => {
+  try {
+    const response = await api.put('/settings', { settings: {}, clearWebSearchApiKey: true })
     return response.data
   } catch (error: unknown) {
     const data = (error as { response?: { data?: { message?: string } } })?.response?.data
