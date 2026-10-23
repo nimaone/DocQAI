@@ -583,11 +583,12 @@ async function runPipeline(documentId) {
   if (!document) throw new Error('Document not found');
   let chunkSize = 1000;
   let chunkOverlap = 200;
+  let appSettings = null;
   try {
     const settingsMod = require('../routes/settingsRoutes');
-    const s = settingsMod.getSettings ? settingsMod.getSettings() : null;
-    if (s && Number.isInteger(s.chunkSize)) chunkSize = s.chunkSize;
-    if (s && Number.isInteger(s.chunkOverlap)) chunkOverlap = s.chunkOverlap;
+    appSettings = settingsMod.getSettings ? settingsMod.getSettings() : null;
+    if (appSettings && Number.isInteger(appSettings.chunkSize)) chunkSize = appSettings.chunkSize;
+    if (appSettings && Number.isInteger(appSettings.chunkOverlap)) chunkOverlap = appSettings.chunkOverlap;
   } catch (e) { /* defaults */ }
   const svc = new DocumentService();
   // The progress bar follows the real work (batches), not fixed steps.
@@ -604,8 +605,35 @@ async function runPipeline(documentId) {
     const chunks = svc.splitIntoChunks(text, { chunkSize, chunkOverlap });
     if (chunks.length === 0) throw new Error('The document produced no chunks');
 
-    // Embed the chunks in batches (one model call per batch).
-    const vectors = await EmbeddingService.embedTexts(chunks.map((c) => c.content), {
+    // Contextual enrichment (roadmap 1.4): a short LLM-written context is
+    // prepended to each chunk before embedding. The stored content, the BM25
+    // tokens and the citations keep the bare chunk; the context lives in
+    // metadata.context. A failing model embeds the chunks as they are.
+    let contexts = new Array(chunks.length).fill('');
+    if (appSettings && appSettings.contextualEnrichment) {
+      try {
+        const { enrichChunks } = require('./contextEnricher');
+        const { resolveProvider } = require('./chatService');
+        const { provider, model } = resolveProvider(appSettings);
+        contexts = await enrichChunks({
+          documentName: document.originalName || document.name,
+          chunks: chunks.map((c) => c.content),
+          provider,
+          model,
+          onProgress: (done, total) => {
+            // 30→35 while the contexts are written; the embeddings take 35→85.
+            setProgress(30 + Math.round((done / Math.max(1, total)) * 5));
+          },
+        });
+      } catch (e) {
+        log.warn({ err: e.message }, 'Contextual enrichment failed, embedding the bare chunks');
+      }
+    }
+
+    // Embed the chunks in batches (one model call per batch): the
+    // contextualized text (context + chunk) when a context exists.
+    const embedInputs = chunks.map((c, i) => (contexts[i] ? `${contexts[i]}\n\n${c.content}` : c.content));
+    const vectors = await EmbeddingService.embedTexts(embedInputs, {
       onProgress: (done, total) => {
         const ratio = total > 0 ? done / total : 1;
         void setProgress(35 + Math.round(ratio * 50));
@@ -618,7 +646,7 @@ async function runPipeline(documentId) {
       documentId: document.id,
       content: c.content,
       chunkIndex: c.chunkIndex,
-      metadata: c.metadata,
+      metadata: contexts[i] ? { ...(c.metadata || {}), context: contexts[i] } : c.metadata,
       embedding: vectors[i],
     })));
     await setProgress(95);
