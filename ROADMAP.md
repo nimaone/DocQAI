@@ -89,9 +89,9 @@
 | 1.1 | **BM25 واقعی** به‌جای TF-overlap | localGPT2 #8 | recall@5 در golden set بهتر از نسخهٔ قبلی | 🅰️ | ✅ |
 | 1.2 | **Query Decomposition** (زیرپرسش + RRF) | localGPT2 #4 | recall@5 برای پرسش‌های چندبخشی ≥ ۱۰٪ بهتر؛ latency افزایش < ۲ برابر | 🅱️ | ✅ |
 | 1.3 | **Context Expansion** (چانک‌های مجاور `chunkIndex±1`) | localGPT2 #5 | groundedness/answer_fidelity بهتر؛ توکن context < ۱٫۵× | 🅰️ | 🟡 اندازه‌گیری اولیه تفاوتی نشان نداد (۷۴٫۱٪ در برابر ۷۹٫۶٪ — در حد نوسان مدل). **قضاوت قطعی نیست**: باید با مدل سبک‌تر/کوچک‌تر و چند اجرای تکراری دوباره سنجیده شود. کد و سوییچش هست، ولی پیش‌فرض خاموش |
-| 1.4 | **Contextual Enrichment** (خلاصهٔ ۲-۵ جمله‌ای قبل از embed) | localGPT2 #3 | recall@5 بهتر روی اسناد فارسی | 🅲️ (یک LLM call/چانک) | ⬜ |
-| 1.5 | **BM25 فارسی‌تر**: stemming سبک (حذف «ها/های/تر/ترین») + نرمال‌سازی نیم‌فاصله در توکنایزر | بومی | recall@5 روی ۲۰ پرسش فارسی بهتر از BM25 فعلی | 🅰️ | ⬜ |
-| 1.6 | **Reranker** (cross-encoder یا LLM-based) روی top-20 | localGPT2 #7 (Prune) | recall@3 بهتر با حفظ recall@5 | 🅲️ | ⬜ |
+| 1.4 | **Contextual Enrichment** (خلاصهٔ ۲-۵ جمله‌ای قبل از embed) | localGPT2 #3 | recall@5 بهتر روی اسناد فارسی | 🅲️ (یک LLM call/چانک) | 🟡 پیاده‌سازی شد (`contextEnricher.js` — دسته‌ای: ۱ call به ازای ۸ چانک، فقط متنِ امبدینگ عوض می‌شود، زمینه در `metadata.context`، خرابی مدل پایپ‌لاین را نمی‌شکند) + سوییچ Settings؛ **A/B مانده**: نیازمند reprocess اسناد با سوییچ روشن |
+| 1.5 | **BM25 فارسی‌تر**: stemming سبک (حذف «ها/های/تر/ترین») + نرمال‌سازی نیم‌فاصله در توکنایزر | بومی | recall@5 روی ۲۰ پرسش فارسی بهتر از BM25 فعلی | 🅰️ | 🟡 پیاده‌سازی شد (`faStemmer.js` + سوییچ `bm25Stemming` + پرچم `--stemming`) — A/B ثبت‌شده: recall@5 ثابت (۹۴٫۴٪)، MRR ۰٫۸۳۳→۰٫۸۳۸، nDCG@5 ۰٫۷۴۱→۰٫۷۴۴، بدون رگرسیون؛ معیار «recall بهتر» محقق نشد ⇒ پیش‌فرض خاموش |
+| 1.6 | **Reranker** (cross-encoder یا LLM-based) روی top-20 | localGPT2 #7 (Prune) | recall@3 بهتر با حفظ recall@5 | 🅲️ | 🟡 پیاده‌سازی شد (`rerankService.js` + سوییچ Settings) — A/B با eval مانده؛ اجرای سرور: `llama-server -m bge-reranker-v2-m3-Q8_0.gguf --port 8081 --reranking` |
 | 1.7 | **SQLite FTS5** به‌عنوان لایهٔ واژگانی (به‌جای BM25 در JS) | — | سرعت جست‌وجوی واژگانی بهتر؛ ولی stemmer فارسی ندارد ⇒ فقط اگر مسیر انگلیسی مهم شد | 🅰️ | ⬜ |
 | 1.8 | **Multi-hop retrieval**: پس از پاسخ اول، دنبال شواهد مرحلهٔ دوم بگرد | agentic | recall برای پرسش‌های ۲-hop | 🅲️ | ⬜ |
 
@@ -137,7 +137,7 @@
 |---|---|---|---|---|
 | 5.1 | ترمیم نیم‌فاصله (ZWNJ) | precision/recall اندازه‌گیری‌شده | 🅰️ | ✅ |
 | 5.2 | رفع چانک‌بندی PDF فارسی (RTL معکوس) | تست `documentProcessing.test.js` | 🅰️ | ✅ |
-| 5.3 | **stemming فارسی** در BM25 | ↑ recall پرسش‌های فارسی | 🅰️ | ⬜ |
+| 5.3 | **stemming فارسی** در BM25 | ↑ recall پرسش‌های فارسی | 🅰️ | 🟡 همراه 1.5 پیاده‌سازی شد — A/B: بدون رگرسیون، بهبود کوچک رتبه‌بندی |
 | 5.4 | **تست‌ست فارسی** (golden set) | — | 🅰️ | ⬜ |
 | 5.5 | **تشخیص outline فارسی** (عنوان‌بخش) هنگام ingest | — | 🅱️ | ⬜ |
 | 5.6 | **رفع وارونگی متن** (نه فقط نیم‌فاصله) | — | 🅱️ | ⬜ |
@@ -375,6 +375,10 @@ npm run eval -- --no-dense        # فقط BM25 (بدون مدل امبدینگ)
 | ۲۰۲۶-۱۰-۲۱ | **رفع باگ زبان پاسخ** (پرسش انگلیسی ⇒ پاسخ فارسی) | answer rate انگلیسی | ۶۱٫۱٪ | **۷۲٫۲٪** | 🅰️ | ✅ خط «زبان پاسخ» کنار خودِ پرسش در پرامپت |
 | ۲۰۲۶-۱۰-۲۱ | **Context Expansion (#1.3)** | answer rate کل | ۷۹٫۶٪ | ۷۴٫۱٪ | 🅰️ | 🟡 تفاوتی دیده نشد؛ یک پرسش (fa-036) ۹۰۶ ثانیه timeout شد و degraded شد. **نیازمند تکرار با مدل سبک‌تر** — نه قضاوت قطعی. پیش‌فرض خاموش ماند |
 | ۲۰۲۶-۱۰-۲۱ | **سوییچ پراکسی در رابط کاربری** | دسترسی به providerهایی که فقط با پراکسی باز می‌شوند | فقط `.env` | سوییچ + آدرس + تست | 🅰️ | ✅ OpenRouter بدون پراکسی ۴۰۳ می‌دهد، با پراکسی ۲۰۰؛ Bynara بدون پراکسی ۲۰۰ |
+| ۲۰۲۶-۱۰-۲۳ | **ایندکس وکتور sqlite-vec** (مقیاس‌پذیری مسیر dense) | برابری رتبه‌بندی با اسکن JS + حذف بارِ لود/decode بلاب‌ها | اسکن JS همهٔ چانک‌ها | KNN در SQLite (جدول vec0 به ازای هر dim، `distance_metric=cosine`) | 🅰️ | ✅ پارتی روی دیتای واقعی: top-5 یکسان با اسکن JS (۱۵۶ چانک، dim 1024)؛ بک‌فیل ۲۷۸ بردار = ۲٫۶s یک‌بار. اکستنشن لود نشد ⇒ fallback خودکار به اسکن JS. پرچم eval: `--vec off` |
+| ۲۰۲۶-۱۰-۲۳ | **رِرِنکر cross-encoder (#1.6)** | nDCG@5 پرسش‌های multi-hop (۰٫۶۱۲) و مقایسه‌ای (۰٫۵۶۴) — ضعیف‌ترین دسته‌ها | فقط RRF | rerank ‏۲۰ نامزد برتر با `bge-reranker-v2-m3` پشت llama.cpp (`--reranking`، پورت جدا) | 🅱️ | 🟡 پیاده‌سازی کامل: opt-in، خرابیِ رِرِنکر ⇒ ترتیب RRF می‌مانَد؛ تست دکمهٔ Settings؛ **A/B با eval (`--rerank on`) مانده** — نیازمند GGUF رِرِنکر و سرور روشن |
+| ۲۰۲۶-۱۰-۲۳ | **stemming سبک فارسی (#1.5/5.3)** | BM25-only، فقط fa (۳۶ پرسش factual)، `--no-dense` | MRR ۰٫۸۳۳ / nDCG@5 ۰٫۷۴۱ | MRR ۰٫۸۳۸ / nDCG@5 ۰٫۷۴۴ | 🅰️ | 🟡 بهبود کوچک ولی بدون هیچ رگرسیون (recall@5 = ۹۴٫۴٪ ثابت، multi-hop MRR ۰٫۷۵→۰٫۷۶۷)؛ پاسخ‌ها golden set هم‌سبکِ اسناد‌اند و فرم‌های صرفی زیاد diverge نمی‌کنند — اثر واقعی روی پرسش‌های کاربر با فرم‌های مختلف دیده می‌شود. پیش‌فرض خاموش تا A/B کامل |
+| ۲۰۲۶-۱۰-۲۳ | **Contextual Enrichment (#1.4)** | پیاده‌سازی + تست (۱۰ تست خودکار) | فقط چانکِ خالی | زمینهٔ LLM قبل از embed، دسته‌ای ۸تایی | 🅲️ | 🟡 سوییچ `contextualEnrichment` (پیش‌فرض خاموش). فقط وکتور عوض می‌شود (BM25/پرامپت/ارجاع = چانکِ خالی؛ زمینه در `metadata.context`)؛ خرابی مدل ⇒ embed بدون زمینه. **A/B**: reprocess اسناد با سوییچ روشن، بعد `eval` مقایسه با baseline |
 
 ### اجرای نیمه‌کارهٔ ۲۰۲۶-۱۰-۲۱ با `liquid/lfm-2.5-2.6b:free` (ادامهٔ کار = فردا)
 
@@ -413,6 +417,7 @@ node scripts/eval.js --no-dense --out evallfm_bm25.json
 | مشکل | چطور پیدا شد | اصلاح |
 |---|---|---|
 | eval `initSettings()` را صدا نمی‌زد ⇒ پاسخ‌ها **degraded** بودند و منحصورِ منابع در متن، تطبیق واژه‌ها را **false-positive** می‌کرد (۹۰٫۷٪ کاذب) | پاسخ‌ها «The language model is currently unavailable…» بودند | `initSettings()` اضافه شد و پاسخ degraded هرگز «درست» شمرده نمی‌شود |
+| `--no-dense` کرش می‌کرد: `const { EmbeddingService } = require(...)` روی ماژول singleton برمی‌داشت ⇒ `undefined.embedTexts` | اجرای `node scripts/eval.js --no-dense` (۲۰۲۶-۱۰-۲۳، موقع A/B stemming) | require مستقیمِ خودِ singleton |
 | پرامپت سیستمی فارسی ⇒ مدل به پرسش انگلیسی هم فارسی جواب می‌داد | ۱۱ پرسش انگلیسی «درست» بودند ولی فارسی | خط «زبان پاسخ» به زبان خودِ پرسش، درست قبل از پرسش |
 | `answerTerms` فقط انگلیسی بود ⇒ پاسخ فارسی «غلط» شمرده می‌شد | همان اجرا | با اصلاح زبان حل شد (بالا) |
 
@@ -424,5 +429,5 @@ node scripts/eval.js --no-dense --out evallfm_bm25.json
 - `server/scripts/eval.js` — harness ارزیابی (`npm run eval`)
 - `server/test/golden/questions.json` — ۶۰ پرسش مرجع با منبع مشخص
 - `server/test/golden/baseline.json` — گزارش baseline ثبت‌شده
-- `server/services/` — `chatService.js` (بازیابی و پاسخ)، `semanticCache.js`، `answerVerifier.js`، `queryDecomposer.js`
-- `server/__tests__/` — ۱۴ suite، ۱۰۰ تست
+- `server/services/` — `chatService.js` (بازیابی و پاسخ)، `semanticCache.js`، `answerVerifier.js`، `queryDecomposer.js`، `rerankService.js`، `faStemmer.js`، `contextEnricher.js`
+- `server/__tests__/` — ۲۴ suite، ۱۷۸ تست
