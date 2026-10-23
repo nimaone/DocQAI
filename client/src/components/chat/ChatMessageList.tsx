@@ -1,4 +1,4 @@
-import { AlertTriangle, Bot, Check, Clock, Copy, FileText, Gauge, Pencil, RotateCcw, User, Zap } from "lucide-react"
+import { AlertTriangle, Bot, Check, Clock, Copy, FileText, Gauge, Globe, Pencil, RotateCcw, User, Zap } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { MarkdownText } from "@/components/chat/MarkdownText"
@@ -12,6 +12,19 @@ export interface ChatSource {
   page?: number | null
   chunk: string
   relevance: number
+  /** "document" for a retrieved chunk, "web" for a live search result. */
+  type?: "document" | "web"
+  /** Live web results only: the page the summary came from. */
+  url?: string
+}
+
+/** The host of a url, for the source header: "www." is noise there. */
+function hostOf(url: string) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "")
+  } catch {
+    return url
+  }
 }
 
 export interface ChatVerification {
@@ -277,18 +290,26 @@ export function ChatMessageList({
                     </p>
                     <div className="grid gap-2">
                       {message.sources.map((source, sourceIndex) => {
-                        const canOpen = canOpenSource(source.document)
-                        return (
-                          <button
-                            key={`${source.document}-${sourceIndex}`}
-                            type="button"
-                            onClick={() => onOpenSource(source)}
-                            className="group rounded-lg border border-border bg-primary/5 p-3 text-start transition-colors hover:border-primary/40 hover:bg-primary/10"
-                          >
+                        const webUrl = source.url
+                        const isWeb = !!webUrl
+                        const canOpen = !isWeb && canOpenSource(source.document)
+                        const key = `${source.document}-${sourceIndex}`
+                        const shellClass =
+                          "group flex w-full flex-col rounded-lg border border-border bg-primary/5 p-3 text-start transition-colors hover:border-primary/40 hover:bg-primary/10"
+
+                        const body = (
+                          <>
                             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                               <span className="flex min-w-0 items-center gap-2">
-                                <FileText className="h-3.5 w-3.5 shrink-0 text-primary" />
+                                {isWeb ? (
+                                  <Globe className="h-3.5 w-3.5 shrink-0 text-primary" />
+                                ) : (
+                                  <FileText className="h-3.5 w-3.5 shrink-0 text-primary" />
+                                )}
                                 <span className="truncate text-sm font-medium text-foreground">{source.document}</span>
+                                {webUrl && (
+                                  <span className="truncate text-xs text-muted-foreground">{hostOf(webUrl)}</span>
+                                )}
                                 {source.page ? (
                                   <Badge variant="outline" className="text-xs">
                                     {t("chat.page")} {formatNumber(source.page, language)}
@@ -299,7 +320,7 @@ export function ChatMessageList({
                                 <Badge variant="secondary" className="text-xs">
                                   {Math.round(source.relevance * 100)}%
                                 </Badge>
-                                {canOpen && (
+                                {(isWeb || canOpen) && (
                                   <span className="text-xs text-primary opacity-0 transition-opacity group-hover:opacity-100">
                                     {t("chat.openSource")}
                                   </span>
@@ -307,6 +328,29 @@ export function ChatMessageList({
                               </span>
                             </div>
                             <p className="line-clamp-2 text-xs leading-6 text-muted-foreground">{source.chunk}</p>
+                          </>
+                        )
+
+                        // A web source opens its page; a document source opens the viewer.
+                        return webUrl ? (
+                          <a
+                            key={key}
+                            href={webUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={webUrl}
+                            className={shellClass}
+                          >
+                            {body}
+                          </a>
+                        ) : (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => onOpenSource(source)}
+                            className={shellClass}
+                          >
+                            {body}
                           </button>
                         )
                       })}

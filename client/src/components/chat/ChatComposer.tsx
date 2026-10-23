@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import { Database, Loader2, Send, Square, Zap } from "lucide-react"
+import { Database, Globe, Loader2, Send, Square, Zap } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { useTranslation } from "react-i18next"
@@ -18,6 +18,9 @@ interface Props {
   textareaRef?: React.RefObject<HTMLTextAreaElement | null>
   useRag: boolean
   onUseRagChange: (value: boolean) => void
+  /** Also search the web and add the live pages as sources. */
+  webSearch: boolean
+  onWebSearchChange: (value: boolean) => void
   think: boolean
   onThinkChange: (value: boolean) => void
   thinkSupported: boolean
@@ -58,7 +61,8 @@ function Toggle({
 /** The input area: toolbar, text field and the send/stop button. */
 export function ChatComposer({
   value, onChange, onSend, onStop, onEditLast, canEditLast, loading, toolbar, textareaRef: externalRef,
-  useRag, onUseRagChange, think, onThinkChange, thinkSupported, stream, onStreamChange,
+  useRag, onUseRagChange, webSearch, onWebSearchChange,
+  think, onThinkChange, thinkSupported, stream, onStreamChange,
   embeddingLabel, embeddingTitle,
 }: Props) {
   const { t } = useTranslation()
@@ -105,6 +109,13 @@ export function ChatComposer({
           onClick={() => onUseRagChange(!useRag)}
           label="RAG"
           title={t("chat.ragMode")}
+        />
+        <Toggle
+          on={webSearch}
+          onClick={() => onWebSearchChange(!webSearch)}
+          label={t("chat.search")}
+          title={t("chat.searchMode")}
+          icon={<Globe className="h-3 w-3" />}
         />
         <Toggle
           on={think}

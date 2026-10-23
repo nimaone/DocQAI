@@ -25,6 +25,7 @@ const BUNDLED_URL = "http://127.0.0.1:8080"
 
 interface ComposerPrefs {
   useRag?: boolean
+  webSearch?: boolean
   think?: boolean
   stream?: boolean
   docIds?: string[]
@@ -82,6 +83,7 @@ export function ChatPage() {
 
   const savedPrefs = useRef(loadComposerPrefs())
   const [useRag, setUseRag] = useState(savedPrefs.current.useRag ?? true)
+  const [webSearch, setWebSearch] = useState(savedPrefs.current.webSearch ?? false)
   const [thinkMode, setThinkMode] = useState(savedPrefs.current.think ?? false)
   const [streamMode, setStreamMode] = useState(savedPrefs.current.stream ?? true)
 
@@ -97,6 +99,8 @@ export function ChatPage() {
   thinkModeRef.current = thinkMode
   const useRagRef = useRef(useRag)
   useRagRef.current = useRag
+  const webSearchRef = useRef(webSearch)
+  webSearchRef.current = webSearch
   const activeSessionRef = useRef<string | null>(activeSessionId)
 
   useEffect(() => { activeSessionRef.current = activeSessionId }, [activeSessionId])
@@ -111,8 +115,8 @@ export function ChatPage() {
 
   // Persist composer preferences across reloads (toggles + document selection)
   useEffect(() => {
-    saveComposerPrefs({ useRag, think: thinkMode, stream: streamMode, docIds: selectedDocuments })
-  }, [useRag, thinkMode, streamMode, selectedDocuments])
+    saveComposerPrefs({ useRag, webSearch, think: thinkMode, stream: streamMode, docIds: selectedDocuments })
+  }, [useRag, webSearch, thinkMode, streamMode, selectedDocuments])
 
   // The llama.cpp server the chat talks to (bundled one or the external URL).
   const llamaCppUrl = useMemo(() => {
@@ -386,6 +390,16 @@ export function ChatPage() {
     })
   }
 
+  /** A web search the user asked for and got nothing from must not pass silently. */
+  const notifyWebSearch = (info?: { requested?: boolean; results?: number; failed?: boolean } | null) => {
+    if (!info?.requested || (info.results ?? 0) > 0) return
+    toast({
+      title: t("chat.search"),
+      description: info.failed ? t("chat.searchFailed") : t("chat.searchNoResults"),
+      variant: info.failed ? "destructive" : undefined,
+    })
+  }
+
   const sendNonStream = async (
     sessId: string,
     question: string,
@@ -393,7 +407,11 @@ export function ChatPage() {
     think: boolean,
     signal: AbortSignal
   ) => {
-    const response = await sendMessageToSession(sessId, { question, useRag, think: think || undefined }, signal)
+    const response = await sendMessageToSession(
+      sessId,
+      { question, useRag, think: think || undefined, webSearch: webSearchRef.current },
+      signal,
+    )
 
     // The optimistic user bubble is already rendered; only append the answer.
     setMessages((prev) => {
@@ -408,6 +426,7 @@ export function ChatPage() {
     })
 
     if (response.assistantMessage?.fallback) toastFallback()
+    notifyWebSearch(response.webSearch)
   }
 
   /** Sends a question: creates a session when needed and renders optimistic bubbles. */
@@ -422,7 +441,9 @@ export function ChatPage() {
       let sessId = activeSessionId
       if (!sessId) {
         const docIds = useRagRef.current ? selectedDocumentsRef.current : []
-        if (useRagRef.current && docIds.length === 0) {
+        // With the web search on, an empty document set is a valid session:
+        // the answer is then built from the live results only.
+        if (useRagRef.current && docIds.length === 0 && !webSearchRef.current) {
           toast({
             title: t("common.error"),
             description: t("chat.selectAtLeastOneDocument"),
@@ -475,7 +496,7 @@ export function ChatPage() {
 
         await sendMessageStream(
           sessId,
-          { question: trimmed, useRag: useRagRef.current, think: think || undefined },
+          { question: trimmed, useRag: useRagRef.current, webSearch: webSearchRef.current, think: think || undefined },
           {
             onDelta: (text) => {
               streamed = true
@@ -513,6 +534,7 @@ export function ChatPage() {
                 return [...next, { ...am, fallback: !!(payload.fallback || am?.fallback), cached: !!(payload.cached || am?.cached) }]
               })
               if (payload.fallback) toastFallback()
+              notifyWebSearch(payload.webSearch)
             },
             onAbort: () => {
               // Keep whatever arrived before the user pressed stop.
@@ -675,9 +697,10 @@ export function ChatPage() {
   // ---------------------------------------------------------------- session
 
   const handleNewSession = async () => {
-    // Documents are only required when RAG retrieval is enabled
+    // Documents are only required when RAG retrieval is enabled and the answer
+    // is not allowed to come from the web alone
     const docIds = useRagRef.current ? selectedDocumentsRef.current : []
-    if (useRagRef.current && docIds.length === 0) {
+    if (useRagRef.current && docIds.length === 0 && !webSearchRef.current) {
       toast({
         title: t("common.error"),
         description: t("chat.selectAtLeastOneDocument"),
@@ -826,6 +849,8 @@ export function ChatPage() {
             }
             useRag={useRag}
             onUseRagChange={setUseRag}
+            webSearch={webSearch}
+            onWebSearchChange={setWebSearch}
             think={thinkMode}
             onThinkChange={setThinkMode}
             thinkSupported={thinkSupported}

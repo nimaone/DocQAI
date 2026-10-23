@@ -13,7 +13,7 @@ router.use(authenticate);
 // POST /api/chat-sessions/query (legacy, user-scoped)
 router.post('/query', async (req, res) => {
   try {
-    const { question, documentIds, useRag = true, history = [] } = req.body;
+    const { question, documentIds, useRag = true, history = [], webSearch = false } = req.body;
     if (!question || typeof question !== 'string' || question.trim().length === 0) {
       return res.status(400).json({ success: false, message: 'Question is required' });
     }
@@ -28,7 +28,8 @@ router.post('/query', async (req, res) => {
       docs = await DocumentRepo.listAll(req.user.id);
     }
     const aiResponse = await chatService.generateResponse(
-      question.trim(), docs.map(d => d.id), useRag, Array.isArray(history) ? history : []
+      question.trim(), docs.map(d => d.id), useRag, Array.isArray(history) ? history : [],
+      { webSearch: webSearch === true }
     );
     if (!aiResponse || typeof aiResponse.answer !== 'string') {
       return res.status(500).json({ success: false, message: 'Invalid AI response format' });
@@ -37,7 +38,8 @@ router.post('/query', async (req, res) => {
       answer: aiResponse.answer,
       sources: aiResponse.sources,
       responseTime: aiResponse.responseTime,
-      fallback: !!aiResponse.fallback
+      fallback: !!aiResponse.fallback,
+      webSearch: aiResponse.webSearch || null
     });
   } catch (error) {
     log.error({ err: error.message }, 'Error in legacy /query endpoint');
@@ -131,12 +133,12 @@ router.get('/:id/messages', async (req, res) => {
 });
 
 // POST /api/chat-sessions/:id/messages
-// body: { question, useRag?=true, stream?=false, think? }
+// body: { question, useRag?=true, stream?=false, think?, webSearch?=false }
 // stream=true -> NDJSON event lines: user/sources/delta/done
 router.post('/:id/messages', async (req, res) => {
   try {
     const sessionId = req.params.id;
-    const { question, useRag = true, stream = false, think } = req.body;
+    const { question, useRag = true, stream = false, think, webSearch = false } = req.body;
     if (!question || typeof question !== 'string' || question.trim().length === 0) {
       return res.status(400).json({ success: false, message: 'Question is required' });
     }
@@ -151,9 +153,11 @@ router.post('/:id/messages', async (req, res) => {
       history = recent.slice(-7, -1).map(m => ({ type: m.type, content: m.content }));
     } catch (e) { log.warn('Could not load chat history'); }
     const documentIds = session.documents.map(doc => doc.id);
-    // The semantic cache lives in this scope: the user, the session and the
-    // document set. A different document set is a different cache.
-    const cacheScope = `${req.user.id}::${sessionId}::${documentIds.slice().sort().join(',')}`;
+    // The semantic cache lives in this scope: the user, the session, the
+    // document set and the web-search flag. A different document set — or an
+    // answer that came from the web — is a different cache.
+    const useWeb = webSearch === true;
+    const cacheScope = `${req.user.id}::${sessionId}::${documentIds.slice().sort().join(',')}::${useWeb ? 'web' : 'docs'}`;
 
     if (stream) {
       const startedAt = Date.now();
@@ -168,7 +172,7 @@ router.post('/:id/messages', async (req, res) => {
 
       // Two-phase generation: retrieval first (emitted as sources), then streamed tokens
       let sourcesEmitted = false;
-      if (useRag) {
+      if (useRag || useWeb) {
         send({ type: 'retrieving' });
       }
       const onChunk = (text) => {
@@ -188,6 +192,7 @@ router.post('/:id/messages', async (req, res) => {
           onChunk,
           onReasoning,
           think: typeof think === 'boolean' ? think : undefined,
+          webSearch: useWeb,
           cacheScope
         });
         if (aiResponse.fallback || aiResponse.cached) {
@@ -211,7 +216,7 @@ router.post('/:id/messages', async (req, res) => {
           lastMessageAt: new Date().toISOString(),
           messageCount: (session.messageCount || 0) + 2
         }, req.user.id);
-        send({ type: 'done', userMessage, assistantMessage, fallback: !!aiResponse.fallback, cached: !!aiResponse.cached });
+        send({ type: 'done', userMessage, assistantMessage, fallback: !!aiResponse.fallback, cached: !!aiResponse.cached, webSearch: aiResponse.webSearch || null });
       } catch (err) {
         log.error({ err: err.message }, 'Streaming message failed');
         send({ type: 'error', message: 'Failed to send message' });
@@ -221,6 +226,7 @@ router.post('/:id/messages', async (req, res) => {
 
     const aiResponse = await chatService.generateResponse(question.trim(), documentIds, useRag, history, {
       think: typeof think === 'boolean' ? think : undefined,
+      webSearch: useWeb,
       cacheScope
     });
       const assistantMessage = await ChatMessageRepo.create({
@@ -237,7 +243,7 @@ router.post('/:id/messages', async (req, res) => {
       lastMessageAt: new Date().toISOString(),
       messageCount: (session.messageCount || 0) + 2
     }, req.user.id);
-    res.json({ success: true, fallback: !!aiResponse.fallback, cached: !!aiResponse.cached, userMessage, assistantMessage });
+    res.json({ success: true, fallback: !!aiResponse.fallback, cached: !!aiResponse.cached, webSearch: aiResponse.webSearch || null, userMessage, assistantMessage });
   } catch (error) {
     log.error({ err: error.message }, 'Error sending message');
     if (res.headersSent) {

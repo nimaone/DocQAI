@@ -68,7 +68,7 @@ export const deleteMessagesFrom = async (sessionId: string, messageId: string) =
 // Non-streaming send (existing behaviour, used when the Stream toggle is off)
 export const sendMessageToSession = async (
   sessionId: string,
-  data: { question: string; useRag?: boolean; think?: boolean },
+  data: { question: string; useRag?: boolean; think?: boolean; webSearch?: boolean },
   signal?: AbortSignal
 ) => {
   try {
@@ -85,14 +85,21 @@ export interface StreamCallbacks {
   onDelta?: (text: string) => void
   /** Model thinking block, streamed separately from the answer. */
   onReasoning?: (text: string) => void
-  onDone?: (payload: { assistantMessage: unknown; fallback?: boolean; cached?: boolean; userMessage: unknown }) => void
+  onDone?: (payload: {
+    assistantMessage: unknown
+    fallback?: boolean
+    cached?: boolean
+    userMessage: unknown
+    /** Set when the web search was requested: how many live sources arrived. */
+    webSearch?: { requested: boolean; results: number; failed: boolean } | null
+  }) => void
   onError?: (message: string) => void
   onAbort?: () => void
 }
 
 export async function sendMessageStream(
   sessionId: string,
-  data: { question: string; useRag?: boolean; think?: boolean },
+  data: { question: string; useRag?: boolean; think?: boolean; webSearch?: boolean },
   cb: StreamCallbacks,
   signal?: AbortSignal
 ): Promise<void> {
