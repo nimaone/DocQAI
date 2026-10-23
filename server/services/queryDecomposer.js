@@ -16,6 +16,7 @@
 
 const { log } = require('../middleware/security');
 const { sendLLMRequest } = require('./llmService');
+const { parseJsonObject } = require('./jsonExtract');
 
 const MAX_SUB_QUERIES = 10;
 const MAX_HISTORY_TURNS = 5;
@@ -156,49 +157,7 @@ function buildPrompt(question, history) {
  * sentence around it.
  */
 function parseDecomposition(text) {
-  if (!text || typeof text !== 'string') return null;
-  const candidates = [text.trim()];
-
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fenced) candidates.push(fenced[1].trim());
-
-  const firstObject = extractFirstJsonObject(text);
-  if (firstObject) candidates.push(firstObject);
-
-  for (const candidate of candidates) {
-    try {
-      const data = JSON.parse(candidate);
-      if (data && typeof data === 'object' && !Array.isArray(data)) return data;
-    } catch {
-      // try the next candidate
-    }
-  }
-  return null;
-}
-
-/** The first balanced {...} block of a text. */
-function extractFirstJsonObject(text) {
-  const start = text.indexOf('{');
-  if (start === -1) return null;
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  for (let i = start; i < text.length; i++) {
-    const ch = text[i];
-    if (inString) {
-      if (escaped) escaped = false;
-      else if (ch === '\\') escaped = true;
-      else if (ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"') { inString = true; continue; }
-    if (ch === '{') depth++;
-    else if (ch === '}') {
-      depth--;
-      if (depth === 0) return text.slice(start, i + 1);
-    }
-  }
-  return null;
+  return parseJsonObject(text);
 }
 
 module.exports = { decomposeQuery, parseDecomposition, DECOMPOSER_PROMPT, DECOMPOSER_EXAMPLE, MAX_SUB_QUERIES };
