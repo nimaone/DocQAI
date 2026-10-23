@@ -1,8 +1,23 @@
 const { run, all, bulkRun, generateId } = require('../db/sqlite');
 const EmbeddingService = require('../services/embeddingService');
+const vecIndex = require('../db/vecIndex');
 
 const encode = EmbeddingService.encodeEmbedding || null;
 const decode = EmbeddingService.decodeEmbedding || null;
+
+/**
+ * Keep the sqlite-vec index in step with the chunk rows. Best-effort: when the
+ * extension is missing the write is skipped (the queries then use the JS scan)
+ * and the next backfill() repairs the gap.
+ */
+async function syncVecIndex(entries) {
+  try {
+    await vecIndex.insertChunks(entries);
+  } catch (e) {
+    // A failing index write must never fail the document pipeline.
+    require('../middleware/security').log.warn({ err: e.message }, 'Vector index sync failed');
+  }
+}
 
 /** Store a vector as a compact BLOB (or NULL when there is no vector). */
 function encodeVector(vector) {
@@ -77,6 +92,12 @@ class DocumentChunkRepo {
        VALUES (?,?,?,?,?,?,?,?)`,
       rows
     );
+    // The vec index takes the same rows (the ids are fresh, no conflicts).
+    if (vecIndex.isAvailable()) {
+      await syncVecIndex(chunks
+        .map((c, i) => ({ id: ids[i], documentId: c.documentId, embedding: c.embedding }))
+        .filter((e) => Array.isArray(e.embedding) || Buffer.isBuffer(e.embedding)));
+    }
     return ids;
   }
 
@@ -91,12 +112,18 @@ class DocumentChunkRepo {
   /**
    * List chunks for multiple documents in a single query
    * (avoids N+1 query loop in chatService).
+   * @param {string[]} documentIds
+   * @param {{includeEmbeddings?: boolean}} [options] when false the embedding
+   *        blobs are not fetched — the vec index serves the dense ranking, so
+   *        decoding every vector in JS (the old bottleneck) is not needed.
    */
-  static async listByDocumentIds(documentIds) {
+  static async listByDocumentIds(documentIds, options = {}) {
     if (!documentIds || documentIds.length === 0) return [];
+    const includeEmbeddings = options.includeEmbeddings !== false;
     const placeholders = documentIds.map(() => '?').join(',');
+    const embedCol = includeEmbeddings ? 'dc.embedding, ' : '';
     const rows = await all(
-      `SELECT dc.*, d.name AS documentName
+      `SELECT dc.id, dc.documentId, dc.content, dc.chunkIndex, dc.metadata, ${embedCol}dc.createdAt, dc.updatedAt, d.name AS documentName
        FROM document_chunks dc
        JOIN documents d ON dc.documentId = d.id
        WHERE dc.documentId IN (${placeholders})
@@ -110,8 +137,30 @@ class DocumentChunkRepo {
     });
   }
 
+  /**
+   * The chunks of the scope documents that have no embedding yet. The lazy
+   * backfill used to spot them by looking at every loaded chunk; with the
+   * embeddings skipped (vec index active) the database says it directly.
+   */
+  static async listIdsWithoutEmbedding(documentIds) {
+    if (!documentIds || documentIds.length === 0) return [];
+    const placeholders = documentIds.map(() => '?').join(',');
+    return all(
+      `SELECT id, documentId FROM document_chunks
+       WHERE embedding IS NULL AND documentId IN (${placeholders})`,
+      documentIds
+    );
+  }
+
   static async deleteByDocumentId(documentId) {
     await run(`DELETE FROM document_chunks WHERE documentId = ?`, [documentId]);
+    if (vecIndex.isAvailable()) {
+      try {
+        await vecIndex.removeDocument(documentId);
+      } catch (e) {
+        require('../middleware/security').log.warn({ err: e.message }, 'Vector index delete failed');
+      }
+    }
   }
 
   static async updateEmbeddingById(id, embeddingVector) {
@@ -130,10 +179,19 @@ class DocumentChunkRepo {
     if (!Array.isArray(entries) || entries.length === 0) return 0;
     const now = new Date().toISOString();
     const rows = entries.map((e) => [encodeVector(e.embedding), now, e.id]);
-    return bulkRun(
+    const written = await bulkRun(
       `UPDATE document_chunks SET embedding = ?, updatedAt = ? WHERE id = ?`,
       rows
     );
+    // vec0 has no UPDATE: syncEmbeddings replaces those chunk vectors.
+    if (vecIndex.isAvailable()) {
+      try {
+        await vecIndex.syncEmbeddings(entries);
+      } catch (e) {
+        require('../middleware/security').log.warn({ err: e.message }, 'Vector index sync failed');
+      }
+    }
+    return written;
   }
 }
 

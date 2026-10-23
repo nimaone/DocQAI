@@ -68,6 +68,13 @@ initDb()
   .then(() => authRoutes.ensureDefaultAdmin())
   .then(() => settingsRoutes.initSettings())
   .then(() => {
+    // The vector index (sqlite-vec) fills itself from the stored embeddings
+    // in the background: until it is ready the queries simply run the JS
+    // scan, so nothing blocks on this.
+    const vecIndex = require('./db/vecIndex');
+    return vecIndex.ensureReady().then(() => vecIndex.backfill());
+  })
+  .then(() => {
     if (process.env.NODE_ENV !== 'test') {
       const startPort = port;
       const tryListen = (p) => new Promise((resolve, reject) => {
