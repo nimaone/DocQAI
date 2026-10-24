@@ -40,8 +40,8 @@
 | **کش** | **کش معنایی** (scope = کاربر+سشن+مجموعه اسناد، TTL) ✅ |
 | **تکرارپذیری پاسخ** | **Answer Verification** (groundedness + confidence در UI) ✅ |
 | **پرسش چندبخشی** | **Query Decomposition** (زیرپرسش + RRF fusion) ✅ |
-| حلقهٔ agent / tool call | ❌ ندارد ← **مسیر اصلی این سند** |
-| ارزیابی (evaluation) | ❌ ندارد ← **پیش‌نیاز همهٔ آزمون‌ها** |
+| حلقهٔ agent / tool call | 🟡 **حلقهٔ ReAct سقف‌دار با LangGraph** (`agenticService.js` + ابزارهای `search`/`read_chunk`) — opt-in، فقط جمع‌آوری منابع را عوض می‌کند؛ A/B مانده |
+| ارزیابی (evaluation) | ✅ golden set + `npm run eval` ← پیش‌نیاز همهٔ آزمون‌ها |
 
 **کوردوس واقعی برای آزمون** (دیتابیس فعلی، ۲۷۸ چانک در ۷ سند):
 
@@ -119,12 +119,12 @@
 
 | # | ایده | معیار پذیرش | هزینه | وضعیت |
 |---|---|---|---|---|
-| 4.1 | **ابزار `search(query)`** (BM25) در دسترس مدل | recall@5 در حالت agentic ≥ حالت static | 🅲️ | ⬜ |
-| 4.2 | **ابزار `read_chunk(id)`** | مدل بتواند شواهد را دقیق بخواند | 🅲️ | ⬜ |
-| 4.3 | **لایهٔ ناوبری (outline) هر سند** — عنوان بخش‌ها + بازهٔ چانک، یک‌بار هنگام ingest | outline در ۱ LLM call برای هر سند (نه هر چانک) | 🅲️ | ⬜ |
-| 4.4 | **حلقهٔ ReAct با سقف ۳ مرحله** (tool call → نتیجه → ادامه) | روی پرسش‌های multi-hop: بهتر از static؛ روی بقیه: نه بدتر از ۱۰٪ | 🅲️ | ⬜ |
+| 4.1 | **ابزار `search(query)`** (BM25) در دسترس مدل | recall@5 در حالت agentic ≥ حالت static | 🅲️ | 🟡 پیاده شد (`agentTools.js`: جستجوی هیبرید dense+BM25+RRF، خروجی پیش‌نمایش کوتاه) — A/B با `eval --agentic on` مانده |
+| 4.2 | **ابزار `read_chunk(id)`** | مدل بتواند شواهد را دقیق بخواند | 🅲️ | 🟡 پیاده شد — متن کامل چانک در دسترس مدل و فقط چانکِ خوانده‌شده «شاهد» می‌شود |
+| 4.3 | **لایهٔ ناوبری (outline) هر سند** — عنوان بخش‌ها + بازهٔ چانک، یک‌بار هنگام ingest | outline در ۱ LLM call برای هر سند (نه هر چانک) | 🅲️ | ⬜ (رجیستری ابزار آماده پذیرش است: `registerAgentTool`) |
+| 4.4 | **حلقهٔ ReAct با سقف ۳ مرحله** (tool call → نتیجه → ادامه) | روی پرسش‌های multi-hop: بهتر از static؛ روی بقیه: نه بدتر از ۱۰٪ | 🅲️ | 🟡 پیاده شد (`agenticService.js` روی `@langchain/langgraph`، سقف ۱–۶ مرحله، پیش‌فرض ۳؛ خرابی ⇒ برگشت خودکار به بازیابی static) — A/B مانده |
 | 4.5 | **فعال‌سازی conditional**: فقط وقتی پرسش چندبخشی/چندسندی است | latency میانگین < ۱٫۲× حالت static | 🅱️ | ⬜ |
-| 4.6 | **Evidence admission** (پیش‌نمایش کوتاه → انتخاب اینکه کدام شواهد وارد استدلال شود) | ↓ توکن، ↑ دقت | 🅲️ | ⬜ |
+| 4.6 | **Evidence admission** (پیش‌نمایش کوتاه → انتخاب اینکه کدام شواهد وارد استدلال شود) | ↓ توکن، ↑ دقت | 🅲️ | 🟡 پیاده شد — `search` فقط پیش‌نمایش می‌دهد، `read_chunk` شاهد می‌پذیرد؛ اگر مدلی نخواند، بهترین نتایج آخرین جستجو پذیرفته می‌شوند |
 | 4.7 | **Early stopping** وقتی کیفیت پاسخ جزئی plateau کرد | ↓ ~۱۱٪ iteration، حفظ ۹۸٪ کیفیت | 🅱️ | ⬜ |
 | 4.8 | **Propose-Commit-Audit**: سه نقش جدا (پیشنهاد بازیابی / نگهداری حافظه / تصمیم توقف) | ↑ ۵-۱۵٪ recall نهایی | 🅲️ | ⬜ |
 | 4.9 | **ابزار `outline(docId)` + ناوبری درختی** (الگوی RIT-RAG) | بهتر از outline تخت | 🅲️ | ⬜ |
@@ -322,9 +322,9 @@ npm run eval -- --no-dense        # فقط BM25 (بدون مدل امبدینگ)
 | 4 | Context Expansion (چانک مجاور) | T1 | ۳ | 🅰️ | ⬜ |
 | 5 | stemming فارسی در BM25 | T1/T5 | ۳ | 🅰️ | ⬜ |
 | 6 | Contextual Enrichment | T1 | ۳ | 🅲️ | ⬜ |
-| 7 | **Prototype ابزارها** (`search` / `read_chunk`) | T4 | ۳ | 🅲️ | ⬜ |
+| 7 | **Prototype ابزارها** (`search` / `read_chunk`) | T4 | ۳ | 🅲️ | 🟡 پیاده شد + رجیستری قابل‌توسعه (`registerAgentTool`) |
 | 8 | **outline هر سند** (زمان ingest) | T4/T5 | — | 🅲️ | ⬜ |
-| 9 | **حلقهٔ ReAct با سقف ۳ مرحله** | T4 | ۷، ۸ | 🅲️ | ⬜ |
+| 9 | **حلقهٔ ReAct با سقف ۳ مرحله** | T4 | ۷، ۸ | 🅲️ | 🟡 پیاده شد (بدون outline — ابزار ناوبری بعداً به رجیستری اضافه می‌شود)؛ A/B با eval مانده |
 | 10 | **فعال‌سازی conditional** (فقط پرسش چندبخشی) | T4 | ۹ | 🅱️ | ⬜ |
 | 11 | early stopping + evidence admission | T4 | ۹ | 🅱️ | ⬜ |
 | 12 | MCP برای ابزارها | T4 | ۷ | 🅱️ | ⬜ |
@@ -379,6 +379,7 @@ npm run eval -- --no-dense        # فقط BM25 (بدون مدل امبدینگ)
 | ۲۰۲۶-۱۰-۲۳ | **رِرِنکر cross-encoder (#1.6)** | nDCG@5 پرسش‌های multi-hop (۰٫۶۱۲) و مقایسه‌ای (۰٫۵۶۴) — ضعیف‌ترین دسته‌ها | فقط RRF | rerank ‏۲۰ نامزد برتر با `bge-reranker-v2-m3` پشت llama.cpp (`--reranking`، پورت جدا) | 🅱️ | 🟡 پیاده‌سازی کامل: opt-in، خرابیِ رِرِنکر ⇒ ترتیب RRF می‌مانَد؛ تست دکمهٔ Settings؛ **A/B با eval (`--rerank on`) مانده** — نیازمند GGUF رِرِنکر و سرور روشن |
 | ۲۰۲۶-۱۰-۲۳ | **stemming سبک فارسی (#1.5/5.3)** | BM25-only، فقط fa (۳۶ پرسش factual)، `--no-dense` | MRR ۰٫۸۳۳ / nDCG@5 ۰٫۷۴۱ | MRR ۰٫۸۳۸ / nDCG@5 ۰٫۷۴۴ | 🅰️ | 🟡 بهبود کوچک ولی بدون هیچ رگرسیون (recall@5 = ۹۴٫۴٪ ثابت، multi-hop MRR ۰٫۷۵→۰٫۷۶۷)؛ پاسخ‌ها golden set هم‌سبکِ اسناد‌اند و فرم‌های صرفی زیاد diverge نمی‌کنند — اثر واقعی روی پرسش‌های کاربر با فرم‌های مختلف دیده می‌شود. پیش‌فرض خاموش تا A/B کامل |
 | ۲۰۲۶-۱۰-۲۳ | **Contextual Enrichment (#1.4)** | پیاده‌سازی + تست (۱۰ تست خودکار) | فقط چانکِ خالی | زمینهٔ LLM قبل از embed، دسته‌ای ۸تایی | 🅲️ | 🟡 سوییچ `contextualEnrichment` (پیش‌فرض خاموش). فقط وکتور عوض می‌شود (BM25/پرامپت/ارجاع = چانکِ خالی؛ زمینه در `metadata.context`)؛ خرابی مدل ⇒ embed بدون زمینه. **A/B**: reprocess اسناد با سوییچ روشن، بعد `eval` مقایسه با baseline |
+| ۲۰۲۶-۱۰-۲۳ | **حلقهٔ agentic با LangGraph (#4.1/4.2/4.4/4.6)** | پیاده‌سازی + تست (۱۰ تست خودکار: سقف مرحله، پارس مقاوم، خرابی پروایدر، برگشت به static، ابزار ثبت‌شدهٔ جدید) | بازیابی static ثابت | عاملِ سقف‌دار: خودش query می‌نویسد، `search` (هیبرید) می‌زند، با `read_chunk` شاهد می‌پذیرد | 🅲️ | 🟡 سوییچ `agenticRag` (پیش‌فرض خاموش) + `agenticMaxSteps` (۱–۶، پیش‌فرض ۳). فقط جمع‌آوری منابع عوض می‌شود — پرامپت/ارجاع/verifier/کش مشترک‌اند؛ خرابی یا نتیجهٔ خالی ⇒ برگشت خودکار به static (هرگز بدتر از static). مراحل زندهٔ عامل در چت استریم می‌شوند (`agentStep`). control call با temperature=0. **A/B**: `npm run eval -- --agentic on --full` در برابر baseline |
 
 ### اجرای نیمه‌کارهٔ ۲۰۲۶-۱۰-۲۱ با `liquid/lfm-2.5-2.6b:free` (ادامهٔ کار = فردا)
 
@@ -429,5 +430,5 @@ node scripts/eval.js --no-dense --out evallfm_bm25.json
 - `server/scripts/eval.js` — harness ارزیابی (`npm run eval`)
 - `server/test/golden/questions.json` — ۶۰ پرسش مرجع با منبع مشخص
 - `server/test/golden/baseline.json` — گزارش baseline ثبت‌شده
-- `server/services/` — `chatService.js` (بازیابی و پاسخ)، `semanticCache.js`، `answerVerifier.js`، `queryDecomposer.js`، `rerankService.js`، `faStemmer.js`، `contextEnricher.js`
-- `server/__tests__/` — ۲۴ suite، ۱۷۸ تست
+- `server/services/` — `chatService.js` (بازیابی و پاسخ)، `agenticService.js` + `agentTools.js` (حلقهٔ عامل T4)، `semanticCache.js`، `answerVerifier.js`، `queryDecomposer.js`، `rerankService.js`، `faStemmer.js`، `contextEnricher.js`
+- `server/__tests__/` — ۲۵ suite، ۱۸۸ تست
