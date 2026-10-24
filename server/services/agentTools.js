@@ -16,12 +16,15 @@ const EmbeddingService = require('./embeddingService');
 const {
   keywordSearch, rrfFuse, cosineSimilarity, clampInt, clampFloat,
 } = require('./retrievalUtils');
+const { getOutline } = require('./outlineService');
 const { log } = require('../middleware/security');
 
 /** How much of a chunk the search previews show (the full text needs read_chunk). */
 const PREVIEW_CHARS = 200;
 /** How many hits one search returns. */
 const SEARCH_TOP_K = 5;
+/** How many outline sections one outline call reports per document. */
+const OUTLINE_MAX_SECTIONS = 40;
 
 /**
  * The per-run context: the corpus of the scope documents (with embeddings,
@@ -37,6 +40,8 @@ async function createToolContext({ documentIds, settings = {} }) {
   }
   return {
     settings,
+    documentIds: (documentIds || []).slice(),
+    documentNames: new Map(chunks.map((c) => [c.documentId, c.documentName || c.documentId])),
     chunks,
     byId: new Map(chunks.map((c) => [c.id, c])),
     // Filled by the loop, read by the tools:
@@ -140,6 +145,41 @@ function listAgentTools() {
   return Array.from(TOOLS.values());
 }
 
+/**
+ * The section outline of a document (roadmap 4.3): where the document goes
+ * and which chunk every section starts at. The model navigates first, then
+ * searches and reads inside the right section — instead of anchoring on the
+ * first table-of-contents chunk the search happens to return.
+ */
+async function toolOutline(args, ctx) {
+  const requested = String((args && args.documentId) || '').trim();
+  const ids = requested ? [requested] : ctx.documentIds;
+  if (ids.length === 0) return { ok: false, error: 'no documents in scope' };
+
+  const parts = [];
+  const outline = [];
+  for (const id of ids) {
+    let sections = [];
+    try {
+      sections = await getOutline(id);
+    } catch (e) {
+      log.warn({ err: e.message, documentId: id }, 'Outline tool could not read the outline');
+    }
+    const name = ctx.documentNames.get(id) || id;
+    if (sections.length === 0) {
+      parts.push(`[${name}] no outline — no recognizable section headings`);
+      continue;
+    }
+    const shown = sections.slice(0, OUTLINE_MAX_SECTIONS);
+    const more = sections.length > shown.length ? `\n  … +${sections.length - shown.length} more sections` : '';
+    parts.push(`[${name}] ${sections.length} sections:\n`
+      + shown.map((s) => `  [chunk ${s.chunkIndex}] ${s.title}`).join('\n')
+      + more);
+    for (const s of sections) outline.push({ documentId: id, ...s });
+  }
+  return { ok: true, observation: parts.join('\n\n'), outline };
+}
+
 registerAgentTool({
   name: 'search',
   description: 'Search the documents of the session with ONE standalone query (hybrid: dense vectors + BM25 keywords). Returns short previews of the best chunks.',
@@ -154,6 +194,13 @@ registerAgentTool({
   execute: toolReadChunk,
 });
 
+registerAgentTool({
+  name: 'outline',
+  description: 'List the section outline of the documents (section titles with the chunk each section starts at) to navigate before searching. Reads better BEFORE the first search.',
+  args: { documentId: 'optional — only one document of the scope' },
+  execute: toolOutline,
+});
+
 module.exports = {
   createToolContext,
   toPreview,
@@ -161,4 +208,5 @@ module.exports = {
   listAgentTools,
   SEARCH_TOP_K,
   PREVIEW_CHARS,
+  OUTLINE_MAX_SECTIONS,
 };

@@ -43,9 +43,8 @@ const MAX_PROMPT_PREVIEWS = 12;
 const CONTROL_PROMPT = `You are the retrieval agent of a local document question-answering system.
 Your only job: collect the document chunks that together answer the user's question.
 
-Answer with ONE JSON object and nothing else:
-{"action": "search", "query": "<one standalone search query>", "reason": "<at most 15 words>"}
-{"action": "read_chunk", "chunkId": "<id of a search preview>", "reason": "<at most 15 words>"}
+Answer with ONE JSON object and nothing else — a tool name with its arguments, or final:
+{"action": "<tool name>", "<argument>": "<value>", "reason": "<at most 15 words>"}
 {"action": "final", "reason": "<at most 15 words>"}
 
 Rules:
@@ -53,6 +52,20 @@ Rules:
 - Never repeat a query that already ran; reformulate it instead.
 - Only chunks opened with read_chunk count as evidence for the answer. Read every chunk you intend to cite.
 - Choose final as soon as the evidence you have read is enough to answer. Do not over-search.`;
+
+/**
+ * The tool menu of the control prompt, built from the registry snapshot:
+ * a tool registered later (outline, MCP servers, …) shows up here without
+ * the loop knowing anything about it.
+ */
+function buildToolMenu(tools) {
+  return Array.from(tools.values()).map((tool) => {
+    const args = tool.args && typeof tool.args === 'object'
+      ? Object.entries(tool.args).map(([name, hint]) => `"${name}": ${JSON.stringify(hint)}`).join(', ')
+      : '';
+    return `- ${tool.name}: ${tool.description}${args ? ` Arguments: { ${args} }` : ''}`;
+  }).join('\n');
+}
 
 /** The state block the control model sees: what it asked, found and read. */
 function buildControlPrompt(state, ctx) {
@@ -70,6 +83,9 @@ function buildControlPrompt(state, ctx) {
     : state.queriesRun.map((q) => `"${q}"`).join(', ');
 
   return `${CONTROL_PROMPT}
+
+Available tools:
+${buildToolMenu(ctx.tools || new Map())}
 
 Conversation so far (context only, not a factual source):
 ${formatHistory(state.history) || '(no conversation)'}
@@ -129,7 +145,9 @@ async function runAgenticRetrieval(params) {
     return { sources: [], steps, controlCalls: 0, stoppedBy: 'empty' };
   }
   // The tools of this run: a snapshot, so the registry may change later.
+  // The control prompt builds its menu from this snapshot.
   const tools = new Map(listAgentTools().map((t) => [t.name, t]));
+  ctx.tools = tools;
 
   const { Annotation, StateGraph, START, END } = langgraph;
   const AgentState = Annotation.Root({
@@ -302,4 +320,4 @@ async function runAgenticRetrieval(params) {
   return { sources: finalSources, steps, controlCalls, stoppedBy };
 }
 
-module.exports = { runAgenticRetrieval, CONTROL_PROMPT, ABSOLUTE_MAX_STEPS };
+module.exports = { runAgenticRetrieval, CONTROL_PROMPT, buildToolMenu, ABSOLUTE_MAX_STEPS };

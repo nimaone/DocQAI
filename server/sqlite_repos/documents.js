@@ -94,6 +94,7 @@ class DocumentRepo {
     const { transaction } = require('../db/sqlite');
     await transaction([
       () => run(`DELETE FROM document_chunks WHERE documentId = ?`, [id]),
+      () => run(`DELETE FROM document_outline WHERE documentId = ?`, [id]),
       () => run(`DELETE FROM chat_session_documents WHERE documentId = ?`, [id]),
       () => run(`DELETE FROM documents WHERE id = ?`, [id]),
     ]);

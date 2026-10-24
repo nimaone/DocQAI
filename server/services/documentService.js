@@ -649,6 +649,17 @@ async function runPipeline(documentId) {
       metadata: contexts[i] ? { ...(c.metadata || {}), context: contexts[i] } : c.metadata,
       embedding: vectors[i],
     })));
+
+    // The section outline (roadmap 4.3): structural, no model call, and a
+    // failure never breaks the ingest — the agentic loop simply gets no
+    // outline tool payload for this document.
+    try {
+      const { buildOutlineForDocument } = require('./outlineService');
+      await buildOutlineForDocument(document.id);
+    } catch (e) {
+      log.warn({ err: e.message }, 'Outline build failed, the document works without it');
+    }
+
     await setProgress(95);
 
     await DocumentRepo.updateProcessing(documentId, {

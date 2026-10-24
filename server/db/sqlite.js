@@ -188,6 +188,21 @@ async function runInitDb() {
   await run(`CREATE INDEX IF NOT EXISTS idx_document_chunks_documentId ON document_chunks(documentId)`);
   await run(`CREATE INDEX IF NOT EXISTS idx_document_chunks_chunkIndex ON document_chunks(documentId, chunkIndex)`);
 
+  // The section outline of a document (roadmap 4.3): one row per detected
+  // heading, with the chunk the section starts at. Built structurally at
+  // ingest (no model call) and read by the outline tool of the agentic loop.
+  await run(`CREATE TABLE IF NOT EXISTS document_outline (
+    id TEXT PRIMARY KEY,
+    documentId TEXT NOT NULL,
+    title TEXT NOT NULL,
+    level INTEGER NOT NULL DEFAULT 1,
+    chunkIndex INTEGER NOT NULL DEFAULT 0,
+    position INTEGER NOT NULL DEFAULT 0,
+    createdAt TEXT NOT NULL,
+    FOREIGN KEY(documentId) REFERENCES documents(id) ON DELETE CASCADE
+  )`);
+  await run(`CREATE INDEX IF NOT EXISTS idx_document_outline_documentId ON document_outline(documentId)`);
+
   // Migration: add embedding column if missing (older schema)
   try {
     const cols = await all(`PRAGMA table_info(document_chunks)`);
