@@ -1,9 +1,10 @@
-import { AlertTriangle, Bot, Check, Clock, Copy, FileText, Gauge, Globe, Pencil, RotateCcw, User, Zap } from "lucide-react"
+import { AlertTriangle, Bot, Check, Clock, Copy, FileText, Gauge, Globe, Pencil, RotateCcw, Search, User, Workflow, Zap } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { MarkdownText } from "@/components/chat/MarkdownText"
 import { ReasoningBlock } from "@/components/chat/ReasoningBlock"
 import { useTranslation } from "react-i18next"
+import type { AgentStep } from "@/api/chat"
 import { formatNumber, formatTime as formatClock } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
@@ -62,6 +63,28 @@ export interface ChatMessage {
   cached?: boolean
   /** Result of the groundedness check. */
   verification?: ChatVerification
+  /** Live trace of the agentic retrieval loop (opt-in feature), in order. */
+  agentSteps?: AgentStep[]
+}
+
+/** One line of the agent-step log, in the user's language. */
+function agentStepText(step: AgentStep, t: (k: string, o?: Record<string, unknown>) => string) {
+  switch (step.kind) {
+    case "search":
+      return `${t("chat.agentStepSearch")}: ${step.query || ""}${typeof step.found === "number" ? ` (${t("chat.agentStepFound", { count: step.found })})` : ""}`
+    case "read":
+      return `${t("chat.agentStepRead")} — ${step.documentName || ""}${typeof step.chunkIndex === "number" ? ` #${step.chunkIndex}` : ""}`
+    case "tool":
+      return `${step.tool || ""}${step.observation ? `: ${step.observation}` : ""}`
+    case "stop":
+      return t("chat.agentStepCap")
+    case "admit":
+      return t("chat.agentStepAdmit")
+    case "fallback":
+      return t("chat.agentStepFallback")
+    default:
+      return step.message || step.reason || ""
+  }
 }
 
 interface Props {
@@ -282,6 +305,31 @@ export function ChatMessageList({
                     </button>
                   )}
                 </div>
+
+                {/* The live trace of the agentic loop: what the model searched
+                    and read before answering. Shown while streaming too — the
+                    steps ARE the progress indicator of the loop. */}
+                {!isUser && !!message.agentSteps?.length && (
+                  <div
+                    dir="auto"
+                    className="mt-2 rounded-lg border border-border/60 bg-background/40 px-3 py-2"
+                  >
+                    <p className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                      <Workflow className="h-3 w-3" />
+                      {t("chat.agentSteps")} ({message.agentSteps.length})
+                    </p>
+                    <ol className="space-y-0.5">
+                      {message.agentSteps.map((step, stepIndex) => (
+                        <li key={stepIndex} className="flex items-start gap-1.5 text-xs leading-5 text-muted-foreground">
+                          {step.kind === "search"
+                            ? <Search className="mt-0.5 h-3 w-3 shrink-0" />
+                            : <span className="w-3 shrink-0 text-center">·</span>}
+                          <span className="min-w-0 break-words">{agentStepText(step, t)}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
 
                 {!!message.sources?.length && (
                   <div className="mt-3 space-y-2">

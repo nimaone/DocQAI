@@ -80,11 +80,34 @@ export const sendMessageToSession = async (
 }
 
 // Description: Send a message with streaming response (NDJSON events)
-// Events: {type:'user'|'delta'|'done'|'error'}
+// Events: {type:'user'|'agentStep'|'delta'|'reasoning'|'done'|'error'}
+
+/** One step of the agentic retrieval loop (opt-in): a tool call the model made. */
+export interface AgentStep {
+  /** 1-based order within the answer. */
+  index?: number
+  kind: "search" | "read" | "tool" | "stop" | "admit" | "fallback" | "error"
+  /** search: the query the model wrote. */
+  query?: string
+  /** search: how many previews came back. */
+  found?: number
+  /** read: which chunk was opened. */
+  chunkId?: string
+  documentName?: string
+  chunkIndex?: number
+  /** tool: the custom tool name; stop/fallback/admit: why. */
+  tool?: string
+  observation?: string
+  reason?: string
+  message?: string
+}
+
 export interface StreamCallbacks {
   onDelta?: (text: string) => void
   /** Model thinking block, streamed separately from the answer. */
   onReasoning?: (text: string) => void
+  /** Live progress of the agentic retrieval loop, before the first token. */
+  onAgentStep?: (step: AgentStep) => void
   onDone?: (payload: {
     assistantMessage: unknown
     fallback?: boolean
@@ -147,6 +170,7 @@ export async function sendMessageStream(
           const evt = JSON.parse(line)
           if (evt.type === 'delta' && evt.text) cb.onDelta?.(evt.text)
           else if (evt.type === 'reasoning' && evt.text) cb.onReasoning?.(evt.text)
+          else if (evt.type === 'agentStep' && evt.step) cb.onAgentStep?.(evt.step)
           else if (evt.type === 'done') cb.onDone?.(evt)
           else if (evt.type === 'error') cb.onError?.(evt.message || 'Stream error')
         } catch {

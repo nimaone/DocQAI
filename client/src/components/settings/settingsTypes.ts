@@ -55,6 +55,10 @@ export interface Settings {
   rerankModel: string
   rerankCandidates: number
   rerankMinScore: number
+  /** Agentic retrieval loop (T4): the model writes the queries and reads the chunks itself. */
+  agenticRag: boolean
+  /** How many tool calls the agent may make per question (1–6). */
+  agenticMaxSteps: number
   storageLocation: string
   systemPrompt: string
   systemPromptRag: string

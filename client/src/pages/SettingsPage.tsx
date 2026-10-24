@@ -13,7 +13,7 @@ import { RetrievalSettingsCard } from "@/components/settings/RetrievalSettingsCa
 import { WebSearchCard } from "@/components/settings/WebSearchCard"
 import { RerankCard } from "@/components/settings/RerankCard"
 import { SemanticCacheCard } from "@/components/settings/SemanticCacheCard"
-import { AnswerVerificationCard, QueryDecompositionCard, ContextExpansionCard } from "@/components/settings/PipelineQualityCards"
+import { AnswerVerificationCard, QueryDecompositionCard, ContextExpansionCard, AgenticRagCard } from "@/components/settings/PipelineQualityCards"
 import { SystemSettingsCard } from "@/components/settings/SystemSettingsCard"
 import type { Settings } from "@/components/settings/settingsTypes"
 import { DocumentManager } from "@/components/documents/DocumentManager"
@@ -60,6 +60,8 @@ const FIELD_LABELS: Partial<Record<keyof Settings, string>> = {
   rerankModel: 'settings.rerankModel',
   rerankCandidates: 'settings.rerankCandidates',
   rerankMinScore: 'settings.rerankMinScore',
+  agenticRag: 'settings.agenticRag',
+  agenticMaxSteps: 'settings.agenticMaxStepsLabel',
   storageLocation: 'settings.storageLocation',
   systemPrompt: 'settings.systemPrompt',
   systemPromptRag: 'settings.systemPromptRag',
@@ -578,6 +580,8 @@ export function SettingsPage() {
           <QueryDecompositionCard settings={settings} updateSetting={updateSetting} />
 
           <ContextExpansionCard settings={settings} updateSetting={updateSetting} />
+
+          <AgenticRagCard settings={settings} updateSetting={updateSetting} />
         </TabsContent>
 
         {/* ------------------------------- System ------------------------------- */}

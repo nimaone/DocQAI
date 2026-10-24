@@ -1,4 +1,4 @@
-import { ShieldCheck, Split, Files } from "lucide-react"
+import { ShieldCheck, Split, Files, Workflow } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -157,6 +157,66 @@ export function ContextExpansionCard({ settings, updateSetting }: PipelineCardPr
           </div>
           <p className="text-xs text-muted-foreground">
             {t('settings.contextExpansionWindowDescription')}
+          </p>
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+/** The Retrieval tab: the model collects the sources itself in a capped loop. */
+export function AgenticRagCard({ settings, updateSetting }: PipelineCardProps) {
+  const { t } = useTranslation()
+
+  return (
+    <Card className="bg-card border border-border rounded-lg">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
+            <Workflow className="h-4 w-4 text-primary" />
+          </div>
+          {t('settings.agenticRag')}
+        </CardTitle>
+        <CardDescription>
+          {t('settings.agenticRagDescription')}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex items-center justify-between">
+          <Label htmlFor="setting-agenticRag">{t('settings.agenticRagEnabled')}</Label>
+          <Switch
+            id="setting-agenticRag"
+            checked={settings.agenticRag}
+            onCheckedChange={(checked) => updateSetting("agenticRag", checked)}
+          />
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <Label htmlFor="setting-agenticMaxSteps">{t('settings.agenticMaxStepsLabel')}</Label>
+            <Input
+              id="setting-agenticMaxSteps"
+              type="number"
+              inputMode="numeric"
+              value={settings.agenticMaxSteps}
+              max={6}
+              min={1}
+              step={1}
+              onChange={(event) => {
+                const parsed = event.target.value === "" ? 1 : Number(event.target.value)
+                if (!Number.isNaN(parsed)) {
+                  updateSetting("agenticMaxSteps", Math.min(6, Math.max(1, Math.round(parsed))))
+                }
+              }}
+              onBlur={() => {
+                const current = settings.agenticMaxSteps
+                if (typeof current === "number" && current < 1) updateSetting("agenticMaxSteps", 1)
+              }}
+              className="h-8 w-24 text-end tabular-nums"
+            />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t('settings.agenticMaxStepsDescription')}
           </p>
         </div>
       </CardContent>

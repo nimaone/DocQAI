@@ -332,17 +332,36 @@ export function ChatPage() {
                 return next
               })
             },
+            onAgentStep: (step) => {
+              if (!stillHere()) return
+              setMessages((prev) => {
+                const next = [...prev]
+                const last = next[next.length - 1]
+                if (last?.streaming) {
+                  next[next.length - 1] = { ...last, agentSteps: [...(last.agentSteps || []), step] }
+                }
+                return next
+              })
+            },
             onDone: (payload) => {
               const am = (payload.assistantMessage || {}) as ChatMessage
               if (!stillHere()) return
               setMessages((prev) => {
+                // The agent steps are not part of the stored message: keep the
+                // live trace of the streaming bubble on the final one.
+                const liveSteps = prev.find((m) => m.streaming)?.agentSteps
                 const next = prev.filter((m) => !m.streaming)
                 // Swap the optimistic bubble for the stored one (real id).
                 const index = next.findIndex((m) => m.type === "user" && String(m.id || "").startsWith("u_"))
                 if (index !== -1 && payload.userMessage) {
                   next[index] = { ...next[index], ...payload.userMessage }
                 }
-                return [...next, { ...am, fallback: !!(payload.fallback || am?.fallback), cached: !!(payload.cached || am?.cached) }]
+                return [...next, {
+                  ...am,
+                  fallback: !!(payload.fallback || am?.fallback),
+                  cached: !!(payload.cached || am?.cached),
+                  agentSteps: liveSteps,
+                }]
               })
               if (payload.fallback) toastFallback()
               notifyWebSearch(payload.webSearch)
