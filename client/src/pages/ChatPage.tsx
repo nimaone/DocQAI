@@ -548,17 +548,9 @@ export function ChatPage() {
   // ---------------------------------------------------------------- session
 
   const handleNewSession = async () => {
-    // Documents are only required when RAG retrieval is enabled and the answer
-    // is not allowed to come from the web alone
+    // A session may start empty: RAG-less chat and web-only chat work without
+    // documents, and the picker syncs a later selection into the session.
     const docIds = useRagRef.current ? selectedDocumentsRef.current : []
-    if (useRagRef.current && docIds.length === 0 && !webSearchRef.current) {
-      toast({
-        title: t("common.error"),
-        description: t("chat.selectAtLeastOneDocument"),
-        variant: "destructive",
-      })
-      return
-    }
     const id = await newSession(docIds)
     if (!id) {
       toast({
