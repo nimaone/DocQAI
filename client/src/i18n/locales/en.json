@@ -167,6 +167,7 @@
     "selectAtLeastOneDocument": "Select at least one document",
     "failedToCreateSession": "Failed to create chat session",
     "failedToDeleteSession": "Failed to delete chat session",
+    "sessionDocsSyncFailed": "The document selection could not be saved to this chat — the next question may still use the previous documents",
     "sessions": "Sessions",
     "newSession": "New Session",
     "noSessions": "No sessions yet. Create one to start chatting.",

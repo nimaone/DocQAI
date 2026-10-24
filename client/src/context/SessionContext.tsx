@@ -5,6 +5,8 @@ export interface Session {
   _id?: string
   id?: string
   name: string
+  /** The documents the session retrieves over (server-provided). */
+  documents?: Array<{ id: string; name: string }>
 }
 
 interface SessionContextValue {

@@ -168,6 +168,7 @@
     "selectAtLeastOneDocument": "حداقل یک سند انتخاب کنید",
     "failedToCreateSession": "ساخت نشست جدید ناموفق",
     "failedToDeleteSession": "حذف نشست ناموفق",
+    "sessionDocsSyncFailed": "ذخیرهٔ انتخاب اسناد در این گفتگو ناموفق بود — پرسش بعدی ممکن است همچنان با اسناد قبلی پاسخ داده شود",
     "failedToSwitchModel": "تغییر مدل ناموفق",
     "sessions": "نشست‌ها",
     "newSession": "نشست جدید",

@@ -61,6 +61,28 @@ class ChatSessionRepo {
     return this.getById(id, userId);
   }
 
+  /**
+   * Replace the document set of a session (the chat page syncs the document
+   * picker into the active session). The whole set swaps in ONE transaction,
+   * so a retrieval never sees a half-updated scope.
+   */
+  static async setDocuments(id, documentIds, userId) {
+    const session = await this.getById(id, userId);
+    if (!session) return null;
+    const { transaction } = require('../db/sqlite');
+    await transaction([
+      () => run('DELETE FROM chat_session_documents WHERE sessionId = ?', [id]),
+      ...((documentIds || []).map((docId) =>
+        () => run('INSERT OR IGNORE INTO chat_session_documents (sessionId, documentId) VALUES (?, ?)', [id, docId]))),
+    ]);
+    if (userId) {
+      await run('UPDATE chat_sessions SET updatedAt = ? WHERE id = ? AND user_id = ?', [new Date().toISOString(), id, userId]);
+    } else {
+      await run('UPDATE chat_sessions SET updatedAt = ? WHERE id = ?', [new Date().toISOString(), id]);
+    }
+    return this.getById(id, userId);
+  }
+
   static async delete(id, userId) {
     await run('DELETE FROM chat_session_documents WHERE sessionId = ?', [id]);
     if (userId) {

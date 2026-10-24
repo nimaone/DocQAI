@@ -85,6 +85,32 @@ router.post('/', async (req, res) => {
   }
 });
 
+// PATCH /api/chat-sessions/:id/documents
+// Replaces the document scope of the session: the chat page syncs the
+// document picker into the active session, so a question never retrieves
+// over a stale (or empty) set while the picker shows another one.
+router.patch('/:id/documents', async (req, res) => {
+  try {
+    const { documentIds } = req.body;
+    if (!Array.isArray(documentIds)) {
+      return res.status(400).json({ success: false, message: 'documentIds array required' });
+    }
+    if (documentIds.length > 0) {
+      const documents = await DocumentRepo.listAll(req.user.id);
+      const existingIds = new Set(documents.map(d => d.id));
+      if (!documentIds.every(id => existingIds.has(id))) {
+        return res.status(400).json({ success: false, message: 'One or more documents not found' });
+      }
+    }
+    const session = await ChatSessionRepo.setDocuments(req.params.id, documentIds, req.user.id);
+    if (!session) return res.status(404).json({ success: false, message: 'Chat session not found' });
+    res.json({ success: true, message: 'Session documents updated', session });
+  } catch (error) {
+    log.error({ err: error.message }, 'Error updating session documents');
+    res.status(500).json({ success: false, message: 'Failed to update session documents' });
+  }
+});
+
 // DELETE /api/chat-sessions/:id
 router.delete('/:id', async (req, res) => {
   try {

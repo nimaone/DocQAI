@@ -8,7 +8,7 @@ import { ChatEmptyState } from "@/components/chat/ChatEmptyState"
 import { ChatMessageList, type ChatMessage, type ChatSource } from "@/components/chat/ChatMessageList"
 import { ChatModelPicker } from "@/components/chat/ChatModelPicker"
 import { DocumentViewer } from "@/components/documents/DocumentViewer"
-import { getChatSessionMessages, sendMessageToSession, sendMessageStream, deleteMessagesFrom } from "@/api/chat"
+import { getChatSessionMessages, sendMessageToSession, sendMessageStream, deleteMessagesFrom, updateChatSessionDocuments } from "@/api/chat"
 import { getDocuments } from "@/api/documents"
 import { useChatModels, basename } from "@/hooks/useChatModels"
 import { useSessions } from "@/context/SessionContext"
@@ -114,10 +114,31 @@ export function ChatPage() {
   useEffect(() => {
     if (activeSessionId) {
       loadSessionMessages(activeSessionId)
+      // The picker reflects the scope of the opened session, so the next
+      // question retrieves over what this session really holds.
+      const opened = sessions.find((s) => (s._id || s.id) === activeSessionId)
+      setSelectedDocuments((opened?.documents || []).map((d) => d.id))
     } else {
       setMessages([])
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSessionId])
+
+  /** Picker change: applies to the next question AND to the active session. */
+  const handleDocumentsChange = useCallback((docIds: string[]) => {
+    setSelectedDocuments(docIds)
+    const sessId = activeSessionId
+    if (!sessId) return
+    updateChatSessionDocuments(sessId, docIds).catch(() => {
+      // The session keeps its old scope: the next question would retrieve
+      // over it, so the mismatch is worth surfacing.
+      toast({
+        title: t("common.error"),
+        description: t("chat.sessionDocsSyncFailed"),
+        variant: "destructive",
+      })
+    })
+  }, [activeSessionId, toast, t])
 
   useEffect(() => {
     // Markdown tables/code blocks change height after paint, so pin the view twice.
@@ -659,7 +680,7 @@ export function ChatPage() {
                   <ChatDocumentPicker
                     documents={documents}
                     selected={selectedDocuments}
-                    onChange={setSelectedDocuments}
+                    onChange={handleDocumentsChange}
                     disabled={documents.length === 0}
                   />
                 )}

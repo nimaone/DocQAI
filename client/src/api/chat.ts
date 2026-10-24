@@ -41,6 +41,18 @@ export const deleteChatSession = async (sessionId: string) => {
   }
 }
 
+// Description: Replace the document scope of a chat session (picker sync)
+// Endpoint: PATCH /api/chat-sessions/:id/documents
+// Request: { documentIds: string[] }
+export const updateChatSessionDocuments = async (sessionId: string, documentIds: string[]) => {
+  try {
+    const response = await api.patch(`/chat-sessions/${sessionId}/documents`, { documentIds });
+    return response.data;
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error); throw new Error((error as { response?: { data?: { message?: string } } })?.response?.data?.message || msg);
+  }
+}
+
 // Description: Get messages in a chat session
 // Endpoint: GET /api/chat-sessions/:id/messages
 // Request: {}
