@@ -1,0 +1,213 @@
+/**
+ * The agentic retrieval loop (roadmap T4): the model writes the search
+ * queries and reads the chunks itself in a capped reason–act loop on
+ * LangGraph, and its evidence replaces the static retrieval — nothing else
+ * in the pipeline moves.
+ */
+
+jest.mock('../services/llmService', () => ({
+  sendLLMRequest: jest.fn(),
+}));
+
+jest.mock('../sqlite_repos/documentChunks', () => ({
+  DocumentChunkRepo: {
+    listByDocumentIds: jest.fn(async () => ([
+      { id: 'c1', documentId: 'd1', documentName: 'جزوه.docx', content: 'تعریف پول و نقش آن در اقتصاد', chunkIndex: 0, embedding: [1, 0, 0, 0, 0, 0, 0, 0] },
+      { id: 'c2', documentId: 'd1', documentName: 'جزوه.docx', content: 'بازار پول و ابزارهای آن', chunkIndex: 1, embedding: [0, 1, 0, 0, 0, 0, 0, 0] },
+      { id: 'c3', documentId: 'd1', documentName: 'جزوه.docx', content: 'تورم و سیاست پولی', chunkIndex: 2, embedding: [0, 0, 1, 0, 0, 0, 0, 0] },
+    ])),
+  },
+}));
+
+const { sendLLMRequest } = require('../services/llmService');
+const agenticService = require('../services/agenticService');
+const { registerAgentTool } = require('../services/agentTools');
+const { DEFAULT_SETTINGS } = require('../services/settingsStore');
+
+/** Queue the control answers of one run (exhausted -> final). */
+const reply = (actions) => {
+  sendLLMRequest.mockImplementation(async () => ({
+    answer: JSON.stringify(actions.length > 0 ? actions.shift() : { action: 'final', reason: 'done' }),
+  }));
+};
+
+describe('the agentic retrieval loop', () => {
+  beforeEach(() => {
+    sendLLMRequest.mockReset();
+  });
+
+  test('is off by default, with a step cap of 3', () => {
+    expect(DEFAULT_SETTINGS.agenticRag).toBe(false);
+    expect(DEFAULT_SETTINGS.agenticMaxSteps).toBe(3);
+  });
+
+  test('the read chunks become the sources, the steps are emitted live', async () => {
+    reply([
+      { action: 'search', query: 'پول چیست', reason: 'first look' },
+      { action: 'read_chunk', chunkId: 'c1', reason: 'defines money' },
+      { action: 'final', reason: 'enough' },
+    ]);
+    const stepKinds = [];
+    const run = await agenticService.runAgenticRetrieval({
+      question: 'پول چیست؟',
+      documentIds: ['d1'],
+      settings: { similarityThreshold: 0 },
+      onStep: (s) => stepKinds.push(s.kind),
+    });
+
+    expect(run.sources.map((s) => s.id)).toEqual(['c1']);
+    expect(run.sources[0].content).toContain('تعریف پول');
+    expect(run.controlCalls).toBe(3);
+    expect(run.stoppedBy).toBe('model');
+    expect(stepKinds).toEqual(['search', 'read']);
+
+    // The control calls are deterministic (temperature 0) and carry the
+    // question, the previews and the feedback of the previous tool.
+    expect(sendLLMRequest.mock.calls[0][3].temperature).toBe(0);
+    expect(sendLLMRequest.mock.calls[0][2]).toContain('پول چیست؟');
+    expect(sendLLMRequest.mock.calls[1][2]).toContain('[c1 —');
+    expect(sendLLMRequest.mock.calls[2][2]).toContain('c1');
+  });
+
+  test('the step cap stops the loop and the last hits are admitted', async () => {
+    reply([
+      { action: 'search', query: 'پول', reason: '1' },
+      { action: 'search', query: 'بازار', reason: '2' },
+      { action: 'search', query: 'تورم', reason: 'never reached' },
+    ]);
+    const run = await agenticService.runAgenticRetrieval({
+      question: 'اقتصاد؟',
+      documentIds: ['d1'],
+      settings: { similarityThreshold: 0 },
+      maxSteps: 2,
+    });
+
+    expect(run.controlCalls).toBe(2);
+    expect(run.stoppedBy).toBe('cap');
+    // The model never read anything: the best hits of its last search are
+    // admitted so the answer is still grounded.
+    expect(run.sources.length).toBeGreaterThan(0);
+    const kinds = run.steps.map((s) => s.kind);
+    expect(kinds).toContain('admit');
+    expect(kinds).toContain('stop');
+  });
+
+  test('an unparseable control answer ends the loop instead of spinning', async () => {
+    sendLLMRequest.mockImplementation(async () => ({ answer: 'من مطمئن نیستم چه کنم' }));
+    const run = await agenticService.runAgenticRetrieval({
+      question: 'پول', documentIds: ['d1'], settings: {},
+    });
+    expect(run.stoppedBy).toBe('unparseable');
+    expect(run.sources).toEqual([]);
+    expect(run.controlCalls).toBe(1);
+  });
+
+  test('a dead provider on the first call returns null (static fallback)', async () => {
+    sendLLMRequest.mockImplementation(async () => { throw new Error('429 quota exceeded'); });
+    const run = await agenticService.runAgenticRetrieval({
+      question: 'پول', documentIds: ['d1'], settings: {},
+    });
+    expect(run).toBeNull();
+  });
+
+  test('a failure mid-loop keeps the evidence collected so far', async () => {
+    const actions = [
+      { action: 'search', query: 'پول', reason: '1' },
+      { action: 'read_chunk', chunkId: 'c1', reason: 'read it' },
+    ];
+    sendLLMRequest.mockImplementation(async () => {
+      if (actions.length === 0) throw new Error('provider died mid-loop');
+      return { answer: JSON.stringify(actions.shift()) };
+    });
+    const run = await agenticService.runAgenticRetrieval({
+      question: 'پول چیست؟', documentIds: ['d1'], settings: { similarityThreshold: 0 },
+    });
+    expect(run.sources.map((s) => s.id)).toEqual(['c1']);
+    expect(run.controlCalls).toBe(2);
+  });
+
+  test('a bad chunk id is reported back to the model', async () => {
+    reply([
+      { action: 'search', query: 'پول', reason: '1' },
+      { action: 'read_chunk', chunkId: 'nope', reason: 'wrong id' },
+      { action: 'read_chunk', chunkId: 'c1', reason: 'good id' },
+      { action: 'final', reason: 'done' },
+    ]);
+    const run = await agenticService.runAgenticRetrieval({
+      question: 'پول', documentIds: ['d1'], settings: { similarityThreshold: 0 }, maxSteps: 4,
+    });
+    // The next control prompt carries the failure of the bad read.
+    expect(sendLLMRequest.mock.calls[2][2]).toContain('no chunk with id "nope"');
+    expect(run.sources.map((s) => s.id)).toEqual(['c1']);
+  });
+
+  test('a tool registered later joins the loop without touching it', async () => {
+    const restore = registerAgentTool({
+      name: 'echo',
+      description: 'echoes its argument',
+      args: { text: 'the text' },
+      execute: async (a) => ({ ok: true, observation: `echo:${a.text}` }),
+    });
+    reply([
+      { action: 'echo', text: 'hello', reason: 'try the custom tool' },
+      { action: 'final', reason: 'done' },
+    ]);
+    const run = await agenticService.runAgenticRetrieval({
+      question: 'پول', documentIds: ['d1'], settings: {},
+    });
+    const toolStep = run.steps.find((s) => s.kind === 'tool');
+    expect(toolStep).toMatchObject({ tool: 'echo', observation: 'echo:hello' });
+    restore();
+  });
+});
+
+describe('the loop inside generateResponse', () => {
+  const { getSettings } = require('../routes/settingsRoutes');
+  const chatService = require('../services/chatService');
+
+  beforeEach(() => {
+    sendLLMRequest.mockReset();
+    getSettings().agenticRag = false;
+    getSettings().similarityThreshold = 0;
+  });
+
+  test('on: the loop collects the sources, the standard pipeline answers', async () => {
+    getSettings().agenticRag = true;
+    const actions = [
+      { action: 'search', query: 'پول', reason: '1' },
+      { action: 'read_chunk', chunkId: 'c1', reason: 'read it' },
+      { action: 'final', reason: 'done' },
+    ];
+    sendLLMRequest.mockImplementation(async (_p, _m, message) => {
+      if (String(message).includes('retrieval agent')) {
+        return { answer: JSON.stringify(actions.shift()) };
+      }
+      return { answer: 'پاسخ نهایی مدل' };
+    });
+
+    const stepKinds = [];
+    const res = await chatService.generateResponse('پول چیست؟', ['d1'], true, [], {
+      onAgentStep: (s) => stepKinds.push(s.kind),
+    });
+
+    expect(res.answer).toBe('پاسخ نهایی مدل');
+    expect(res.fallback).toBe(false);
+    expect(res.sources[0].documentId).toBe('d1');
+    expect(res.agentSteps.map((s) => s.kind)).toEqual(['search', 'read']);
+    expect(stepKinds).toEqual(['search', 'read']);
+    // The answer prompt carries the evidence the agent read.
+    const answerPrompt = sendLLMRequest.mock.calls
+      .map((c) => String(c[2]))
+      .find((p) => !p.includes('retrieval agent'));
+    expect(answerPrompt).toContain('تعریف پول');
+  });
+
+  test('off: the pipeline runs exactly as before, no agent calls', async () => {
+    sendLLMRequest.mockImplementation(async () => ({ answer: 'پاسخ' }));
+    const res = await chatService.generateResponse('پول چیست؟', ['d1'], true, [], {});
+    expect(res.answer).toBe('پاسخ');
+    const prompts = sendLLMRequest.mock.calls.map((c) => String(c[2]));
+    expect(prompts.some((p) => p.includes('retrieval agent'))).toBe(false);
+    expect(res.agentSteps).toBeUndefined();
+  });
+});

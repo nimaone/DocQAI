@@ -51,6 +51,8 @@ const expansionArg = option('--context-expansion', null);
 const decompositionArg = option('--decomposition', null);
 // 'on' | 'off' — overrides the cross-encoder reranker for this run
 const rerankArg = option('--rerank', null);
+// 'on' | 'off' — overrides the agentic retrieval loop (T4) for this run
+const agenticArg = option('--agentic', null);
 // 'on' | 'off' — overrides the light Persian stemming in BM25 for this run
 const stemmingArg = option('--stemming', null);
 // 'off' — force the JS dense scan instead of the sqlite-vec index (A/B)
@@ -188,6 +190,9 @@ async function main() {
   if (rerankArg !== null) {
     settings.rerankEnabled = rerankArg === 'on' || rerankArg === 'true';
   }
+  if (agenticArg !== null) {
+    settings.agenticRag = agenticArg === 'on' || agenticArg === 'true';
+  }
   if (stemmingArg !== null) {
     settings.bm25Stemming = stemmingArg === 'on' || stemmingArg === 'true';
   }
@@ -204,7 +209,7 @@ async function main() {
   }
   const vecMode = vecArg === 'off' ? 'off' : (vecIndex.isAvailable() ? 'on' : 'n/a');
 
-  console.log(`\nEval: ${questions.length} questions | top-k ${topK} | threshold ${threshold} | dense ${useDense ? 'on' : 'off'} | expansion ${settings.contextExpansion ? 'on' : 'off'} | decomposition ${settings.queryDecomposition ? 'on' : 'off'} | rerank ${settings.rerankEnabled ? 'on' : 'off'} | stemming ${settings.bm25Stemming ? 'on' : 'off'} | vec ${vecMode} | temperature ${settings.temperature}`);
+  console.log(`\nEval: ${questions.length} questions | top-k ${topK} | threshold ${threshold} | dense ${useDense ? 'on' : 'off'} | expansion ${settings.contextExpansion ? 'on' : 'off'} | decomposition ${settings.queryDecomposition ? 'on' : 'off'} | rerank ${settings.rerankEnabled ? 'on' : 'off'} | agentic ${settings.agenticRag ? `on (${settings.agenticMaxSteps} steps)` : 'off'} | stemming ${settings.bm25Stemming ? 'on' : 'off'} | vec ${vecMode} | temperature ${settings.temperature}`);
   if (!useDense) {
     // Without the embedding model the dense signal is simply missing.
     // (The module exports a singleton instance, not a class holder.)
@@ -225,11 +230,25 @@ async function main() {
     let answer = null;
     let answerCheck = null;
     try {
-      const sources = await chatService.findRelevantSources(q.question, q.documentIds, {
-        topK,
-        threshold,
-        vec: vecArg === 'off' ? false : undefined,
-      });
+      // With the agentic loop on, the loop IS the retrieval (and its empty
+      // result falls back to the static ranking, exactly like chatService).
+      let sources = null;
+      if (settings.agenticRag) {
+        const agent = await require('../services/agenticService').runAgenticRetrieval({
+          question: q.question,
+          documentIds: q.documentIds,
+          history: [],
+          settings,
+        });
+        sources = agent && agent.sources.length > 0 ? agent.sources : null;
+      }
+      if (!sources) {
+        sources = await chatService.findRelevantSources(q.question, q.documentIds, {
+          topK,
+          threshold,
+          vec: vecArg === 'off' ? false : undefined,
+        });
+      }
       retrieved = sources.map(s => s.id);
 
       if (full && q.category !== 'negative') {
@@ -346,7 +365,7 @@ async function main() {
   const report = {
     generatedAt: new Date().toISOString(),
     questionsFile: path.relative(process.cwd(), questionsFile),
-    config: { topK, threshold, dense: useDense, full, contextExpansion: !!settings.contextExpansion, queryDecomposition: !!settings.queryDecomposition, rerank: !!settings.rerankEnabled, stemming: !!settings.bm25Stemming, vec: vecArg !== 'off', concurrency, repeat },
+    config: { topK, threshold, dense: useDense, full, contextExpansion: !!settings.contextExpansion, queryDecomposition: !!settings.queryDecomposition, rerank: !!settings.rerankEnabled, agentic: !!settings.agenticRag, agenticMaxSteps: settings.agenticMaxSteps, stemming: !!settings.bm25Stemming, vec: vecArg !== 'off', concurrency, repeat },
     settings: {
       modelName: settings.modelName,
       llmProvider: settings.llmProvider,

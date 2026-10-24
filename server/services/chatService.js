@@ -20,6 +20,10 @@ const {
   safeSettings, cacheEnabled, cacheThreshold, cacheTtlMs, deriveSpeed,
   resolveProvider, buildRagPrompt, buildPlainPrompt, splitReasoning, buildDegradedRagAnswer,
 } = require('./promptBuilder');
+// The agentic loop (opt-in) is an alternative SOURCE COLLECTOR: when it is on
+// it replaces findRelevantSources for that request; everything downstream is
+// shared. It never requires the @langchain/langgraph package at boot.
+const agenticService = require('./agenticService');
 
 /** How many web results are added to the context of one answer. */
 const WEB_SEARCH_MAX_RESULTS = 5;
@@ -61,6 +65,8 @@ class ChatService {
       let cached = false;
       let verification = null;
       let displaySources = [];
+      // The step log of the agentic loop (null = the static retrieval ran).
+      let agentSteps = null;
       // Reported to the client so that a failed search is not a silent no-op.
       const webSearchInfo = opts.webSearch
         ? { requested: true, results: 0, failed: !webSearch.isAvailable() }
@@ -106,10 +112,37 @@ class ChatService {
           }
         }
 
-        // Find relevant document chunks (honors maxRetrievalResults/similarityThreshold)
-        sources = useRag
-          ? await this.findRelevantSources(q, documentIds, { questionVector, history })
-          : [];
+        // Find relevant document chunks (honors maxRetrievalResults/similarityThreshold).
+        // The agentic loop (roadmap T4, opt-in) collects them differently: the
+        // model writes the queries and reads the chunks itself in a capped
+        // reason-act loop. It is document-only — a request with the live web
+        // search keeps the static path so the web results join exactly as
+        // before. When the loop yields nothing (off, failed, empty) the
+        // static hybrid retrieval runs: the pipeline below is the same either
+        // way, so the answer is never worse than without the loop.
+        if (useRag && settings.agenticRag && !opts.webSearch) {
+          const agent = await agenticService.runAgenticRetrieval({
+            question: q,
+            documentIds,
+            history,
+            settings,
+            onStep: opts.onAgentStep,
+          });
+          if (agent && agent.sources.length > 0) {
+            sources = agent.sources;
+            agentSteps = agent.steps;
+          } else if (agent) {
+            log.info('Agentic loop yielded no sources, falling back to the static retrieval');
+            if (typeof opts.onAgentStep === 'function') {
+              opts.onAgentStep({ kind: 'fallback', reason: 'no-sources' });
+            }
+          }
+        }
+        if (sources.length === 0) {
+          sources = useRag
+            ? await this.findRelevantSources(q, documentIds, { questionVector, history })
+            : [];
+        }
 
         // Live web search (opt-in). The results are appended to the document
         // sources: the prompt, the citations and the groundedness check then
@@ -213,6 +246,8 @@ class ChatService {
         providerError,
         // null when the web search was not requested.
         webSearch: webSearchInfo,
+        // The live trace of the agentic loop (undefined for the static path).
+        agentSteps: agentSteps || undefined,
       };
     } catch (error) {
       log.error({ err: error.message }, 'Error generating AI response');

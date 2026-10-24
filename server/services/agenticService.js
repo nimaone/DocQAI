@@ -1,0 +1,305 @@
+/**
+ * The agentic retrieval loop (roadmap T4): a capped reason–act loop on
+ * LangGraph in which the model itself writes the search queries, reads the
+ * chunks and decides when the evidence is enough.
+ *
+ * The loop only COLLECTS the sources — it is an alternative to
+ * chatService.findRelevantSources, not to the pipeline. The answer
+ * generation, the citations, the groundedness check and the semantic cache
+ * stay exactly as they are, so turning the setting off restores the static
+ * pipeline bit for bit.
+ *
+ * Failure semantics (a weak local model must never break the answer):
+ *   - the first control call failing  -> null, the caller falls back to the
+ *     static retrieval;
+ *   - a failure mid-loop              -> the evidence collected so far;
+ *   - an unparseable control answer   -> the loop ends (no spinning);
+ *   - the step budget exhausted       -> the loop ends at the cap.
+ */
+
+const { sendLLMRequest } = require('./llmService');
+const { parseJsonObject } = require('./jsonExtract');
+const { resolveProvider, splitReasoning, formatHistory } = require('./promptBuilder');
+const { expandWithNeighbours, clampInt } = require('./retrievalUtils');
+const { createToolContext, listAgentTools } = require('./agentTools');
+const { log } = require('../middleware/security');
+
+// Optional at runtime: without the package the loop answers null and the
+// static retrieval serves the question (the app keeps booting).
+let langgraph = null;
+try {
+  langgraph = require('@langchain/langgraph');
+} catch {
+  langgraph = null;
+}
+
+/** The control answers are tiny: an action and a reason, nothing else. */
+const CONTROL_MAX_TOKENS = 300;
+/** Hard ceiling regardless of the settings (a runaway loop would burn the CPU). */
+const ABSOLUTE_MAX_STEPS = 6;
+/** How many previews the control prompt repeats (the freshest ones stay). */
+const MAX_PROMPT_PREVIEWS = 12;
+
+const CONTROL_PROMPT = `You are the retrieval agent of a local document question-answering system.
+Your only job: collect the document chunks that together answer the user's question.
+
+Answer with ONE JSON object and nothing else:
+{"action": "search", "query": "<one standalone search query>", "reason": "<at most 15 words>"}
+{"action": "read_chunk", "chunkId": "<id of a search preview>", "reason": "<at most 15 words>"}
+{"action": "final", "reason": "<at most 15 words>"}
+
+Rules:
+- Write each search query in the same language as the question and make it standalone (resolve pronouns using the conversation).
+- Never repeat a query that already ran; reformulate it instead.
+- Only chunks opened with read_chunk count as evidence for the answer. Read every chunk you intend to cite.
+- Choose final as soon as the evidence you have read is enough to answer. Do not over-search.`;
+
+/** The state block the control model sees: what it asked, found and read. */
+function buildControlPrompt(state, ctx) {
+  const previews = Array.from(ctx.seenPreviews.values()).slice(-MAX_PROMPT_PREVIEWS);
+  const previewText = previews.length === 0
+    ? '(nothing found yet)'
+    : previews
+      .map((p) => `[${p.id} — ${p.documentName}, chunk ${p.chunkIndex}] ${p.preview}`)
+      .join('\n');
+  const evidenceText = state.evidenceIds.length === 0
+    ? '(none yet)'
+    : state.evidenceIds.join(', ');
+  const queriesText = state.queriesRun.length === 0
+    ? '(none yet)'
+    : state.queriesRun.map((q) => `"${q}"`).join(', ');
+
+  return `${CONTROL_PROMPT}
+
+Conversation so far (context only, not a factual source):
+${formatHistory(state.history) || '(no conversation)'}
+
+Question: ${state.question}
+
+Tool calls left: ${state.stepsLeft}
+Queries already run: ${queriesText}
+Last tool result: ${state.lastNote || 'ok'}
+
+Search previews so far:
+${previewText}
+
+Evidence read so far (chunks admitted for the answer): ${evidenceText}
+
+Your JSON:`;
+}
+
+/**
+ * One run of the loop.
+ *
+ * @param {object} params
+ * @param {string} params.question the user question
+ * @param {string[]} params.documentIds scope documents
+ * @param {Array<{type:string,content:string}>} [params.history] conversation
+ * @param {object} [params.settings] the live settings
+ * @param {(step: object) => void} [params.onStep] live progress emitter
+ * @param {number} [params.maxSteps] override of settings.agenticMaxSteps
+ * @returns {Promise<{sources: Array, steps: Array, controlCalls: number,
+ *                    stoppedBy: string}|null>} null = use the static retrieval
+ */
+async function runAgenticRetrieval(params) {
+  const {
+    question, documentIds, history = [], settings = {},
+    onStep, maxSteps,
+  } = params;
+
+  if (!langgraph) {
+    log.warn('Agentic loop requested but @langchain/langgraph is not installed');
+    return null;
+  }
+
+  const budget = clampInt(maxSteps ?? settings.agenticMaxSteps ?? 3, 1, ABSOLUTE_MAX_STEPS);
+  const steps = [];
+  let controlCalls = 0;
+
+  const emit = (step) => {
+    const entry = { ...step, index: steps.length + 1 };
+    steps.push(entry);
+    if (typeof onStep === 'function') {
+      try { onStep(entry); } catch { /* a listener must not break the loop */ }
+    }
+  };
+
+  const ctx = await createToolContext({ documentIds, settings });
+  if (ctx.chunks.length === 0) {
+    return { sources: [], steps, controlCalls: 0, stoppedBy: 'empty' };
+  }
+  // The tools of this run: a snapshot, so the registry may change later.
+  const tools = new Map(listAgentTools().map((t) => [t.name, t]));
+
+  const { Annotation, StateGraph, START, END } = langgraph;
+  const AgentState = Annotation.Root({
+    question: Annotation({ default: () => '' }),
+    history: Annotation({ default: () => [] }),
+    stepsLeft: Annotation({ default: () => 0 }),
+    queriesRun: Annotation({ default: () => [] }),
+    evidenceIds: Annotation({ default: () => [] }),
+    action: Annotation({ default: () => '' }),
+    args: Annotation({ default: () => ({}) }),
+    /** Feedback of the last tool call, shown to the model on the next turn. */
+    lastNote: Annotation({ default: () => '' }),
+    stoppedBy: Annotation({ default: () => '' }),
+  });
+
+  /** Ask the model for the next action. Any failure becomes action "error". */
+  const reasonNode = async (state) => {
+    const { provider, model } = resolveProvider(settings);
+    try {
+      const raw = await sendLLMRequest(provider, model, buildControlPrompt(state, ctx), {
+        temperature: 0,
+        maxTokens: CONTROL_MAX_TOKENS,
+      });
+      controlCalls += 1;
+      const { answer } = splitReasoning(raw);
+      const parsed = parseJsonObject(answer);
+      if (!parsed || typeof parsed.action !== 'string') {
+        // Unusable output: stop instead of guessing what the model meant.
+        return { action: 'final', args: {}, stoppedBy: 'unparseable' };
+      }
+      return { action: parsed.action.trim().toLowerCase(), args: parsed };
+    } catch (e) {
+      return { action: 'error', args: {}, stoppedBy: e.message };
+    }
+  };
+
+  /** Run the chosen tool and fold the result into the run context. */
+  const actNode = async (state) => {
+    const tool = tools.get(state.action);
+    let result;
+    if (!tool) {
+      result = { ok: false, error: `unknown tool "${state.action}" — available: ${Array.from(tools.keys()).join(', ')}` };
+    } else {
+      try {
+        result = await tool.execute(state.args, ctx);
+      } catch (e) {
+        result = { ok: false, error: e.message };
+      }
+    }
+
+    const patch = {
+      stepsLeft: state.stepsLeft - 1,
+      queriesRun: state.queriesRun,
+      evidenceIds: state.evidenceIds,
+      lastNote: '',
+    };
+
+    if (state.action === 'search') {
+      const query = String(state.args.query || '').trim();
+      patch.queriesRun = [...state.queriesRun, query];
+      if (result.ok) {
+        for (const preview of result.hits) {
+          if (!ctx.seenPreviews.has(preview.id)) ctx.seenPreviews.set(preview.id, preview);
+        }
+        emit({ kind: 'search', query, found: result.hits.length });
+      } else {
+        patch.lastNote = `search failed: ${result.error}`;
+        emit({ kind: 'error', message: result.error });
+      }
+    } else if (state.action === 'read_chunk') {
+      if (result.ok) {
+        if (!patch.evidenceIds.includes(result.chunk.id)) {
+          patch.evidenceIds = [...state.evidenceIds, result.chunk.id];
+        }
+        emit({
+          kind: 'read',
+          chunkId: result.chunk.id,
+          documentName: result.chunk.documentName,
+          chunkIndex: result.chunk.chunkIndex,
+        });
+      } else {
+        patch.lastNote = `read_chunk failed: ${result.error}`;
+        emit({ kind: 'error', message: result.error });
+      }
+    } else if (!result.ok) {
+      patch.lastNote = result.error;
+      emit({ kind: 'error', message: result.error });
+    } else {
+      // A registered custom tool (registerAgentTool): its observation goes
+      // back to the model and into the step log.
+      patch.lastNote = result.observation || 'ok';
+      emit({ kind: 'tool', tool: state.action, observation: patch.lastNote });
+    }
+    return patch;
+  };
+
+  const graph = new StateGraph(AgentState)
+    .addNode('reason', reasonNode)
+    .addNode('act', actNode)
+    .addEdge(START, 'reason')
+    .addConditionalEdges('reason', (state) => {
+      if (state.action === 'final') return 'end';
+      if (state.action === 'error') return 'end';
+      if (state.stepsLeft <= 0) return 'end';
+      return 'act';
+    }, { act: 'act', end: END })
+    // The budget is spent after the act node: no extra control call is made
+    // just to be told the loop is over.
+    .addConditionalEdges('act', (state) => (state.stepsLeft <= 0 ? 'end' : 'reason'), { reason: 'reason', end: END })
+    .compile();
+
+  let final;
+  try {
+    final = await graph.invoke(
+      {
+        question: String(question || ''), history, stepsLeft: budget,
+        queriesRun: [], evidenceIds: [], action: '', args: {}, lastNote: '', stoppedBy: '',
+      },
+      { recursionLimit: budget * 2 + 8 },
+    );
+  } catch (e) {
+    // The graph itself failed (not an LLM error — those are caught above).
+    log.warn({ err: e.message }, 'Agentic loop crashed, using whatever was collected');
+    final = null;
+  }
+
+  // The very first control call failed: nothing was collected at all, the
+  // caller is better off with the static retrieval.
+  if (controlCalls === 0) return null;
+
+  let evidenceIds = final ? final.evidenceIds : [];
+  // Evidence admission fallback: the model went final (or hit the cap) after
+  // searching without reading. The previews it saw ARE its choice — the best
+  // hits of the last search are admitted instead of answering with nothing.
+  if (evidenceIds.length === 0 && ctx.lastHitIds.length > 0) {
+    evidenceIds = ctx.lastHitIds;
+    emit({ kind: 'admit', reason: 'final-after-search' });
+  }
+
+  const sources = evidenceIds
+    .map((id) => {
+      const chunk = ctx.byId.get(id);
+      if (!chunk) return null;
+      const preview = ctx.seenPreviews.get(id);
+      return {
+        ...chunk,
+        relevance: preview ? preview.score : 0,
+      };
+    })
+    .filter(Boolean);
+
+  // The context expansion applies to the agent's evidence the same way it
+  // applies to the static retrieval (the setting means one thing everywhere).
+  let finalSources = sources;
+  if (settings.contextExpansion && sources.length > 0) {
+    finalSources = expandWithNeighbours(sources, ctx.chunks, settings.contextExpansionWindow ?? 1);
+  }
+
+  const stoppedBy = final
+    ? (final.stoppedBy || (final.action === 'final' ? 'model' : (final.stepsLeft <= 0 ? 'cap' : 'model')))
+    : 'crashed';
+  if (stoppedBy !== 'model') {
+    emit({ kind: 'stop', reason: stoppedBy });
+  }
+
+  log.info({
+    steps: steps.length, controlCalls, evidence: finalSources.length, stoppedBy,
+  }, 'Agentic retrieval loop finished');
+
+  return { sources: finalSources, steps, controlCalls, stoppedBy };
+}
+
+module.exports = { runAgenticRetrieval, CONTROL_PROMPT, ABSOLUTE_MAX_STEPS };

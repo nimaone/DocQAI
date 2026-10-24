@@ -14,6 +14,7 @@
   "license": "ISC",
   "dependencies": {
     "@anthropic-ai/sdk": "^0.27.3",
+    "@langchain/langgraph": "^1.5.2",
     "@persian-tools/persian-tools": "^4.0.4",
     "axios": "^1.7.7",
     "bcrypt": "^5.1.1",

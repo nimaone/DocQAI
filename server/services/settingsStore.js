@@ -64,6 +64,13 @@ const DEFAULT_SETTINGS = {
   rerankModel: 'bge-reranker-v2-m3',
   rerankCandidates: 20,
   rerankMinScore: 0,
+  // Agentic retrieval loop (roadmap T4): the model itself writes the search
+  // queries and reads the chunks in a capped reason-act loop (LangGraph)
+  // before the answer is generated. Opt-in; it replaces only the source
+  // collection — everything downstream (prompt, citations, groundedness
+  // check, cache) is shared with the static pipeline.
+  agenticRag: false,
+  agenticMaxSteps: 3,
   // Custom providers: any endpoint that speaks the OpenAI chat API.
   // Every provider has its own base URL, key and list of models. The keys
   // never leave the server (they are not part of the public settings).
@@ -496,6 +503,18 @@ function validateSetting(key, value) {
     case 'rerankMinScore': {
       if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
         return 'rerankMinScore must be a number between 0 and 1';
+      }
+      return null;
+    }
+    case 'agenticRag': {
+      if (typeof value !== 'boolean') {
+        return 'agenticRag must be a boolean';
+      }
+      return null;
+    }
+    case 'agenticMaxSteps': {
+      if (!Number.isInteger(value) || value < 1 || value > 6) {
+        return 'agenticMaxSteps must be an integer between 1 and 6';
       }
       return null;
     }

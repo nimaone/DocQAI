@@ -193,7 +193,10 @@ router.post('/:id/messages', async (req, res) => {
           onReasoning,
           think: typeof think === 'boolean' ? think : undefined,
           webSearch: useWeb,
-          cacheScope
+          cacheScope,
+          // Live progress of the agentic loop (opt-in): every tool call of the
+          // model arrives as its own event, before the first answer token.
+          onAgentStep: (step) => send({ type: 'agentStep', step })
         });
         if (aiResponse.fallback || aiResponse.cached) {
           // Neither the degraded text nor a cached answer was streamed
