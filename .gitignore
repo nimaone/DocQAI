@@ -9,9 +9,23 @@ package-lock.json
 server/uploads/*
 !server/uploads/.gitkeep
 server/data/*.sqlite3
+# The mined Persian corpora stay local (hundreds of MB): faZwnj.js degrades
+# to the persian-tools rules when they are absent, and the mining scripts
+# (gitignored above) rebuild them.
+server/data/*.txt
+server/data/*.parquet
+server/data/*.csv
 # llama.cpp router preset, generated from the model library on every start
 server/data/llama-models.ini
 client/dist/
+
+# ZWNJ statistics mined from the corpora above: local data, the loaders in
+# faZwnj.js tolerate their absence (empty maps -> persian-tools fallback).
+server/services/faZwnj*.json
+server/services/faZwnjVeto.txt
+# The lexicon dump the build scripts consume; faLexicon.js only needs the
+# small faLexicon.txt, which stays tracked.
+server/services/faLexiconData.json
 
 # Local ML models
 models/
