@@ -6,6 +6,7 @@ const { DocumentRepo } = require('../sqlite_repos/documents');
 const { DocumentChunkRepo } = require('../sqlite_repos/documentChunks');
 const DocumentService = require('../services/documentService');
 const EmbeddingService = require('../services/embeddingService');
+const { getOutline } = require('../services/outlineService');
 const { authenticate } = require('../middleware/auth');
 const { log } = require('../middleware/security');
 
@@ -219,6 +220,25 @@ router.get('/:id/chunks', async (req, res) => {
   } catch (error) {
     log.error({ err: error.message }, 'Error getting document chunks');
     res.status(500).json({ success: false, message: 'Failed to get document chunks' });
+  }
+});
+
+/**
+ * The structural outline of one document (title/level/start chunk per
+ * section). Documents ingested before the outline feature have none stored:
+ * getOutline builds it on demand once, which doubles as the backfill. The
+ * document viewer's table of contents and the jump-to-source navigation eat
+ * this.
+ */
+router.get('/:id/outline', async (req, res) => {
+  try {
+    const document = await DocumentRepo.getById(req.params.id, req.user.id);
+    if (!document) return res.status(404).json({ success: false, message: 'Document not found' });
+    const sections = await getOutline(req.params.id);
+    res.json({ success: true, sections });
+  } catch (error) {
+    log.error({ err: error.message }, 'Error getting document outline');
+    res.status(500).json({ success: false, message: 'Failed to get document outline' });
   }
 });
 
