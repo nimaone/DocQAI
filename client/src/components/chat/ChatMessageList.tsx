@@ -17,6 +17,9 @@ export interface ChatSource {
   type?: "document" | "web"
   /** Live web results only: the page the summary came from. */
   url?: string
+  /** The exact chunk the answer grounded on: the citation jump target. */
+  documentId?: string | null
+  chunkIndex?: number | null
 }
 
 /** The host of a url, for the source header: "www." is noise there. */
@@ -177,7 +180,13 @@ export function ChatMessageList({
                       {t("chat.thinking")}
                     </span>
                   ) : (
-                    <MarkdownText text={message.content} />
+                    <MarkdownText
+                      text={message.content}
+                      onCitation={(n) => {
+                        const source = message.sources?.[n - 1]
+                        if (source) onOpenSource(source)
+                      }}
+                    />
                   )}
                   {message.streaming && message.content && (
                     <span className="ms-0.5 inline-block h-4 w-2 animate-pulse rounded-sm bg-primary/50 align-middle" />
@@ -357,6 +366,10 @@ export function ChatMessageList({
                           <>
                             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                               <span className="flex min-w-0 items-center gap-2">
+                                {/* The number the inline citations ([منبع N]) refer to. */}
+                                <Badge variant="outline" className="shrink-0 text-xs tabular-nums">
+                                  {formatNumber(sourceIndex + 1, language)}
+                                </Badge>
                                 {isWeb ? (
                                   <Globe className="h-3.5 w-3.5 shrink-0 text-primary" />
                                 ) : (

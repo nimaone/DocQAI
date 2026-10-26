@@ -24,8 +24,22 @@ const HEADING = /^(#{1,6})\s+(.*)$/
 const QUOTE = /^\s*>\s?(.*)$/
 const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/
 
+// Citations the RAG prompt asks the model to write: [منبع ۱], [منبع1],
+// [Source 3] — and a bare [2]. Persian and Arabic-Indic digits both occur.
+// It must stay ahead of the generic link alternative, which needs a "(".
+const CITATION_SOURCE =
+  '\\[(?:منبع|Source)?\\s*[0-9\\u06F0-\\u06F9\\u0660-\\u0669]+\\]'
 const INLINE_SOURCE =
-  '(`[^`\\n]+`|\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__|\\*[^*\\n]+\\*|_[^_\\n]+_|~~[^~\\n]+~~|\\[[^\\]\\n]+\\]\\([^)\\s]+\\))'
+  '(`[^`\\n]+`|\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__|\\*[^*\\n]+\\*|_[^_\\n]+_|~~[^~\\n]+~~|' + CITATION_SOURCE + '|\\[[^\\]\\n]+\\]\\([^)\\s]+\\))'
+
+/** Persian/Arabic-Indic digits of a citation marker become the source index. */
+function citationNumber(token: string): number {
+  const digits = token
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+  const n = parseInt(digits.replace(/[^\d]/g, ""), 10)
+  return Number.isFinite(n) && n > 0 ? n : 0
+}
 
 function isTableStart(lines: string[], i: number) {
   const head = lines[i]
@@ -146,7 +160,11 @@ function parseBlocks(source: string): Block[] {
   return blocks
 }
 
-function renderInline(text: string, keyPrefix = "i"): ReactNode[] {
+function renderInline(
+  text: string,
+  keyPrefix = "i",
+  onCitation?: (n: number) => void,
+): ReactNode[] {
   const re = new RegExp(INLINE_SOURCE, "g")
   const nodes: ReactNode[] = []
   let last = 0
@@ -168,20 +186,39 @@ function renderInline(text: string, keyPrefix = "i"): ReactNode[] {
           {token.slice(1, -1)}
         </code>,
       )
+    } else if (/^\[(?:منبع|Source)?\s*[0-9\u06F0-\u06F9\u0660-\u0669]+\]$/.test(token)) {
+      // A citation marker: clickable when the chat knows where to jump,
+      // plain text otherwise (e.g. the viewer or a copy of the text).
+      const n = citationNumber(token)
+      if (onCitation && n > 0) {
+        nodes.push(
+          <button
+            key={key}
+            type="button"
+            onClick={() => onCitation(n)}
+            title={token}
+            className="mx-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary/10 px-1 align-middle text-[11px] font-medium text-primary ring-1 ring-primary/30 transition-colors hover:bg-primary/20"
+          >
+            {n}
+          </button>,
+        )
+      } else {
+        nodes.push(token)
+      }
     } else if (token.startsWith("**") || token.startsWith("__")) {
       nodes.push(
         <strong key={key} className="font-semibold">
-          {renderInline(token.slice(2, -2), `${key}-`)}
+          {renderInline(token.slice(2, -2), `${key}-`, onCitation)}
         </strong>,
       )
     } else if (token.startsWith("~~")) {
       nodes.push(
         <s key={key} className="opacity-70">
-          {renderInline(token.slice(2, -2), `${key}-`)}
+          {renderInline(token.slice(2, -2), `${key}-`, onCitation)}
         </s>,
       )
     } else if (token.startsWith("*") || token.startsWith("_")) {
-      nodes.push(<em key={key}>{renderInline(token.slice(1, -1), `${key}-`)}</em>)
+      nodes.push(<em key={key}>{renderInline(token.slice(1, -1), `${key}-`, onCitation)}</em>)
     } else {
       const link = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(token)
       if (link && /^https?:\/\//i.test(link[2])) {
@@ -211,9 +248,12 @@ function renderInline(text: string, keyPrefix = "i"): ReactNode[] {
 interface MarkdownTextProps {
   text: string
   className?: string
+  /** Citation markers ([منبع ۳] / [Source 3]) call this with the 1-based
+   *  source number; without it they render as plain text. */
+  onCitation?: (n: number) => void
 }
 
-export function MarkdownText({ text, className }: MarkdownTextProps) {
+export function MarkdownText({ text, className, onCitation }: MarkdownTextProps) {
   const blocks = useMemo(() => parseBlocks(text), [text])
 
   return (
@@ -223,7 +263,7 @@ export function MarkdownText({ text, className }: MarkdownTextProps) {
           case "p":
             return (
               <p key={index} className="whitespace-pre-wrap">
-                {renderInline(block.lines.join("\n"))}
+                {renderInline(block.lines.join("\n"), "i", onCitation)}
               </p>
             )
 
@@ -236,7 +276,7 @@ export function MarkdownText({ text, className }: MarkdownTextProps) {
                   block.level <= 2 ? "text-base" : "text-sm",
                 )}
               >
-                {renderInline(block.text)}
+                {renderInline(block.text, `h${index}-`, onCitation)}
               </p>
             )
 
@@ -258,13 +298,13 @@ export function MarkdownText({ text, className }: MarkdownTextProps) {
             return block.ordered ? (
               <ol key={index} start={block.start} className="list-decimal space-y-1 ps-5">
                 {block.items.map((item, itemIndex) => (
-                  <li key={itemIndex}>{renderInline(item)}</li>
+                  <li key={itemIndex}>{renderInline(item, `o${itemIndex}-`, onCitation)}</li>
                 ))}
               </ol>
             ) : (
               <ul key={index} className="list-disc space-y-1 ps-5">
                 {block.items.map((item, itemIndex) => (
-                  <li key={itemIndex}>{renderInline(item)}</li>
+                  <li key={itemIndex}>{renderInline(item, `u${itemIndex}-`, onCitation)}</li>
                 ))}
               </ul>
             )
@@ -275,7 +315,7 @@ export function MarkdownText({ text, className }: MarkdownTextProps) {
                 key={index}
                 className="border-s-2 border-border ps-3 text-muted-foreground"
               >
-                {renderInline(block.lines.join("\n"))}
+                {renderInline(block.lines.join("\n"), `q${index}-`, onCitation)}
               </blockquote>
             )
 
@@ -293,7 +333,7 @@ export function MarkdownText({ text, className }: MarkdownTextProps) {
                           key={cellIndex}
                           className="border-b border-border px-3 py-1.5 text-start font-medium text-foreground"
                         >
-                          {renderInline(cell, `h${cellIndex}-`)}
+                          {renderInline(cell, `h${cellIndex}-`, onCitation)}
                         </th>
                       ))}
                     </tr>
@@ -306,7 +346,7 @@ export function MarkdownText({ text, className }: MarkdownTextProps) {
                             key={cellIndex}
                             className="border-b border-border px-3 py-1.5 align-top last:border-0"
                           >
-                            {renderInline(cell, `r${rowIndex}c${cellIndex}-`)}
+                            {renderInline(cell, `r${rowIndex}c${cellIndex}-`, onCitation)}
                           </td>
                         ))}
                       </tr>

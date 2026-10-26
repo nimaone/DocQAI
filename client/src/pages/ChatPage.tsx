@@ -57,6 +57,9 @@ export function ChatPage() {
   const [showJump, setShowJump] = useState(false)
   const [viewerDocument, setViewerDocument] = useState<ChatDocument | null>(null)
   const [viewerHighlight, setViewerHighlight] = useState<string | undefined>(undefined)
+  // The exact chunk a clicked citation points at: a stronger jump than the
+  // text match alone.
+  const [viewerChunkIndex, setViewerChunkIndex] = useState<number | null>(null)
   const [editIndex, setEditIndex] = useState<number | null>(null)
 
   const savedPrefs = useRef(loadComposerPrefs())
@@ -532,7 +535,9 @@ export function ChatPage() {
   )
 
   const openSource = (source: ChatSource) => {
-    const match = findDocument(source.document)
+    // The source carries its documentId: the exact match wins; the name
+    // matching stays for old messages saved before the field existed.
+    const match = (source.documentId && documents.find((d) => d._id === source.documentId)) || findDocument(source.document)
     if (!match) {
       toast({
         title: t("common.error"),
@@ -542,6 +547,7 @@ export function ChatPage() {
       return
     }
     setViewerHighlight(source.chunk)
+    setViewerChunkIndex(typeof source.chunkIndex === "number" ? source.chunkIndex : null)
     setViewerDocument(match)
   }
 
@@ -709,9 +715,11 @@ export function ChatPage() {
         <DocumentViewer
           document={viewerDocument}
           highlight={viewerHighlight}
+          highlightChunkIndex={viewerChunkIndex}
           onClose={() => {
             setViewerDocument(null)
             setViewerHighlight(undefined)
+            setViewerChunkIndex(null)
           }}
         />
       )}

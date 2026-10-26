@@ -158,6 +158,26 @@ export const getDocumentChunks = async (documentId: string) => {
   }
 }
 
+export interface DocumentOutlineSection {
+  title: string
+  level: number
+  chunkIndex: number
+}
+
+// Description: The structural outline of a document (its table of contents)
+// Endpoint: GET /api/documents/:id/outline
+// Response: { success: boolean, sections: Array<{ title: string, level: number, chunkIndex: number }> }
+// A failure here must never break the viewer: the outline is a navigation aid.
+export const getDocumentOutline = async (documentId: string): Promise<DocumentOutlineSection[]> => {
+  try {
+    const response = await api.get(`/documents/${documentId}/outline`);
+    return response.data?.sections || [];
+  } catch (error: unknown) {
+    console.error('Get outline failed:', error);
+    return [];
+  }
+}
+
 // Description: Check embeddings for a document
 // Endpoint: POST /api/documents/:id/embedding-check
 // Response: { success: boolean, totalChunks: number, embeddedCount: number, vectorDim: number }

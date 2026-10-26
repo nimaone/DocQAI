@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { FileText, Upload, RotateCcw, Trash2, Download, RefreshCw } from "lucide-react"
+import { FileText, Upload, RotateCcw, Trash2, Download, RefreshCw, Eye } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -13,6 +13,7 @@ import { useToast } from "@/hooks/useToast"
 import { formatFileSize, formatNumber, formatPercent, formatDate } from "@/lib/format"
 import { deleteDocument, downloadDocument, getDocuments, reprocessDocument } from "@/api/documents"
 import { DocumentUpload } from "@/components/documents/DocumentUpload"
+import { DocumentViewer, type DocumentViewerDocument } from "@/components/documents/DocumentViewer"
 
 interface DocumentItem {
   _id: string
@@ -45,6 +46,7 @@ export function DocumentManager({ className, onChanged }: DocumentManagerProps) 
   const [uploadOpen, setUploadOpen] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [reprocessAllOpen, setReprocessAllOpen] = useState(false)
+  const [viewerDoc, setViewerDoc] = useState<DocumentItem | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -242,6 +244,15 @@ export function DocumentManager({ className, onChanged }: DocumentManagerProps) 
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1">
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className="h-8 w-8"
+                    title={t("documents.viewDocument")}
+                    onClick={() => setViewerDoc(doc)}
+                  >
+                    <Eye className="h-4 w-4" />
+                  </Button>
                   {doc.status === "error" && (
                     <Button
                       variant="outline"
@@ -288,6 +299,13 @@ export function DocumentManager({ className, onChanged }: DocumentManagerProps) 
             void load()
             onChanged?.()
           }}
+        />
+      )}
+
+      {viewerDoc && (
+        <DocumentViewer
+          document={{ ...viewerDoc, status: viewerDoc.status as DocumentViewerDocument["status"] }}
+          onClose={() => setViewerDoc(null)}
         />
       )}
 

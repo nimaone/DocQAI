@@ -117,6 +117,8 @@
     "content": "Content",
     "noContent": "No preview is available for this document",
     "noChunks": "No chunks have been created for this document",
+    "outline": "Outline",
+    "viewDocument": "View document",
     "chunk": "Chunk",
     "close": "Close",
     "reprocess": "Reprocess",
