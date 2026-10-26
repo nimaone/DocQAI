@@ -94,7 +94,7 @@ Question: ${state.question}
 
 Tool calls left: ${state.stepsLeft}
 Queries already run: ${queriesText}
-Last tool result: ${state.lastNote || 'ok'}
+${state.queriesRun.length === 0 ? suggestedQueriesText(state.suggested) : ''}Last tool result: ${state.lastNote || 'ok'}
 
 Search previews so far:
 ${previewText}
@@ -102,6 +102,19 @@ ${previewText}
 Evidence read so far (chunks admitted for the answer): ${evidenceText}
 
 Your JSON:`;
+}
+
+/**
+ * The sub-questions a preprocessing pass (query decomposition) already
+ * produced for this question, shown on the FIRST control turn only — the
+ * loop should not pay for them again, but a weak model benefits from the
+ * starting points.
+ */
+function suggestedQueriesText(suggestedQueries) {
+  const list = (Array.isArray(suggestedQueries) ? suggestedQueries : [])
+    .filter((q) => typeof q === 'string' && q.trim());
+  if (list.length === 0) return '';
+  return `\nPrecomputed sub-questions (starting points, adapt freely):\n${list.map((q) => `- ${q}`).join('\n')}\n`;
 }
 
 /**
@@ -114,13 +127,15 @@ Your JSON:`;
  * @param {object} [params.settings] the live settings
  * @param {(step: object) => void} [params.onStep] live progress emitter
  * @param {number} [params.maxSteps] override of settings.agenticMaxSteps
+ * @param {string[]} [params.suggestedQueries] sub-questions from a preprocessing
+ *        pass (the router's decomposer), shown once on the first control turn
  * @returns {Promise<{sources: Array, steps: Array, controlCalls: number,
  *                    stoppedBy: string}|null>} null = use the static retrieval
  */
 async function runAgenticRetrieval(params) {
   const {
     question, documentIds, history = [], settings = {},
-    onStep, maxSteps,
+    onStep, maxSteps, suggestedQueries = null,
   } = params;
 
   if (!langgraph) {
@@ -160,6 +175,8 @@ async function runAgenticRetrieval(params) {
     args: Annotation({ default: () => ({}) }),
     /** Feedback of the last tool call, shown to the model on the next turn. */
     lastNote: Annotation({ default: () => '' }),
+    /** Precomputed sub-questions (first turn only). */
+    suggested: Annotation({ default: () => [] }),
     stoppedBy: Annotation({ default: () => '' }),
   });
 
@@ -264,7 +281,9 @@ async function runAgenticRetrieval(params) {
     final = await graph.invoke(
       {
         question: String(question || ''), history, stepsLeft: budget,
-        queriesRun: [], evidenceIds: [], action: '', args: {}, lastNote: '', stoppedBy: '',
+        queriesRun: [], evidenceIds: [], action: '', args: {}, lastNote: '',
+        suggested: Array.isArray(suggestedQueries) ? suggestedQueries : [],
+        stoppedBy: '',
       },
       { recursionLimit: budget * 2 + 8 },
     );

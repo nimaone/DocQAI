@@ -22,8 +22,10 @@ const {
 } = require('./promptBuilder');
 // The agentic loop (opt-in) is an alternative SOURCE COLLECTOR: when it is on
 // it replaces findRelevantSources for that request; everything downstream is
-// shared. It never requires the @langchain/langgraph package at boot.
+// shared. It never requires the @langchain/langgraph package at boot. The
+// adaptive router decides which questions enter the loop (roadmap 4.5).
 const agenticService = require('./agenticService');
+const { routeQuery } = require('./agentRouter');
 
 /** How many web results are added to the context of one answer. */
 const WEB_SEARCH_MAX_RESULTS = 5;
@@ -115,32 +117,46 @@ class ChatService {
         // Find relevant document chunks (honors maxRetrievalResults/similarityThreshold).
         // The agentic loop (roadmap T4, opt-in) collects them differently: the
         // model writes the queries and reads the chunks itself in a capped
-        // reason-act loop. It is document-only — a request with the live web
+        // reason-act loop. The adaptive router (roadmap 4.5) decides which
+        // questions enter: clearly multi-part ones (lexical signals, or the
+        // decomposer verdict when that setting is on — the call is shared,
+        // never doubled). It is document-only — a request with the live web
         // search keeps the static path so the web results join exactly as
         // before. When the loop yields nothing (off, failed, empty) the
         // static hybrid retrieval runs: the pipeline below is the same either
         // way, so the answer is never worse than without the loop.
+        let precomputedDecomposition = null;
         if (useRag && settings.agenticRag && !opts.webSearch) {
-          const agent = await agenticService.runAgenticRetrieval({
-            question: q,
-            documentIds,
-            history,
-            settings,
-            onStep: opts.onAgentStep,
-          });
-          if (agent && agent.sources.length > 0) {
-            sources = agent.sources;
-            agentSteps = agent.steps;
-          } else if (agent) {
-            log.info('Agentic loop yielded no sources, falling back to the static retrieval');
-            if (typeof opts.onAgentStep === 'function') {
-              opts.onAgentStep({ kind: 'fallback', reason: 'no-sources' });
+          const routed = await routeQuery({ question: q, history, settings });
+          log.info({ reason: routed.reason }, 'Agentic router decision');
+          precomputedDecomposition = routed.decomposition;
+          if (routed.use) {
+            const agent = await agenticService.runAgenticRetrieval({
+              question: q,
+              documentIds,
+              history,
+              settings,
+              onStep: opts.onAgentStep,
+              // The decomposer already ran on this question: its sub-questions
+              // seed the agent instead of being thrown away.
+              suggestedQueries: routed.decomposition ? routed.decomposition.subQueries : null,
+            });
+            if (agent && agent.sources.length > 0) {
+              sources = agent.sources;
+              agentSteps = agent.steps;
+            } else if (agent) {
+              log.info('Agentic loop yielded no sources, falling back to the static retrieval');
+              if (typeof opts.onAgentStep === 'function') {
+                opts.onAgentStep({ kind: 'fallback', reason: 'no-sources' });
+              }
             }
           }
         }
         if (sources.length === 0) {
           sources = useRag
-            ? await this.findRelevantSources(q, documentIds, { questionVector, history })
+            ? await this.findRelevantSources(q, documentIds, {
+              questionVector, history, decomposition: precomputedDecomposition,
+            })
             : [];
         }
 
@@ -290,8 +306,8 @@ class ChatService {
       }
 
       // The queries used for the retrieval: the question itself, or the
-      // sub-questions of the decomposer.
-      const queries = await this.buildSearchQueries(question, options.history || [], settings);
+      // sub-questions of the decomposer (possibly reused from the router).
+      const queries = await this.buildSearchQueries(question, options.history || [], settings, options.decomposition);
 
       // Embed every query in ONE call (the vector of the question is reused)
       const vectors = await this.embedQueries(queries, question, options.questionVector);
@@ -412,10 +428,18 @@ class ChatService {
 
   /**
    * The queries used for the retrieval. Without the decomposition there is
-   * only the question itself.
+   * only the question itself. A precomputed decomposer result (the router
+   * ran it to decide the route) is consumed here instead of a second call.
    * @returns {Promise<string[]>}
    */
-  async buildSearchQueries(question, history, settings) {
+  async buildSearchQueries(question, history, settings, precomputed = null) {
+    if (precomputed) {
+      const queries = (precomputed.subQueries || []).filter(q => typeof q === 'string' && q.trim());
+      if (queries.length > 0) {
+        log.info({ queries: queries.length, reused: true }, 'Query decomposition reused from the router');
+        return queries;
+      }
+    }
     if (!settings.queryDecomposition) return [question];
     try {
       const { provider, model } = resolveProvider(settings);

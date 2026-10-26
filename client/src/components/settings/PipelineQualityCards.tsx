@@ -2,6 +2,7 @@ import { ShieldCheck, Split, Files, Workflow } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { useTranslation } from "react-i18next"
 import type { Settings, UpdateSetting } from "./settingsTypes"
@@ -189,6 +190,29 @@ export function AgenticRagCard({ settings, updateSetting }: PipelineCardProps) {
             checked={settings.agenticRag}
             onCheckedChange={(checked) => updateSetting("agenticRag", checked)}
           />
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <Label htmlFor="setting-agenticRouting">{t('settings.agenticRoutingLabel')}</Label>
+            <Select
+              value={settings.agenticRouting}
+              onValueChange={(value) => updateSetting("agenticRouting", value as Settings["agenticRouting"])}
+            >
+              <SelectTrigger id="setting-agenticRouting" className="h-8 w-44">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="adaptive">{t('settings.agenticRoutingAdaptive')}</SelectItem>
+                <SelectItem value="always">{t('settings.agenticRoutingAlways')}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {settings.agenticRouting === "always"
+              ? t('settings.agenticRoutingAlwaysDescription')
+              : t('settings.agenticRoutingAdaptiveDescription')}
+          </p>
         </div>
 
         <div className="space-y-2">

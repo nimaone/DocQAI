@@ -71,6 +71,11 @@ const DEFAULT_SETTINGS = {
   // check, cache) is shared with the static pipeline.
   agenticRag: false,
   agenticMaxSteps: 3,
+  // Which questions enter the loop: 'adaptive' routes only the plausibly
+  // multi-part ones (lexical signals, plus the decomposer verdict when that
+  // setting is on — the call is shared, never doubled); 'always' sends every
+  // RAG question (pre-router behaviour, kept for A/B).
+  agenticRouting: 'adaptive',
   // Custom providers: any endpoint that speaks the OpenAI chat API.
   // Every provider has its own base URL, key and list of models. The keys
   // never leave the server (they are not part of the public settings).
@@ -515,6 +520,12 @@ function validateSetting(key, value) {
     case 'agenticMaxSteps': {
       if (!Number.isInteger(value) || value < 1 || value > 6) {
         return 'agenticMaxSteps must be an integer between 1 and 6';
+      }
+      return null;
+    }
+    case 'agenticRouting': {
+      if (typeof value !== 'string' || !['adaptive', 'always'].includes(value)) {
+        return "agenticRouting must be 'adaptive' or 'always'";
       }
       return null;
     }

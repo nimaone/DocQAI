@@ -59,6 +59,8 @@ export interface Settings {
   agenticRag: boolean
   /** How many tool calls the agent may make per question (1–6). */
   agenticMaxSteps: number
+  /** Which questions enter the loop: only multi-part ones (adaptive) or every RAG question. */
+  agenticRouting: "adaptive" | "always"
   storageLocation: string
   systemPrompt: string
   systemPromptRag: string

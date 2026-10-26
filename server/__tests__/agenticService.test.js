@@ -173,6 +173,8 @@ describe('the loop inside generateResponse', () => {
 
   test('on: the loop collects the sources, the standard pipeline answers', async () => {
     getSettings().agenticRag = true;
+    // The router is not under test here: force every question into the loop.
+    getSettings().agenticRouting = 'always';
     const actions = [
       { action: 'search', query: 'پول', reason: '1' },
       { action: 'read_chunk', chunkId: 'c1', reason: 'read it' },

@@ -53,6 +53,8 @@ const decompositionArg = option('--decomposition', null);
 const rerankArg = option('--rerank', null);
 // 'on' | 'off' — overrides the agentic retrieval loop (T4) for this run
 const agenticArg = option('--agentic', null);
+// 'adaptive' | 'always' — how the agentic router routes questions
+const agenticRoutingArg = option('--agentic-routing', null);
 // 'on' | 'off' — overrides the light Persian stemming in BM25 for this run
 const stemmingArg = option('--stemming', null);
 // 'off' — force the JS dense scan instead of the sqlite-vec index (A/B)
@@ -193,6 +195,9 @@ async function main() {
   if (agenticArg !== null) {
     settings.agenticRag = agenticArg === 'on' || agenticArg === 'true';
   }
+  if (agenticRoutingArg !== null) {
+    settings.agenticRouting = agenticRoutingArg === 'always' ? 'always' : 'adaptive';
+  }
   if (stemmingArg !== null) {
     settings.bm25Stemming = stemmingArg === 'on' || stemmingArg === 'true';
   }
@@ -209,7 +214,7 @@ async function main() {
   }
   const vecMode = vecArg === 'off' ? 'off' : (vecIndex.isAvailable() ? 'on' : 'n/a');
 
-  console.log(`\nEval: ${questions.length} questions | top-k ${topK} | threshold ${threshold} | dense ${useDense ? 'on' : 'off'} | expansion ${settings.contextExpansion ? 'on' : 'off'} | decomposition ${settings.queryDecomposition ? 'on' : 'off'} | rerank ${settings.rerankEnabled ? 'on' : 'off'} | agentic ${settings.agenticRag ? `on (${settings.agenticMaxSteps} steps)` : 'off'} | stemming ${settings.bm25Stemming ? 'on' : 'off'} | vec ${vecMode} | temperature ${settings.temperature}`);
+  console.log(`\nEval: ${questions.length} questions | top-k ${topK} | threshold ${threshold} | dense ${useDense ? 'on' : 'off'} | expansion ${settings.contextExpansion ? 'on' : 'off'} | decomposition ${settings.queryDecomposition ? 'on' : 'off'} | rerank ${settings.rerankEnabled ? 'on' : 'off'} | agentic ${settings.agenticRag ? `on (${settings.agenticMaxSteps} steps, routing ${settings.agenticRouting || 'adaptive'})` : 'off'} | stemming ${settings.bm25Stemming ? 'on' : 'off'} | vec ${vecMode} | temperature ${settings.temperature}`);
   if (!useDense) {
     // Without the embedding model the dense signal is simply missing.
     // (The module exports a singleton instance, not a class holder.)
@@ -365,7 +370,7 @@ async function main() {
   const report = {
     generatedAt: new Date().toISOString(),
     questionsFile: path.relative(process.cwd(), questionsFile),
-    config: { topK, threshold, dense: useDense, full, contextExpansion: !!settings.contextExpansion, queryDecomposition: !!settings.queryDecomposition, rerank: !!settings.rerankEnabled, agentic: !!settings.agenticRag, agenticMaxSteps: settings.agenticMaxSteps, stemming: !!settings.bm25Stemming, vec: vecArg !== 'off', concurrency, repeat },
+    config: { topK, threshold, dense: useDense, full, contextExpansion: !!settings.contextExpansion, queryDecomposition: !!settings.queryDecomposition, rerank: !!settings.rerankEnabled, agentic: !!settings.agenticRag, agenticMaxSteps: settings.agenticMaxSteps, agenticRouting: settings.agenticRouting || 'adaptive', stemming: !!settings.bm25Stemming, vec: vecArg !== 'off', concurrency, repeat },
     settings: {
       modelName: settings.modelName,
       llmProvider: settings.llmProvider,
