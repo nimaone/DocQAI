@@ -44,10 +44,11 @@ const CONTROL_PROMPT = `You are the retrieval agent of a local document question
 Your only job: collect the document chunks that together answer the user's question.
 
 Answer with ONE JSON object and nothing else — a tool name with its arguments, or final:
-{"action": "<tool name>", "<argument>": "<value>", "reason": "<at most 15 words>"}
-{"action": "final", "reason": "<at most 15 words>"}
+{"action": "<tool name>", "<argument>": "<value>", "grade": "relevant" | "irrelevant", "reason": "<at most 15 words>"}
+{"action": "final", "grade": "relevant" | "irrelevant", "reason": "<at most 15 words>"}
 
 Rules:
+- "grade" describes the previews you see right now: "irrelevant" when none of them helps answer the question.
 - Write each search query in the same language as the question and make it standalone (resolve pronouns using the conversation).
 - Never repeat a query that already ran; reformulate it instead.
 - Only chunks opened with read_chunk count as evidence for the answer. Read every chunk you intend to cite.
@@ -177,6 +178,10 @@ async function runAgenticRetrieval(params) {
     lastNote: Annotation({ default: () => '' }),
     /** Precomputed sub-questions (first turn only). */
     suggested: Annotation({ default: () => [] }),
+    /** The grade of the previews from the last control answer (CRAG-lite). */
+    grade: Annotation({ default: () => '' }),
+    /** The one forced query rewrite after an "irrelevant" grade was spent. */
+    corrected: Annotation({ default: () => false }),
     stoppedBy: Annotation({ default: () => '' }),
   });
 
@@ -193,12 +198,29 @@ async function runAgenticRetrieval(params) {
       const parsed = parseJsonObject(answer);
       if (!parsed || typeof parsed.action !== 'string') {
         // Unusable output: stop instead of guessing what the model meant.
-        return { action: 'final', args: {}, stoppedBy: 'unparseable' };
+        return { action: 'final', args: {}, grade: '', stoppedBy: 'unparseable' };
       }
-      return { action: parsed.action.trim().toLowerCase(), args: parsed };
+      const grade = parsed.grade === 'irrelevant' || parsed.grade === 'relevant' ? parsed.grade : '';
+      return { action: parsed.action.trim().toLowerCase(), args: parsed, grade };
     } catch (e) {
-      return { action: 'error', args: {}, stoppedBy: e.message };
+      return { action: 'error', args: {}, grade: '', stoppedBy: e.message };
     }
+  };
+
+  /**
+   * The CRAG correction (roadmap 4.6-adjacent): the model graded the previews
+   * "irrelevant" but tried to finalize. Finalizing over irrelevant previews
+   * would answer from nothing, so ONCE the loop forces a reformulated search
+   * instead. No extra model call is spent here — the note reaches the model
+   * on the next control turn.
+   */
+  const correctNode = async () => {
+    emit({ kind: 'correct', reason: 'previews-irrelevant' });
+    return {
+      corrected: true,
+      action: '',
+      lastNote: 'You graded the current previews as irrelevant. Do not finalize: reformulate the query and search again.',
+    };
   };
 
   /** Run the chosen tool and fold the result into the run context. */
@@ -264,13 +286,20 @@ async function runAgenticRetrieval(params) {
   const graph = new StateGraph(AgentState)
     .addNode('reason', reasonNode)
     .addNode('act', actNode)
+    .addNode('correct', correctNode)
     .addEdge(START, 'reason')
     .addConditionalEdges('reason', (state) => {
-      if (state.action === 'final') return 'end';
+      if (state.action === 'final') {
+        // Corrective RAG: a final over previews graded irrelevant is refused
+        // once — the loop comes back for a reformulated search instead.
+        if (state.grade === 'irrelevant' && !state.corrected && state.stepsLeft > 0) return 'correct';
+        return 'end';
+      }
       if (state.action === 'error') return 'end';
       if (state.stepsLeft <= 0) return 'end';
       return 'act';
-    }, { act: 'act', end: END })
+    }, { act: 'act', correct: 'correct', end: END })
+    .addEdge('correct', 'reason')
     // The budget is spent after the act node: no extra control call is made
     // just to be told the loop is over.
     .addConditionalEdges('act', (state) => (state.stepsLeft <= 0 ? 'end' : 'reason'), { reason: 'reason', end: END })
@@ -283,9 +312,10 @@ async function runAgenticRetrieval(params) {
         question: String(question || ''), history, stepsLeft: budget,
         queriesRun: [], evidenceIds: [], action: '', args: {}, lastNote: '',
         suggested: Array.isArray(suggestedQueries) ? suggestedQueries : [],
+        grade: '', corrected: false,
         stoppedBy: '',
       },
-      { recursionLimit: budget * 2 + 8 },
+      { recursionLimit: budget * 2 + 12 },
     );
   } catch (e) {
     // The graph itself failed (not an LLM error — those are caught above).

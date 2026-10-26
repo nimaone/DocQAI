@@ -227,6 +227,7 @@
     "agentStepRead": "خواندن چانک",
     "agentStepCap": "به سقف مراحل رسید — با شواهد جمع‌شده پاسخ داده می‌شود",
     "agentStepAdmit": "بهترین نتایج آخرین جستجو به‌عنوان شواهد پذیرفته شد",
+    "agentStepCorrect": "عامل نتایج را نامرتبط ارزیابی کرد — پرس‌وجو بازنویسی و دوباره جستجو شد",
     "agentStepFallback": "حلقهٔ عامل چیزی پیدا نکرد — بازیابی استاندارد اجرا شد",
     "verificationGrounded": "مبتنی بر اسناد ({{confidence}}٪)",
     "verificationNotGrounded": "پشتوانهٔ کافی ندارد ({{confidence}}٪)",

@@ -227,6 +227,7 @@
     "agentStepRead": "Read chunk",
     "agentStepCap": "Step cap reached — answering with what was collected",
     "agentStepAdmit": "Best hits of the last search admitted as evidence",
+    "agentStepCorrect": "The agent judged its results irrelevant — the query was reformulated and searched again",
     "agentStepFallback": "The agent loop found nothing — the standard retrieval ran",
     "verificationGrounded": "Grounded ({{confidence}}%)",
     "verificationNotGrounded": "Weakly grounded ({{confidence}}%)",

@@ -80,6 +80,8 @@ function agentStepText(step: AgentStep, t: (k: string, o?: Record<string, unknow
       return t("chat.agentStepCap")
     case "admit":
       return t("chat.agentStepAdmit")
+    case "correct":
+      return t("chat.agentStepCorrect")
     case "fallback":
       return t("chat.agentStepFallback")
     default:

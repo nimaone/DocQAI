@@ -159,6 +159,53 @@ describe('the agentic retrieval loop', () => {
     expect(toolStep).toMatchObject({ tool: 'echo', observation: 'echo:hello' });
     restore();
   });
+
+  test('a final over previews graded irrelevant is refused once and rewritten (CRAG)', async () => {
+    reply([
+      { action: 'search', query: 'پول', reason: 'first look' },
+      // The model saw the previews, grades them irrelevant, but gives up:
+      { action: 'final', grade: 'irrelevant', reason: 'nothing helps' },
+      // The corrective note reaches the next control turn — the model rewrites:
+      { action: 'search', query: 'پول کاغذی', reason: 'reformulated' },
+      { action: 'read_chunk', chunkId: 'c1', reason: 'this one helps' },
+      { action: 'final', grade: 'relevant', reason: 'enough' },
+    ]);
+    const run = await agenticService.runAgenticRetrieval({
+      question: 'پول چیست؟', documentIds: ['d1'], settings: { similarityThreshold: 0 }, maxSteps: 4,
+    });
+
+    // The third control call carries the corrective instruction.
+    expect(sendLLMRequest.mock.calls[2][2]).toContain('You graded the current previews as irrelevant');
+    expect(run.steps.filter((s) => s.kind === 'correct')).toHaveLength(1);
+    expect(run.sources.map((s) => s.id)).toEqual(['c1']);
+    expect(run.controlCalls).toBe(5);
+  });
+
+  test('the correction happens at most once: a second irrelevant final is accepted', async () => {
+    reply([
+      { action: 'search', query: 'پول', reason: '1' },
+      { action: 'final', grade: 'irrelevant', reason: 'nothing' },
+      { action: 'final', grade: 'irrelevant', reason: 'still nothing' },
+    ]);
+    const run = await agenticService.runAgenticRetrieval({
+      question: 'پول', documentIds: ['d1'], settings: { similarityThreshold: 0 },
+    });
+    expect(run.steps.filter((s) => s.kind === 'correct')).toHaveLength(1);
+    expect(run.stoppedBy).toBe('model');
+    expect(run.controlCalls).toBe(3);
+  });
+
+  test('a relevant grade finalizes without any correction', async () => {
+    reply([
+      { action: 'search', query: 'پول', reason: '1' },
+      { action: 'final', grade: 'relevant', reason: 'previews suffice' },
+    ]);
+    const run = await agenticService.runAgenticRetrieval({
+      question: 'پول', documentIds: ['d1'], settings: { similarityThreshold: 0 },
+    });
+    expect(run.steps.some((s) => s.kind === 'correct')).toBe(false);
+    expect(run.stoppedBy).toBe('model');
+  });
 });
 
 describe('the loop inside generateResponse', () => {

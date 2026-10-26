@@ -98,7 +98,7 @@ export const sendMessageToSession = async (
 export interface AgentStep {
   /** 1-based order within the answer. */
   index?: number
-  kind: "search" | "read" | "tool" | "stop" | "admit" | "fallback" | "error"
+  kind: "search" | "read" | "tool" | "stop" | "admit" | "correct" | "fallback" | "error"
   /** search: the query the model wrote. */
   query?: string
   /** search: how many previews came back. */
