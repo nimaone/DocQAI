@@ -216,6 +216,20 @@ export function AgenticRagCard({ settings, updateSetting }: PipelineCardProps) {
         </div>
 
         <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Label htmlFor="setting-agenticWebFallback">{t('settings.agenticWebFallback')}</Label>
+            <Switch
+              id="setting-agenticWebFallback"
+              checked={settings.agenticWebFallback}
+              onCheckedChange={(checked) => updateSetting("agenticWebFallback", checked)}
+            />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t('settings.agenticWebFallbackDescription')}
+          </p>
+        </div>
+
+        <div className="space-y-2">
           <div className="flex items-center justify-between gap-3">
             <Label htmlFor="setting-agenticMaxSteps">{t('settings.agenticMaxStepsLabel')}</Label>
             <Input

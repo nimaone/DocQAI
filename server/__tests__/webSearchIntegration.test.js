@@ -21,7 +21,10 @@ jest.mock('../sqlite_repos/documentChunks', () => ({
 }));
 
 const webSearch = require('../services/webSearchService');
+// The real module stays in place (hitsToSources and the pure helpers); only
+// the network-facing functions are mocked.
 jest.mock('../services/webSearchService', () => ({
+  ...jest.requireActual('../services/webSearchService'),
   isAvailable: jest.fn(() => true),
   searchWeb: jest.fn(async () => ([
     {

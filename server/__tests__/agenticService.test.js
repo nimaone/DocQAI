@@ -11,17 +11,30 @@ jest.mock('../services/llmService', () => ({
 
 jest.mock('../sqlite_repos/documentChunks', () => ({
   DocumentChunkRepo: {
-    listByDocumentIds: jest.fn(async () => ([
-      { id: 'c1', documentId: 'd1', documentName: 'جزوه.docx', content: 'تعریف پول و نقش آن در اقتصاد', chunkIndex: 0, embedding: [1, 0, 0, 0, 0, 0, 0, 0] },
-      { id: 'c2', documentId: 'd1', documentName: 'جزوه.docx', content: 'بازار پول و ابزارهای آن', chunkIndex: 1, embedding: [0, 1, 0, 0, 0, 0, 0, 0] },
-      { id: 'c3', documentId: 'd1', documentName: 'جزوه.docx', content: 'تورم و سیاست پولی', chunkIndex: 2, embedding: [0, 0, 1, 0, 0, 0, 0, 0] },
-    ])),
+    listByDocumentIds: jest.fn(async (ids) => (
+      Array.isArray(ids) && ids.length === 0
+        ? []
+        : [
+          { id: 'c1', documentId: 'd1', documentName: 'جزوه.docx', content: 'تعریف پول و نقش آن در اقتصاد', chunkIndex: 0, embedding: [1, 0, 0, 0, 0, 0, 0, 0] },
+          { id: 'c2', documentId: 'd1', documentName: 'جزوه.docx', content: 'بازار پول و ابزارهای آن', chunkIndex: 1, embedding: [0, 1, 0, 0, 0, 0, 0, 0] },
+          { id: 'c3', documentId: 'd1', documentName: 'جزوه.docx', content: 'تورم و سیاست پولی', chunkIndex: 2, embedding: [0, 0, 1, 0, 0, 0, 0, 0] },
+        ]
+    )),
   },
+}));
+
+// The web fallback (the CRAG stage) is mocked at the network boundary; the
+// real module stays in place for its pure helpers (hitsToSources).
+jest.mock('../services/webSearchService', () => ({
+  ...jest.requireActual('../services/webSearchService'),
+  isAvailable: jest.fn(() => true),
+  searchWeb: jest.fn(async () => []),
 }));
 
 const { sendLLMRequest } = require('../services/llmService');
 const agenticService = require('../services/agenticService');
 const { registerAgentTool } = require('../services/agentTools');
+const webSearch = require('../services/webSearchService');
 const { DEFAULT_SETTINGS } = require('../services/settingsStore');
 
 /** Queue the control answers of one run (exhausted -> final). */
@@ -34,11 +47,14 @@ const reply = (actions) => {
 describe('the agentic retrieval loop', () => {
   beforeEach(() => {
     sendLLMRequest.mockReset();
+    webSearch.searchWeb.mockClear();
+    webSearch.isAvailable.mockReset().mockReturnValue(true);
   });
 
   test('is off by default, with a step cap of 3', () => {
     expect(DEFAULT_SETTINGS.agenticRag).toBe(false);
     expect(DEFAULT_SETTINGS.agenticMaxSteps).toBe(3);
+    expect(DEFAULT_SETTINGS.agenticWebFallback).toBe(false);
   });
 
   test('the read chunks become the sources, the steps are emitted live', async () => {
@@ -206,6 +222,102 @@ describe('the agentic retrieval loop', () => {
     expect(run.steps.some((s) => s.kind === 'correct')).toBe(false);
     expect(run.stoppedBy).toBe('model');
   });
+
+  test('an empty loop is rescued from the web when the fallback is on (CRAG)', async () => {
+    // The model gives up twice (one corrective rewrite): no search ran, so no
+    // evidence and nothing to admit — the documents failed, the web gets its
+    // one chance.
+    reply([
+      { action: 'final', grade: 'irrelevant', reason: 'nothing' },
+      { action: 'final', grade: 'irrelevant', reason: 'still nothing' },
+    ]);
+    webSearch.searchWeb.mockResolvedValueOnce([
+      { title: 'نتیجهٔ وب', url: 'https://example.com/a', snippet: 'محتوای زنده', score: 0.9 },
+    ]);
+    const run = await agenticService.runAgenticRetrieval({
+      question: 'پول چیست؟', documentIds: ['d1'],
+      settings: { similarityThreshold: 0, agenticWebFallback: true },
+    });
+
+    expect(webSearch.searchWeb).toHaveBeenCalledWith('پول چیست؟');
+    expect(run.sources).toHaveLength(1);
+    expect(run.sources[0]).toMatchObject({
+      sourceType: 'web', url: 'https://example.com/a', content: 'محتوای زنده',
+    });
+    expect(run.steps.some((s) => s.kind === 'web' && s.found === 1)).toBe(true);
+    expect(run.stoppedBy).toBe('web-fallback');
+  });
+
+  test('the fallback is off by default: an empty loop stays empty', async () => {
+    reply([
+      { action: 'final', grade: 'irrelevant', reason: 'nothing' },
+      { action: 'final', grade: 'irrelevant', reason: 'still nothing' },
+    ]);
+    const run = await agenticService.runAgenticRetrieval({
+      question: 'پول', documentIds: ['d1'], settings: { similarityThreshold: 0 },
+    });
+    expect(webSearch.searchWeb).not.toHaveBeenCalled();
+    expect(run.sources).toEqual([]);
+  });
+
+  test('a failing web fallback is not fatal: the empty result stands', async () => {
+    reply([
+      { action: 'final', grade: 'irrelevant', reason: 'nothing' },
+      { action: 'final', grade: 'irrelevant', reason: 'still nothing' },
+    ]);
+    webSearch.searchWeb.mockRejectedValueOnce(new Error('network down'));
+    const run = await agenticService.runAgenticRetrieval({
+      question: 'پول', documentIds: ['d1'], settings: { agenticWebFallback: true },
+    });
+    expect(run.sources).toEqual([]);
+    expect(run.steps.some((s) => s.kind === 'web' && s.failed)).toBe(true);
+  });
+
+  test('with evidence read, the web is never asked', async () => {
+    reply([
+      { action: 'search', query: 'پول', reason: '1' },
+      { action: 'read_chunk', chunkId: 'c1', reason: 'read it' },
+      { action: 'final', reason: 'enough' },
+    ]);
+    const run = await agenticService.runAgenticRetrieval({
+      question: 'پول چیست؟', documentIds: ['d1'],
+      settings: { similarityThreshold: 0, agenticWebFallback: true },
+    });
+    expect(webSearch.searchWeb).not.toHaveBeenCalled();
+    expect(run.sources.map((s) => s.id)).toEqual(['c1']);
+  });
+
+  test('a document-less session is rescued from the web directly', async () => {
+    webSearch.searchWeb.mockResolvedValueOnce([
+      { title: 'بدون سند', url: 'https://example.com/b', snippet: 'زنده', score: 0.8 },
+    ]);
+    const run = await agenticService.runAgenticRetrieval({
+      question: 'پول', documentIds: [], settings: { agenticWebFallback: true },
+    });
+    expect(run.controlCalls).toBe(0);
+    expect(run.sources).toHaveLength(1);
+    expect(run.sources[0].sourceType).toBe('web');
+    expect(run.stoppedBy).toBe('web-fallback');
+  });
+
+  test('an unavailable search provider skips the fallback', async () => {
+    webSearch.isAvailable.mockReturnValueOnce(false);
+    reply([
+      { action: 'final', grade: 'irrelevant', reason: 'nothing' },
+      { action: 'final', grade: 'irrelevant', reason: 'still nothing' },
+    ]);
+    const run = await agenticService.runAgenticRetrieval({
+      question: 'پول', documentIds: ['d1'], settings: { agenticWebFallback: true },
+    });
+    expect(webSearch.searchWeb).not.toHaveBeenCalled();
+    expect(run.sources).toEqual([]);
+  });
+
+  test('the web fallback setting is validated as a boolean', () => {
+    const { validateSetting } = require('../services/settingsStore');
+    expect(validateSetting('agenticWebFallback', true)).toBeNull();
+    expect(validateSetting('agenticWebFallback', 'yes')).toContain('boolean');
+  });
 });
 
 describe('the loop inside generateResponse', () => {
@@ -216,6 +328,7 @@ describe('the loop inside generateResponse', () => {
     sendLLMRequest.mockReset();
     getSettings().agenticRag = false;
     getSettings().similarityThreshold = 0;
+    getSettings().agenticWebFallback = false;
   });
 
   test('on: the loop collects the sources, the standard pipeline answers', async () => {
@@ -258,5 +371,29 @@ describe('the loop inside generateResponse', () => {
     const prompts = sendLLMRequest.mock.calls.map((c) => String(c[2]));
     expect(prompts.some((p) => p.includes('retrieval agent'))).toBe(false);
     expect(res.agentSteps).toBeUndefined();
+  });
+
+  test('agentic + web fallback: a document-less question is answered from the web', async () => {
+    getSettings().agenticRag = true;
+    // The router is not under test here.
+    getSettings().agenticRouting = 'always';
+    getSettings().agenticWebFallback = true;
+    getSettings().answerVerification = false;
+    webSearch.searchWeb.mockResolvedValueOnce([
+      { title: 'وب', url: 'https://example.com/w', snippet: 'محتوای وب زنده', score: 0.9 },
+    ]);
+    sendLLMRequest.mockImplementation(async () => ({ answer: 'پاسخ از وب' }));
+
+    const res = await chatService.generateResponse('پول چیست؟', [], true, [], {});
+
+    expect(res.answer).toBe('پاسخ از وب');
+    expect(res.sources[0]).toMatchObject({ type: 'web', url: 'https://example.com/w' });
+    expect(res.agentSteps.map((s) => s.kind)).toContain('web');
+    // The answer prompt carries the live content, marked as web sources.
+    const answerPrompt = sendLLMRequest.mock.calls
+      .map((c) => String(c[2]))
+      .find((p) => !p.includes('retrieval agent'));
+    expect(answerPrompt).toContain('محتوای وب زنده');
+    expect(answerPrompt).toContain('fetched live from the web');
   });
 });

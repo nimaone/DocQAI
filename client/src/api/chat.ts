@@ -98,11 +98,13 @@ export const sendMessageToSession = async (
 export interface AgentStep {
   /** 1-based order within the answer. */
   index?: number
-  kind: "search" | "read" | "tool" | "stop" | "admit" | "correct" | "fallback" | "error"
-  /** search: the query the model wrote. */
+  kind: "search" | "read" | "tool" | "stop" | "admit" | "correct" | "fallback" | "web" | "error"
+  /** search: the query the model wrote; web: the question asked to the search engine. */
   query?: string
   /** search: how many previews came back. */
   found?: number
+  /** web: the live search came up empty or failed. */
+  failed?: boolean
   /** read: which chunk was opened. */
   chunkId?: string
   documentName?: string

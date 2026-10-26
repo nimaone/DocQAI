@@ -663,6 +663,26 @@ async function searchWeb(query, options = {}) {
 }
 
 /**
+ * The shape a web hit takes inside the chat pipeline: a source without a
+ * document, cited by its url. Shared by the chat's own web search and the
+ * agentic loop's last-resort fallback, so both produce identical sources.
+ */
+function hitsToSources(hits) {
+  return (Array.isArray(hits) ? hits : []).map((hit, index) => ({
+    // No document: the id is the url, which is what the citation shows.
+    id: `web:${hit.url}`,
+    documentId: null,
+    documentName: `وب: ${hit.title}`,
+    content: hit.snippet,
+    url: hit.url,
+    chunkIndex: index,
+    page: null,
+    relevance: hit.score,
+    sourceType: 'web',
+  }));
+}
+
+/**
  * The proxy every outbound search request goes through, or null.
  * An empty `proxyUrl` setting falls back to HTTPS_PROXY/HTTP_PROXY of the
  * environment, which is easy to forget: the settings page shows this value.
@@ -734,6 +754,7 @@ function explainError(error) {
 
 module.exports = {
   searchWeb,
+  hitsToSources,
   isAvailable,
   provider,
   readConfig,

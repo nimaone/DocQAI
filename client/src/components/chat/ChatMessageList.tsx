@@ -84,6 +84,12 @@ function agentStepText(step: AgentStep, t: (k: string, o?: Record<string, unknow
       return t("chat.agentStepCorrect")
     case "fallback":
       return t("chat.agentStepFallback")
+    case "web": {
+      const tail = typeof step.found === "number" && step.found > 0
+        ? ` (${t("chat.agentStepFound", { count: step.found })})`
+        : (step.failed ? ` — ${t("chat.agentStepWebFailed")}` : "")
+      return `${t("chat.agentStepWeb")}: ${step.query || ""}${tail}`
+    }
     default:
       return step.message || step.reason || ""
   }

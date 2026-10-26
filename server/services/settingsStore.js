@@ -76,6 +76,10 @@ const DEFAULT_SETTINGS = {
   // setting is on — the call is shared, never doubled); 'always' sends every
   // RAG question (pre-router behaviour, kept for A/B).
   agenticRouting: 'adaptive',
+  // The last resort of the loop (the corrective stage of CRAG): when it ends
+  // without a single piece of evidence, a live web search rescues the answer.
+  // Needs the web search service configured (provider, key, ...).
+  agenticWebFallback: false,
   // Custom providers: any endpoint that speaks the OpenAI chat API.
   // Every provider has its own base URL, key and list of models. The keys
   // never leave the server (they are not part of the public settings).
@@ -526,6 +530,12 @@ function validateSetting(key, value) {
     case 'agenticRouting': {
       if (typeof value !== 'string' || !['adaptive', 'always'].includes(value)) {
         return "agenticRouting must be 'adaptive' or 'always'";
+      }
+      return null;
+    }
+    case 'agenticWebFallback': {
+      if (typeof value !== 'boolean') {
+        return 'agenticWebFallback must be a boolean';
       }
       return null;
     }

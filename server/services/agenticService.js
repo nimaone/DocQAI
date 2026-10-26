@@ -22,6 +22,7 @@ const { parseJsonObject } = require('./jsonExtract');
 const { resolveProvider, splitReasoning, formatHistory } = require('./promptBuilder');
 const { expandWithNeighbours, clampInt } = require('./retrievalUtils');
 const { createToolContext, listAgentTools } = require('./agentTools');
+const webSearch = require('./webSearchService');
 const { log } = require('../middleware/security');
 
 // Optional at runtime: without the package the loop answers null and the
@@ -156,9 +157,39 @@ async function runAgenticRetrieval(params) {
     }
   };
 
+  /**
+   * The last resort of the loop (the corrective stage of CRAG): the documents
+   * came up empty — nothing found, nothing admitted — and a live web search
+   * rescues the answer when the setting allows it. The hits join as sources
+   * with sourceType 'web', exactly like the chat's own web search. A failing
+   * search is not fatal: the empty result stands and the static retrieval
+   * takes over in the caller.
+   */
+  const webFallbackSources = async () => {
+    if (!settings.agenticWebFallback || !webSearch.isAvailable()) return [];
+    let hits = [];
+    try {
+      hits = await webSearch.searchWeb(question);
+    } catch (e) {
+      log.warn({ err: e.message }, 'Agentic web fallback failed, the answer stays without sources');
+    }
+    emit(hits.length > 0
+      ? { kind: 'web', query: question, found: hits.length }
+      : { kind: 'web', query: question, found: 0, failed: true });
+    return webSearch.hitsToSources(hits);
+  };
+
   const ctx = await createToolContext({ documentIds, settings });
   if (ctx.chunks.length === 0) {
-    return { sources: [], steps, controlCalls: 0, stoppedBy: 'empty' };
+    // No documents in scope at all: the web fallback is the only chance of
+    // evidence (a session without documents is a legitimate state).
+    const webSources = await webFallbackSources();
+    return {
+      sources: webSources,
+      steps,
+      controlCalls: 0,
+      stoppedBy: webSources.length > 0 ? 'web-fallback' : 'empty',
+    };
   }
   // The tools of this run: a snapshot, so the registry may change later.
   // The control prompt builds its menu from this snapshot.
@@ -360,6 +391,16 @@ async function runAgenticRetrieval(params) {
     : 'crashed';
   if (stoppedBy !== 'model') {
     emit({ kind: 'stop', reason: stoppedBy });
+  }
+
+  // The corrective stage of CRAG: the loop ended without a single source —
+  // the documents failed, the live web gets one chance.
+  if (finalSources.length === 0) {
+    const webSources = await webFallbackSources();
+    if (webSources.length > 0) {
+      log.info({ results: webSources.length }, 'Agentic loop rescued from the web');
+      return { sources: webSources, steps, controlCalls, stoppedBy: 'web-fallback' };
+    }
   }
 
   log.info({

@@ -173,18 +173,9 @@ class ChatService {
             if (webSearchInfo) webSearchInfo.failed = true;
           }
           if (webSearchInfo) webSearchInfo.results = hits.length;
-          sources = sources.concat(hits.map((hit, index) => ({
-            // No document: the id is the url, which is what the citation shows.
-            id: `web:${hit.url}`,
-            documentId: null,
-            documentName: `وب: ${hit.title}`,
-            content: hit.snippet,
-            url: hit.url,
-            chunkIndex: index,
-            page: null,
-            relevance: hit.score,
-            sourceType: 'web',
-          })));
+          // One shared mapping: the agentic loop's web fallback produces the
+          // very same sources.
+          sources = sources.concat(webSearch.hitsToSources(hits));
         }
 
         // Generate AI response based on sources + conversation history.

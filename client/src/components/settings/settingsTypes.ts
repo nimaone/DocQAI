@@ -61,6 +61,8 @@ export interface Settings {
   agenticMaxSteps: number
   /** Which questions enter the loop: only multi-part ones (adaptive) or every RAG question. */
   agenticRouting: "adaptive" | "always"
+  /** The loop's last resort (CRAG): when it ends without evidence, a live web search rescues the answer. */
+  agenticWebFallback: boolean
   storageLocation: string
   systemPrompt: string
   systemPromptRag: string
