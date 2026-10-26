@@ -1,5 +1,7 @@
 # DocQAI
 
+English | [فارسی](README.fa.md)
+
 **A local-first, Persian-aware document question-answering app.**
 Bring your own documents (PDF / DOCX / TXT), ask questions in Persian or English, and get cited, grounded answers — retrieval, embeddings, the language model and the optional web search all run on your machine or under your own keys.
 
