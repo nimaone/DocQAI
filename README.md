@@ -5,8 +5,6 @@ English | [فارسی](README.fa.md)
 **A local-first, Persian-aware document question-answering app.**
 Bring your own documents (PDF / DOCX / TXT), ask questions in Persian or English, and get cited, grounded answers — retrieval, embeddings, the language model and the optional web search all run on your machine or under your own keys.
 
-> دستیار پرسش‌وپاسخِ سندمحور و کاملاً محلی: اسنادتان را بارگذاری کنید و به فارسی یا انگلیسی بپرسید. بازیابی، امبدینگ، مدل زبانی و جست‌وجوی وبِ اختیاری همه روی دستگاه خودتان اجرا می‌شوند. رابط کاربری دوزبانه (فارسی/انگلیسی) و راست‌به‌چپ است.
-
 ---
 
 ## Highlights
