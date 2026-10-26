@@ -1,146 +1,117 @@
-# LocalGPT RAG Node.js Library Specification
+# DocQAI
 
-## Library Overview
-This Node.js library provides developers with a complete toolkit to build private, local document question-answering systems using Retrieval-Augmented Generation (RAG). The library handles all backend functionality for document processing, vector storage, and AI-powered question answering, allowing developers to create applications where users can upload documents and ask questions about their content without sending data to external services.
+**A local-first, Persian-aware document question-answering app.**
+Bring your own documents (PDF / DOCX / TXT), ask questions in Persian or English, and get cited, grounded answers — retrieval, embeddings, the language model and the optional web search all run on your machine or under your own keys.
 
-## Core Library Features
+> دستیار پرسش‌وپاسخِ سندمحور و کاملاً محلی: اسنادتان را بارگذاری کنید و به فارسی یا انگلیسی بپرسید. بازیابی، امبدینگ، مدل زبانی و جست‌وجوی وبِ اختیاری همه روی دستگاه خودتان اجرا می‌شوند. رابط کاربری دوزبانه (فارسی/انگلیسی) و راست‌به‌چپ است.
 
-### Document Processing Module
-- **File Upload Handler**: Accepts PDF, TXT, DOCX, and other text-based documents through file streams or file paths
-- **Text Extraction Engine**: Automatically extracts and cleans text content from various document formats
-- **Document Chunking**: Intelligently splits documents into contextually meaningful chunks with configurable size and overlap
-- **Processing Status Tracking**: Provides real-time callbacks and events for monitoring document ingestion progress
+---
 
-### Vector Database Integration
-- **Embedding Generation**: Converts document chunks into high-quality vector embeddings using local models
-- **Vector Storage**: Manages local vector database for storing and indexing document embeddings
-- **Similarity Search**: Performs fast semantic search across document collections to find relevant content
-- **Index Management**: Handles creation, updating, and deletion of document indexes
+## Highlights
 
-### Question-Answering Engine
-- **Query Processing**: Accepts natural language questions and converts them to searchable vectors
-- **Context Retrieval**: Finds and ranks the most relevant document chunks for each question
-- **Response Generation**: Uses local language models to generate contextual answers based on retrieved documents
-- **Source Attribution**: Provides detailed citations showing which documents and sections were used for each answer
+- **Hybrid retrieval** — dense vectors (sqlite-vec KNN, JS-cosine fallback) + BM25 with a Persian stemmer, fused with RRF; optional cross-encoder reranking, query decomposition and neighbour-chunk context expansion.
+- **Persian text pipeline** — ZWNJ (نیم‌فاصله) reconstruction from mined corpus statistics with veto lists and trust tiers, Persian stemming, normalization; RTL-first bilingual interface.
+- **Agentic retrieval loop (opt-in, off by default)** — a capped reason–act agent on LangGraph that writes its own search queries, reads the chunks it wants to cite and navigates a structural document outline. An adaptive router sends only plausibly multi-part questions to the loop (zero extra model calls), a CRAG-style relevance grade forces one reformulation, and a live web search stands in as the last resort when the documents fail.
+- **Live web search (opt-in)** — seven interchangeable providers (Tavily — keyless by default, LangSearch, Brave, self-hosted SearXNG, DuckDuckGo, Bing, Google News) with result caching, per-address connection retries, proxy support and honest anti-bot detection (a bot-challenge page is reported, never fed to the model).
+- **Trustworthy answers** — per-paragraph citations, an independent groundedness check with a confidence threshold, and honest degraded modes: when the model or the search fails, the answer says so instead of inventing content.
+- **Any LLM backend** — Ollama, a managed llama.cpp server (with a model library and router presets), OpenAI, Anthropic, or any OpenAI-compatible endpoint as a custom provider. Thinking/reasoning streams are shown separately.
+- **Practical chat UX** — sessions scoped to the documents you pick, NDJSON streaming with live agent-step traces, a semantic cache that answers repeated questions instantly, and per-session document-picker sync.
+- **Quality tooling** — a golden-set evaluation harness with A/B flags for the retrieval experiments, plus 28 test suites / 223 tests.
 
-### Model Management
-- **Local Model Loading**: Downloads and initializes language models and embedding models locally
-- **Model Switching**: Allows runtime switching between different available models
-- **Resource Management**: Handles memory allocation and cleanup for optimal performance
-- **Configuration Options**: Provides settings for model parameters, response length, and retrieval settings
+## Architecture
 
-## Developer Integration Points
+A two-package repository:
 
-### Library Initialization
-```javascript
-// Example usage developers will implement
-const localGPT = new LocalGPTRAG({
-  modelName: 'llama2-7b',
-  embeddingModel: 'sentence-transformers/all-MiniLM-L6-v2',
-  chunkSize: 1000,
-  chunkOverlap: 200
-});
+```
+client/   React 18 + TypeScript + Vite, Tailwind + Radix UI (shadcn), i18next (fa/en), recharts
+server/   Express 4, SQLite (sqlite3 + sqlite-vec), node-llama-cpp, JWT auth, pino logging
 ```
 
-### Document Management API
-- **Upload Documents**: `addDocument(filePath, metadata)` - Process and index new documents
-- **Remove Documents**: `removeDocument(documentId)` - Delete documents from index
-- **List Documents**: `getDocuments()` - Retrieve all indexed documents with metadata
-- **Document Status**: `getProcessingStatus(documentId)` - Check processing progress
+The request flow of one RAG answer:
 
-### Query Interface
-- **Ask Questions**: `query(question, options)` - Submit questions and receive AI-generated answers
-- **Get Sources**: Responses include source document references and page numbers
-- **Conversation Context**: Support for follow-up questions that maintain conversation history
-- **Streaming Responses**: Optional streaming for real-time response generation
+```
+ingest   extract → chunk (+ contextual enrichment) → embed → sqlite-vec index
+ask      route (adaptive) → [agentic loop | hybrid retrieval] → (web fallback)
+         → RAG prompt → LLM (streaming) → groundedness verify → semantic cache
+```
 
-### Event System
-- **Processing Events**: `onDocumentProcessed`, `onProcessingProgress`, `onProcessingError`
-- **Query Events**: `onQueryStart`, `onQueryComplete`, `onSourcesFound`
-- **Model Events**: `onModelLoaded`, `onModelError`, `onModelSwitch`
+## Features in detail
 
-## Configuration Options
+### Documents
+- Upload PDF, DOCX and TXT files; text extraction, cleaning and chunking with overlap.
+- Contextual enrichment attaches surrounding context to short chunks at ingest time.
+- A **structural outline** per document (numbering/keyword heading detection, zero LLM calls) feeds the agent's `outline` tool and backfills lazily for older documents.
+- Uploads, chunks and embeddings live in local SQLite + the local uploads directory; deleting a document removes everything it produced.
 
-### Document Processing Settings
-- **Supported File Types**: PDF, TXT, DOCX, RTF, and other text-based formats
-- **Chunk Configuration**: Customizable chunk size, overlap, and splitting strategies
-- **Text Cleaning**: Options for handling special characters, formatting, and metadata extraction
-- **Batch Processing**: Support for processing multiple documents simultaneously
+### Persian NLP
+- **ZWNJ reconstruction** (`faZwnj.js`): joins "حرفه" + "ای" into "حرفه‌ای" using pair statistics mined from Persian corpora, curated pair dictionaries, function-word veto lists and per-pair trust tiers — nothing is joined unless a source says so. Missing data files degrade gracefully to the persian-tools rules.
+- Persian stemming for BM25, plus normalization libraries (parsi-text, persian-normalize, virastar).
 
-### Retrieval Parameters
-- **Search Results**: Number of document chunks to retrieve for each question
-- **Similarity Threshold**: Minimum relevance score for including document chunks
-- **Ranking Algorithm**: Options for different similarity scoring methods
-- **Context Window**: Maximum context length to send to language model
+### Retrieval
+- One ranking per query (dense + BM25 via RRF); several sub-queries fuse through `mergeQueryRankings`.
+- Dense search runs inside SQLite via the sqlite-vec index when available, with a JS cosine fallback.
+- Configurable top-K, similarity threshold, per-question embedding reuse.
+- Optional cross-encoder reranker served by llama.cpp; optional query decomposition for multi-part questions.
 
-### Response Generation
-- **Model Selection**: Choose from available local language models
-- **Response Length**: Control minimum and maximum response lengths
-- **Temperature Settings**: Adjust creativity vs. consistency in responses
-- **Citation Format**: Customize how source references are formatted
+### Agentic loop (roadmap T4)
+- Tools: `search` (the same hybrid ranking the static path uses), `read_chunk`, `outline` — plus a registry (`registerAgentTool`) so new tools appear in the control prompt without touching the loop.
+- Routing: `adaptive` (lexical signals + the decomposer verdict, both piggy-backed on calls the static path makes anyway) or `always`.
+- CRAG-lite: the control model grades its previews inside the same JSON; an "irrelevant" final is refused once and reformulated.
+- Last resort: an empty loop (or a document-less session) can fall back to the configured web search (`agenticWebFallback`), producing `sourceType: 'web'` sources identical to the chat's own web toggle.
+- Every step is streamed live to the chat (`agentStep` events) and any failure falls back to the static retrieval — the answer is never worse than without the loop.
 
-## Privacy and Security Features
+### Web search
+- Providers configured in the Settings page with a live **test button**; the API key never leaves the server.
+- Result cache (10 min TTL), max-results clamp, HTML/entity cleaning, URL de-duplication.
+- Connection-level retries pinned per resolved address (helps on networks where one address of a host is blocked), an automatic keyless fallback provider, and a readable explanation for every failure class (key, quota, proxy, CAPTCHA, anti-bot).
 
-### Local Processing Guarantee
-- **No External Calls**: All processing happens locally after initial model download
-- **Data Isolation**: Documents and queries never leave the local environment
-- **Offline Capability**: Full functionality without internet connection once models are downloaded
-- **Memory Management**: Secure cleanup of sensitive data from memory
+### Answer quality
+- Groundedness verification: an independent judge pass over question + context + answer with a confidence threshold.
+- Semantic cache: similar questions reuse the previous answer within TTL and scope, skipping retrieval and the LLM entirely.
+- Degraded modes: a dead model surfaces the retrieved excerpts with the reason; a dead search keeps the document answer.
 
-### Data Handling
-- **File System Access**: Configurable document storage locations
-- **Temporary File Management**: Automatic cleanup of processing artifacts
-- **Index Persistence**: Options for persistent vs. in-memory vector storage
-- **Encryption Support**: Optional encryption for stored document indexes
+### LLM providers
+- `ollama`, `llamacpp` (built-in server manager: start/stop, model library, router presets), `openai`, `anthropic`, and `custom:` OpenAI-compatible providers with per-provider base URLs and keys.
+- Model chosen per request via the `provider:model` syntax; sampling controls (temperature, topP, topK, minP, repeatPenalty), response-length caps, thinking/reasoning streaming.
+- Outbound network proxy (settings UI or environment) for providers and search engines that need it.
 
-## Performance Optimization
+### Security & privacy
+- Login with users and JWT (bcrypt-hashed passwords).
+- Documents, embeddings and uploads never leave the machine; keys are stored server-side and are never sent back to the browser.
+- Web search and external providers are strictly opt-in.
 
-### Resource Management
-- **Memory Pooling**: Efficient memory usage for large document collections
-- **Lazy Loading**: Load models and indexes only when needed
-- **Caching Strategy**: Cache frequently accessed embeddings and responses
-- **Concurrent Processing**: Support for parallel document processing and queries
+## Getting started
 
-### Scalability Features
-- **Batch Operations**: Process multiple documents or queries efficiently
-- **Index Optimization**: Automatic index compression and optimization
-- **Model Quantization**: Support for smaller, faster model variants
-- **Hardware Acceleration**: GPU support where available
+Prerequisites: **Node.js 18+**, and at least one LLM backend — Ollama, or a llama.cpp server (the app can manage one for you from the Settings page).
 
-## 3rd Party Technologies Overview
+```bash
+# 1) server
+cd server
+npm install
+npm run dev              # API on http://localhost:3000
 
-### LangChain
-- **Purpose**: Core framework for building RAG applications and managing document processing pipelines
-- **Usage**: Orchestrates document loading, text splitting, embeddings creation, and retrieval chains
-- **Integration**: Primary dependency that handles the RAG workflow coordination
+# 2) client (second terminal)
+cd client
+npm install
+npm run dev              # UI on http://localhost:5173 (proxies /api to :3000)
+```
 
-### Hugging Face Transformers
-- **Purpose**: Provides access to pre-trained language models and embedding models for local execution
-- **Usage**: Downloads, loads, and runs local language models for text generation and document embeddings
-- **Integration**: Model management and inference engine for both embeddings and text generation
+First run: register a user on the login page, open **Settings**, choose the LLM backend and models (the app downloads and serves the local embedding model through node-llama-cpp unless an external server is configured), then upload documents on the **Documents** page and start asking on **Chat**.
 
-### ChromaDB or FAISS
-- **Purpose**: High-performance vector database for storing and searching document embeddings
-- **Usage**: Stores processed document chunks as vectors and performs fast similarity search operations
-- **Integration**: Embedded vector database that runs locally without external dependencies
+Useful environment variables (all optional): `PORT`, `OLLAMA_URL`, `VEC_INDEX=0` (disable the vec index), `EMBEDDING_CONCURRENCY`, `EMBEDDING_BATCH_SIZE`, `WEB_SEARCH_TIMEOUT_MS`, `WEB_SEARCH_RETRIES`. Most configuration lives in the in-app Settings page.
 
-### PyPDF2/PDF-Parse
-- **Purpose**: PDF text extraction and document processing capabilities
-- **Usage**: Extracts clean text content from uploaded PDF documents while preserving structure
-- **Integration**: Document preprocessing component in the ingestion pipeline
+## Tests & evaluation
 
-### Sentence Transformers
-- **Purpose**: Creates high-quality semantic embeddings for text chunks and queries
-- **Usage**: Converts document chunks and user questions into vector representations for similarity matching
-- **Integration**: Embedding generation system for both document indexing and query processing
+```bash
+cd server
+npm test                 # 28 suites / 223 tests (jest, in-memory SQLite, fake embeddings)
 
-### Ollama Integration
-- **Purpose**: Simplified local language model management and execution
-- **Usage**: Alternative model backend for running local LLMs with optimized performance
-- **Integration**: Optional model serving layer that can replace direct Hugging Face integration
+npm run eval -- --help   # golden-set retrieval evaluation
+npm run eval -- --agentic on --full        # A/B: the agentic loop vs the baseline
+npm run eval -- --agentic on --agentic-routing adaptive
+```
 
-### Node.js Specific Dependencies
-- **Multer**: File upload handling for document ingestion endpoints
-- **Stream Processing**: Node.js streams for efficient large file processing
-- **Worker Threads**: Parallel processing capabilities for document chunking and embedding generation
-- **File System Utilities**: Cross-platform file handling and temporary file management
+## Project docs
+
+- [`ROADMAP.md`](ROADMAP.md) — the research-driven roadmap, the 2026 agentic-RAG literature survey and the experiment log (Persian).
+- The Settings page is self-documenting: every quality feature (reranker, decomposition, expansion, verification, cache, agentic loop, web search, proxy) is a toggle with a description.
