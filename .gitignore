@@ -48,3 +48,6 @@ llama-server/
 
 # Local UI review screenshots (generated while iterating on the interface)
 .ui-review/
+
+# ZCode agent workspace: local session config, never part of the repo
+.zcode/
