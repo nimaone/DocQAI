@@ -224,7 +224,12 @@ async function saveSettingsToDb() {
 // Must be called AFTER initDb() has created the settings table.
 async function initSettings() {
   await loadSettingsFromDb();
-  await saveSettingsToDb();
+  // The merge of new defaults and the migrations is persisted only when it
+  // really changed the stored JSON — not on every startup.
+  const row = await get(`SELECT settings_json FROM settings WHERE id = 1`);
+  if (!row || row.settings_json !== JSON.stringify(settings)) {
+    await saveSettingsToDb();
+  }
   // First run: copy the .env-configured models into the library. The flag keeps
   // a deliberately emptied library empty on the next start.
   if (!settings.modelLibrarySeeded) {
@@ -235,7 +240,11 @@ async function initSettings() {
 }
 
 function isPromptKey(key) {
-  return /prompt/i.test(String(key || '')) || /system\s*(message|instruction)/i.test(String(key || ''));
+  const k = String(key || '');
+  // Anchored at the start: "systemPromptFa" or "promptTuning" are prompt keys,
+  // "myPromptNote" is not (a loose /prompt/i match let any key through and
+  // persisted it in the settings forever).
+  return /^system\s*prompt/i.test(k) || /^prompt[\w.-]*$/i.test(k) || /system\s*(message|instruction)/i.test(k);
 }
 
 function validateSetting(key, value) {
@@ -539,9 +548,28 @@ function validateSetting(key, value) {
       }
       return null;
     }
-    default:
+    default: {
+      // Unknown prompt-ish keys (see isPromptKey) share the system prompt rules.
+      if (isPromptKey(key)) {
+        if (typeof value !== 'string') return `${key} must be a string`;
+        if (value.length > 10000) return `${key} must be at most 10000 characters`;
+      }
       return null;
+    }
   }
+}
+
+/**
+ * A pair that is legal alone but nonsense together: the overlap must stay
+ * below the chunk size. The chunker clamps it (db-side nothing breaks), but
+ * such a configuration must not be saveable at all.
+ */
+function validateConsistency(next) {
+  if (Number.isInteger(next.chunkSize) && Number.isInteger(next.chunkOverlap)
+    && next.chunkOverlap >= next.chunkSize) {
+    return 'chunkOverlap must be smaller than chunkSize';
+  }
+  return null;
 }
 
 /**
@@ -590,6 +618,7 @@ module.exports = {
   initSettings,
   publicSettings,
   validateSetting,
+  validateConsistency,
   isPromptKey,
   publicCustomProviders,
   resetProviderClients,

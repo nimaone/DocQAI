@@ -801,10 +801,13 @@ function resolveProviderRequested(provider, model) {
   const p = (provider || '').toLowerCase();
   if (p === 'llamacpp') return 'llamacpp';
   if (p === 'local') return 'local';
-  if (p === 'custom') return 'custom';
   const prefix = String(model || '').match(/^(llamacpp|custom)\s*:\s*(.+)$/i);
   if (prefix) return prefix[1].toLowerCase();
+  // An existing GGUF file is always the in-process engine — before the
+  // 'custom' check, so a stale custom selection cannot send a file path to a
+  // remote API.
   if (model && /\.(gguf)$/i.test(model)) return 'local';
+  if (p === 'custom') return 'custom';
   if (LOCAL_LLM_PROVIDER === 'local') return 'local';
   if (LOCAL_LLM_PROVIDER === 'auto' && process.env.LOCAL_MODEL_CHAT_PATH) return 'local';
   return p || 'ollama';

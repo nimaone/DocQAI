@@ -55,6 +55,14 @@ router.put('/', authenticate, async (req, res) => {
         return res.status(400).json({ success: false, message: err });
       }
     }
+    // Only checked when the pair itself is touched, so a legacy invalid pair
+    // never blocks unrelated writes.
+    if ('chunkSize' in incoming || 'chunkOverlap' in incoming) {
+      const consistencyError = settingsStore.validateConsistency({ ...settings, ...incoming });
+      if (consistencyError) {
+        return res.status(400).json({ success: false, message: consistencyError });
+      }
+    }
     settingsStore.updateSettings(incoming);
     // Clearing the stored key is an explicit request, never the side effect of
     // an empty field.
@@ -81,9 +89,19 @@ router.patch('/:key', authenticate, async (req, res) => {
     if (!(key in settings) && !settingsStore.isPromptKey(key)) {
       return res.status(404).json({ success: false, message: 'Setting not found' });
     }
+    // The providers have their own endpoints: a PATCH with the public (keyless)
+    // list must not wipe the stored keys (PUT skips the same key).
+    if (key === 'customProviders') {
+      return res.status(400).json({ success: false, message: 'Use the /custom-providers endpoints to change the providers' });
+    }
     const { value } = req.body || {};
     if (value === undefined) {
       return res.status(400).json({ success: false, message: 'Missing value in request body' });
+    }
+    // The same rule as PUT: an empty value must not erase the stored key
+    // (clearing it is an explicit request via PUT body.clearWebSearchApiKey).
+    if (key === 'webSearchApiKey' && !String(value || '').trim()) {
+      return res.json({ success: true, message: 'Empty key ignored — the stored key is kept', settings: settingsStore.publicSettings() });
     }
     if (settingsStore.isPromptKey(key) && value !== null && value !== undefined && typeof value !== 'string') {
       return res.status(400).json({ success: false, message: `${key} must be a string` });
@@ -95,6 +113,12 @@ router.patch('/:key', authenticate, async (req, res) => {
     const err = settingsStore.validateSetting(key, value);
     if (err) {
       return res.status(400).json({ success: false, message: err });
+    }
+    if (key === 'chunkSize' || key === 'chunkOverlap') {
+      const consistencyError = settingsStore.validateConsistency({ ...settings, [key]: value });
+      if (consistencyError) {
+        return res.status(400).json({ success: false, message: consistencyError });
+      }
     }
     settingsStore.updateSettings({ [key]: value });
     if (key === 'proxyEnabled' || key === 'proxyUrl') settingsStore.resetProviderClients();
@@ -191,8 +215,11 @@ router.post('/switch-local-model', authenticate, async (req, res) => {
       return res.status(500).json({ success: false, message: status.error || 'Failed to load model', status });
     }
     // In the llama.cpp mode the server owns the name of the active model.
+    // Picking a model of the local library is picking the local engine: the
+    // provider moves with it, so a stale "custom" (or remote) selection can
+    // never send the file path to a remote API.
     if (settingsStore.getSettings().llmProvider !== 'llamacpp') {
-      settingsStore.updateSettings({ modelName: value });
+      settingsStore.updateSettings({ modelName: value, llmProvider: 'local' });
       await settingsStore.saveSettingsToDb();
     }
     res.json({ success: true, status, settings: settingsStore.publicSettings() });
@@ -210,6 +237,14 @@ router.post('/switch-local-model', authenticate, async (req, res) => {
 router.post('/test-custom-provider', authenticate, async (req, res) => {
   try {
     const { baseUrl, apiKey, providerId } = req.body || {};
+    // An unknown id must not silently fall back to another provider (the
+    // config of the active one) and report its success as this provider's.
+    if (providerId) {
+      const known = (settingsStore.getSettings().customProviders || []).some(p => p.id === providerId);
+      if (!known) {
+        return res.status(404).json({ success: false, message: 'Provider not found' });
+      }
+    }
     const { customProviderConfig } = require('../services/llmService');
     const configured = customProviderConfig(providerId);
 
@@ -245,6 +280,11 @@ function buildProxyAgent(url) {
   } catch {
     return {};
   }
+}
+
+/** The address of a proxy without its credentials (the same mask as effectiveProxy). */
+function maskProxy(url) {
+  return String(url || '').replace(/\/\/([^:/@]+):([^@]+)@/, '//$1:***@');
 }
 
 /**
@@ -297,7 +337,8 @@ router.post('/test-proxy', authenticate, async (req, res) => {
   const usable = results.find(r => r.withProxy.ok) || null;
   res.json({
     success: !!usable,
-    proxyUrl: url || proxyConfig.url,
+    // The credentials of the address never leave the server.
+    proxyUrl: maskProxy(url || proxyConfig.url),
     providers: results,
   });
 });

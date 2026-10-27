@@ -30,9 +30,20 @@ router.post('/', authenticate, async (req, res) => {
     return res.status(400).json({ success: false, message: 'apiKey is required' });
   }
   const settings = settingsStore.getSettings();
-  const id = String(body.id || '').trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-') || `custom-${(settings.customProviders || []).length + 1}`;
-  if ((settings.customProviders || []).some(p => p.id === id)) {
-    return res.status(409).json({ success: false, message: `A provider with the id "${id}" already exists` });
+  const providers = settings.customProviders || [];
+  let id;
+  if (String(body.id || '').trim()) {
+    id = String(body.id).trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-');
+    // An explicit id is a wish, not a suggestion: a collision stays an error.
+    if (providers.some(p => p.id === id)) {
+      return res.status(409).json({ success: false, message: `A provider with the id "${id}" already exists` });
+    }
+  } else {
+    // A generated id must be free: the naive `custom-${length + 1}` collided
+    // after every remove + add.
+    const base = `custom-${providers.length + 1}`;
+    id = base;
+    for (let n = 2; providers.some(p => p.id === id); n += 1) id = `${base}-${n}`;
   }
   const provider = {
     id,
@@ -60,7 +71,12 @@ router.put('/:id', authenticate, async (req, res) => {
   if (body.name !== undefined) provider.name = String(body.name).trim() || provider.id;
   if (body.baseUrl !== undefined) {
     const baseUrl = String(body.baseUrl).trim();
-    if (baseUrl && !/^https?:\/\/.+/i.test(baseUrl)) {
+    // The same rule as POST: a provider without an address only fails later,
+    // at the first chat request.
+    if (!baseUrl) {
+      return res.status(400).json({ success: false, message: 'baseUrl is required' });
+    }
+    if (!/^https?:\/\/.+/i.test(baseUrl)) {
       return res.status(400).json({ success: false, message: 'baseUrl must start with http:// or https://' });
     }
     provider.baseUrl = baseUrl;

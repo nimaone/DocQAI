@@ -75,7 +75,7 @@ function resolveProvider(settings) {
     customFromPrefix = true;
   }
   if (provider === 'llamacpp') {
-    const remote = raw && !/\.gguf$/i.test(raw)
+    let remote = raw && !/\.gguf$/i.test(raw)
       ? raw
       : ((settings.llamaCppModel || '').trim() || 'default');
     // External llama.cpp server uses model names/aliases, not local GGUF file paths
@@ -83,6 +83,11 @@ function resolveProvider(settings) {
     return { provider, model: remote };
   }
   if (provider === 'custom') {
+    // A bare .gguf path as the model name is the in-process engine, whatever
+    // the provider setting says (a stale "custom" selection must not send a
+    // file path to the remote API). A model behind a "custom:<id>:<model>"
+    // prefix keeps its provider, even when its id ends in ".gguf".
+    if (!customFromPrefix && /\.gguf$/i.test(raw)) return { provider: 'local', model: raw };
     if (customFromPrefix) {
       // "custom:<providerId>:<model>": the whole name is passed on, so the
       // provider of the model is known.
