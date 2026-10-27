@@ -68,15 +68,18 @@ const FIELD_LABELS: Partial<Record<keyof Settings, string>> = {
   systemPromptNonRag: 'settings.systemPromptNonRag',
 }
 
+const SETTINGS_TABS = ['general', 'models', 'documents', 'retrieval', 'system']
+
 export function SettingsPage() {
   const { toast } = useToast()
   const { t, i18n } = useTranslation()
-  const [searchParams] = useSearchParams()
-  const [activeTab, setActiveTab] = useState(() => {
-    const requested = searchParams.get('tab')
-    const tabs = ['general', 'models', 'documents', 'retrieval', 'system']
-    return requested && tabs.includes(requested) ? requested : 'general'
-  })
+  const [searchParams, setSearchParams] = useSearchParams()
+  // The tab lives in the URL (?tab=models): deep links work, navigating to the
+  // page with a new tab value switches to it, and a refresh keeps the tab.
+  const requestedTab = searchParams.get('tab') || ''
+  const activeTab = SETTINGS_TABS.includes(requestedTab) ? requestedTab : 'general'
+  const changeTab = (value: string) =>
+    setSearchParams(value === 'general' ? {} : { tab: value }, { replace: true })
   const [settings, setSettings] = useState<Settings | null>(null)
   const [availableModels, setAvailableModels] = useState<ModelEntry[]>([])
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null)
@@ -254,12 +257,18 @@ export function SettingsPage() {
   /** Store one setting on the server right away (no waiting for the save). */
   const saveSetting = async (key: string, value: unknown) => {
     try {
-      await updateSettingOnServer(key, value)
+      const res = await updateSettingOnServer(key, value) as { settings?: { proxyEffective?: Settings["proxyEffective"] } } | undefined
+      // The server computes a few fields (the effective proxy) that the form
+      // must show as they really are — adopted alone, so unsaved edits in the
+      // other fields survive.
+      const proxyEffective = res?.settings?.proxyEffective
+      if (proxyEffective) setSettings((prev) => (prev ? { ...prev, proxyEffective } : prev))
       setSavedSnapshot((prev) => {
         if (!prev) return prev
         try {
           const parsed = JSON.parse(prev) as Settings
           parsed[key as keyof Settings] = value as never
+          if (proxyEffective) parsed.proxyEffective = proxyEffective
           return JSON.stringify(parsed)
         } catch {
           return prev
@@ -421,7 +430,7 @@ export function SettingsPage() {
         </Button>
       </div>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+      <Tabs value={activeTab} onValueChange={changeTab} className="w-full">
         <TabsList className="grid grid-cols-5 w-full h-auto gap-1">
           <TabsTrigger value="general" className="flex-col sm:flex-row gap-1 py-2">
             <Globe className="h-4 w-4" />
@@ -512,6 +521,15 @@ export function SettingsPage() {
             onModelActivated={(value) => {
               // The server already saved the model: it is not an unsaved edit.
               updateSetting("modelName", value)
+              // The engine moves with the model (the server stores it the same
+              // way): "custom:..." -> custom, "llamacpp:..." -> llamacpp, a
+              // file path -> local.
+              const engine = value.startsWith("custom:")
+                ? "custom"
+                : value.startsWith("llamacpp:")
+                  ? "llamacpp"
+                  : "local"
+              updateSetting("llmProvider", engine)
               // A model of a custom provider: the id of the provider is part
               // of the name ("custom:<providerId>:<model>").
               const customModel = value.startsWith("custom:") ? value.slice("custom:".length) : undefined
@@ -523,8 +541,8 @@ export function SettingsPage() {
                 if (!prev) return prev
                 try {
                   const parsed = JSON.parse(prev) as Settings
-                  if (parsed.modelName === value) return prev
                   parsed.modelName = value
+                  parsed.llmProvider = engine
                   return JSON.stringify(parsed)
                 } catch {
                   return prev

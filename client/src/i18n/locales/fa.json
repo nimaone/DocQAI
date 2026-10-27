@@ -304,6 +304,7 @@
     "webSearchProviderDdg": "DuckDuckGo — بدون کلید، ممکن است محدود شود",
     "webSearchProviderBing": "Bing — بدون کلید (در بعضی شبکه‌ها نتیجهٔ بی‌ربط می‌دهد)",
     "webSearchProviderGoogleNews": "Google News — بدون کلید، اخبار؛ در ایران کار می‌کند",
+    "webSearchProviderNone": "غیرفعال — بدون جست‌وجوی وب",
     "webSearchProviderHint": "Tavily بدون کلید و بدون ثبت‌نام کار می‌کند؛ با کلید رایگان، سهمیهٔ ماهانه بیشتری می‌گیرید.",
     "webSearchMaxResults": "تعداد نتایج",
     "webSearchMaxResultsDescription": "چند نتیجهٔ وب به زمینهٔ پاسخ اضافه شود (۱ تا ۱۰)",

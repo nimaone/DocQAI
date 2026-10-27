@@ -304,6 +304,7 @@
     "webSearchProviderDdg": "DuckDuckGo — no key, may be throttled",
     "webSearchProviderBing": "Bing — no key (returns unrelated pages on some networks)",
     "webSearchProviderGoogleNews": "Google News — no key, news; works from Iran",
+    "webSearchProviderNone": "Off — no web search",
     "webSearchProviderHint": "Tavily needs no key and no signup; a free key raises the monthly quota.",
     "webSearchMaxResults": "Results",
     "webSearchMaxResultsDescription": "How many web results are added to the answer context (1 to 10)",

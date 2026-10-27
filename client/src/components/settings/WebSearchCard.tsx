@@ -90,6 +90,7 @@ export function WebSearchCard({ settings, updateSetting, keyInput, onKeyInput, o
                 <SelectItem value="duckduckgo">{t('settings.webSearchProviderDdg')}</SelectItem>
                 <SelectItem value="bing">{t('settings.webSearchProviderBing')}</SelectItem>
                 <SelectItem value="googlenews">{t('settings.webSearchProviderGoogleNews')}</SelectItem>
+                <SelectItem value="none">{t('settings.webSearchProviderNone')}</SelectItem>
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">{t('settings.webSearchProviderHint')}</p>

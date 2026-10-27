@@ -66,8 +66,18 @@ export function CustomProvidersPanel({
     setProxyTesting(true)
     try {
       const res = await testProxySettings(proxy.url.trim())
+      // The request itself failed (no provider stored, network error): there
+      // are no per-provider rows, so the reason has to come from the message.
+      if (!res.providers?.length) {
+        toast({
+          title: t("settings.proxyConnectFailed"),
+          description: res.message || t("settings.proxyConnectFailed"),
+          variant: "destructive",
+        })
+        return
+      }
       setProxyResult({ proxyUrl: res.proxyUrl, providers: res.providers })
-      const failed = res.providers?.filter(p => !p.withProxy.ok) || []
+      const failed = res.providers.filter(p => !p.withProxy.ok)
       if (failed.length) {
         toast({
           title: t("settings.proxyConnectFailed"),
@@ -139,7 +149,9 @@ export function CustomProvidersPanel({
     try {
       const res = await removeCustomProvider(provider.id)
       if (res.success && res.providers) {
-        onChanged(res.providers, res.providers.length ? activeProviderId : "")
+        // When the active provider was removed, the server has already picked
+        // the next one: adopt its id, not the deleted one.
+        onChanged(res.providers, res.activeProviderId ?? (res.providers.length ? activeProviderId : ""))
         toast({ title: t("settings.customProviderRemovedProvider", { name: provider.name }) })
       } else {
         toast({ title: t("common.error"), description: res.message || t("settings.customProviderSaveFailed"), variant: "destructive" })

@@ -16,6 +16,9 @@ interface DocumentProcessingCardProps {
 /** The Documents tab: chunking, contextual enrichment and the storage folder. */
 export function DocumentProcessingCard({ settings, updateSetting }: DocumentProcessingCardProps) {
   const { t } = useTranslation()
+  // The overlap must stay below the chunk size (the server rejects the pair on
+  // save; the form keeps itself inside that bound).
+  const maxOverlap = Math.min(2000, Math.max(0, settings.chunkSize - 1))
 
   return (
     <Card className="bg-card border border-border rounded-lg">
@@ -80,7 +83,7 @@ export function DocumentProcessingCard({ settings, updateSetting }: DocumentProc
                 step={50}
                 onChange={(event) => {
                   const parsed = event.target.value === "" ? 0 : Number(event.target.value)
-                  if (!Number.isNaN(parsed)) updateSetting("chunkOverlap", Math.min(2000, parsed))
+                  if (!Number.isNaN(parsed)) updateSetting("chunkOverlap", Math.min(maxOverlap, parsed))
                 }}
                 onBlur={() => {
                   const current = settings.chunkOverlap
@@ -90,9 +93,9 @@ export function DocumentProcessingCard({ settings, updateSetting }: DocumentProc
               />
             </div>
             <Slider
-              value={[settings.chunkOverlap]}
+              value={[Math.min(maxOverlap, Math.max(0, settings.chunkOverlap))]}
               onValueChange={([value]) => updateSetting("chunkOverlap", value)}
-              max={2000}
+              max={maxOverlap}
               min={0}
               step={50}
               className="w-full"

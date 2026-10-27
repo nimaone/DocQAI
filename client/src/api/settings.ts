@@ -38,9 +38,6 @@ export interface SettingsPayload {
   useModelDefaults?: boolean
   enableStreaming?: boolean
   enableCaching?: boolean
-  customApiBaseUrl?: string
-  customApiKey?: string
-  customModelName?: string
   activeCustomProviderId?: string
   webSearchProvider?: "tavily" | "langsearch" | "brave" | "searxng" | "duckduckgo" | "bing" | "googlenews" | "none"
   webSearchApiKey?: string
@@ -381,6 +378,8 @@ export const updateCustomProvider = async (id: string, payload: {
 export const removeCustomProvider = async (id: string): Promise<{
   success: boolean
   providers?: CustomProvider[]
+  /** When the active provider was removed, the id of the next one. */
+  activeProviderId?: string
   message?: string
 }> => {
   try {
