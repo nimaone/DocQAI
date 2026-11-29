@@ -1,4 +1,5 @@
-import { AlertTriangle, Bot, Check, Clock, Copy, FileText, Gauge, Globe, Pencil, RotateCcw, Search, User, Workflow, Zap } from "lucide-react"
+import { useState } from "react"
+import { AlertTriangle, Bot, Check, ChevronDown, Clock, Copy, FileText, Gauge, Globe, Pencil, RotateCcw, Search, User, Workflow, Zap } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { MarkdownText } from "@/components/chat/MarkdownText"
@@ -349,82 +350,12 @@ export function ChatMessageList({
                 )}
 
                 {!!message.sources?.length && (
-                  <div className="mt-3 space-y-2">
-                    <p className="text-xs font-medium text-muted-foreground">
-                      {t("chat.sources")} ({message.sources.length})
-                    </p>
-                    <div className="grid gap-2">
-                      {message.sources.map((source, sourceIndex) => {
-                        const webUrl = source.url
-                        const isWeb = !!webUrl
-                        const canOpen = !isWeb && canOpenSource(source.document)
-                        const key = `${source.document}-${sourceIndex}`
-                        const shellClass =
-                          "group flex w-full flex-col rounded-lg border border-border bg-primary/5 p-3 text-start transition-colors hover:border-primary/40 hover:bg-primary/10"
-
-                        const body = (
-                          <>
-                            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                              <span className="flex min-w-0 items-center gap-2">
-                                {/* The number the inline citations ([منبع N]) refer to. */}
-                                <Badge variant="outline" className="shrink-0 text-xs tabular-nums">
-                                  {formatNumber(sourceIndex + 1, language)}
-                                </Badge>
-                                {isWeb ? (
-                                  <Globe className="h-3.5 w-3.5 shrink-0 text-primary" />
-                                ) : (
-                                  <FileText className="h-3.5 w-3.5 shrink-0 text-primary" />
-                                )}
-                                <span className="truncate text-sm font-medium text-foreground">{source.document}</span>
-                                {webUrl && (
-                                  <span className="truncate text-xs text-muted-foreground">{hostOf(webUrl)}</span>
-                                )}
-                                {source.page ? (
-                                  <Badge variant="outline" className="text-xs">
-                                    {t("chat.page")} {formatNumber(source.page, language)}
-                                  </Badge>
-                                ) : null}
-                              </span>
-                              <span className="flex shrink-0 items-center gap-2">
-                                <Badge variant="secondary" className="text-xs">
-                                  {Math.round(source.relevance * 100)}%
-                                </Badge>
-                                {(isWeb || canOpen) && (
-                                  <span className="text-xs text-primary opacity-0 transition-opacity group-hover:opacity-100">
-                                    {t("chat.openSource")}
-                                  </span>
-                                )}
-                              </span>
-                            </div>
-                            <p className="line-clamp-2 text-xs leading-6 text-muted-foreground">{source.chunk}</p>
-                          </>
-                        )
-
-                        // A web source opens its page; a document source opens the viewer.
-                        return webUrl ? (
-                          <a
-                            key={key}
-                            href={webUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title={webUrl}
-                            className={shellClass}
-                          >
-                            {body}
-                          </a>
-                        ) : (
-                          <button
-                            key={key}
-                            type="button"
-                            onClick={() => onOpenSource(source)}
-                            className={shellClass}
-                          >
-                            {body}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
+                  <SourcesBlock
+                    sources={message.sources}
+                    language={language}
+                    onOpenSource={onOpenSource}
+                    canOpenSource={canOpenSource}
+                  />
                 )}
               </div>
 
@@ -437,6 +368,110 @@ export function ChatMessageList({
           </div>
         )
       })}
+    </div>
+  )
+}
+
+/** The per-answer sources block. Collapsed to a single line by default so a
+    long answer doesn't spend the whole chat pane on its citations; the cards
+    expand in place when the header is clicked. */
+function SourcesBlock({
+  sources, language, onOpenSource, canOpenSource,
+}: {
+  sources: ChatSource[]
+  language: string
+  onOpenSource: (source: ChatSource) => void
+  canOpenSource: (name: string) => boolean
+}) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const docNames = [...new Set(sources.map((source) => source.document))]
+
+  return (
+    <div className="mt-3 space-y-2">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        className="flex w-full items-center gap-1.5 text-start text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+      >
+        <ChevronDown className={cn("h-3.5 w-3.5 shrink-0 transition-transform", open && "rotate-180")} />
+        <span className="shrink-0">{t("chat.sources")} ({sources.length})</span>
+        {!open && <span className="min-w-0 truncate opacity-75">· {docNames.join(" · ")}</span>}
+      </button>
+      {open && (
+        <div className="grid gap-2">
+          {sources.map((source, sourceIndex) => {
+            const webUrl = source.url
+            const isWeb = !!webUrl
+            const canOpen = !isWeb && canOpenSource(source.document)
+            const key = `${source.document}-${sourceIndex}`
+            const shellClass =
+              "group flex w-full flex-col rounded-lg border border-border bg-primary/5 p-3 text-start transition-colors hover:border-primary/40 hover:bg-primary/10"
+
+            const body = (
+              <>
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex min-w-0 items-center gap-2">
+                    {/* The number the inline citations ([منبع N]) refer to. */}
+                    <Badge variant="outline" className="shrink-0 text-xs tabular-nums">
+                      {formatNumber(sourceIndex + 1, language)}
+                    </Badge>
+                    {isWeb ? (
+                      <Globe className="h-3.5 w-3.5 shrink-0 text-primary" />
+                    ) : (
+                      <FileText className="h-3.5 w-3.5 shrink-0 text-primary" />
+                    )}
+                    <span className="truncate text-sm font-medium text-foreground">{source.document}</span>
+                    {webUrl && (
+                      <span className="truncate text-xs text-muted-foreground">{hostOf(webUrl)}</span>
+                    )}
+                    {source.page ? (
+                      <Badge variant="outline" className="text-xs">
+                        {t("chat.page")} {formatNumber(source.page, language)}
+                      </Badge>
+                    ) : null}
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    <Badge variant="secondary" className="text-xs">
+                      {Math.round(source.relevance * 100)}%
+                    </Badge>
+                    {(isWeb || canOpen) && (
+                      <span className="text-xs text-primary opacity-0 transition-opacity group-hover:opacity-100">
+                        {t("chat.openSource")}
+                      </span>
+                    )}
+                  </span>
+                </div>
+                <p className="line-clamp-2 text-xs leading-6 text-muted-foreground">{source.chunk}</p>
+              </>
+            )
+
+            // A web source opens its page; a document source opens the viewer.
+            return webUrl ? (
+              <a
+                key={key}
+                href={webUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={webUrl}
+                className={shellClass}
+              >
+                {body}
+              </a>
+            ) : (
+              <button
+                key={key}
+                type="button"
+                onClick={() => onOpenSource(source)}
+                className={shellClass}
+              >
+                {body}
+              </button>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }
