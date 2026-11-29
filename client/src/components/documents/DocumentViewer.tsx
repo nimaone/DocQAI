@@ -226,70 +226,71 @@ export function DocumentViewer({ document, onClose, highlight, highlightChunkInd
               </div>
 
               <div className="h-[55vh] pt-3">
-            {loading ? (
-              <div className="flex h-full items-center justify-center">
-                <div className="h-8 w-8 animate-spin rounded-full border-b-2 border-primary" />
-              </div>
-            ) : (
-              <ScrollArea ref={chunksRef} className="h-full pe-3">
-                {activeTab === "content" ? (
-                  <div className="rounded-lg bg-muted p-4">
-                    {content ? (
-                      <p dir="auto" className="whitespace-pre-wrap text-sm leading-7">{content}</p>
-                    ) : (
-                      <p className="py-8 text-center text-muted-foreground">
-                        {t('documents.noContent')}
-                      </p>
-                    )}
+                {loading ? (
+                  <div className="flex h-full items-center justify-center">
+                    <div className="h-8 w-8 animate-spin rounded-full border-b-2 border-primary" />
                   </div>
                 ) : (
-                  <div className="space-y-3">
-                    {chunks.length > 0 ? (
-                      chunks.map((chunk) => {
-                        const matched = isMatch(chunk.content) || chunk.chunkIndex === highlightChunkIndex
-                        return (
-                        <Card
-                          key={chunk._id}
-                          data-highlighted={matched || undefined}
-                          data-chunk-index={chunk.chunkIndex}
-                          className={cn("border-border bg-muted/50", matched && "ring-2 ring-primary/50")}
-                        >
-                          <CardHeader className="pb-2">
-                            <CardTitle className="flex items-center justify-between text-sm">
-                              <span className="font-medium">
-                                {t('documents.chunk')} {formatNumber(chunk.chunkIndex + 1, i18n.language)}
-                              </span>
-                              <div className="flex items-center gap-2">
-                                {chunk.metadata?.page && (
-                                  <Badge variant="outline" className="text-xs">
-                                    {t('chat.page')} {chunk.metadata.page}
-                                  </Badge>
-                                )}
-                                {chunk.metadata?.section && (
-                                  <Badge variant="outline" className="text-xs">
-                                    {chunk.metadata.section}
-                                  </Badge>
-                                )}
-                              </div>
-                            </CardTitle>
-                          </CardHeader>
-                          <CardContent>
-                            <p dir="auto" className="whitespace-pre-wrap text-sm text-muted-foreground">
-                              {chunk.content}
-                            </p>
-                          </CardContent>
-                        </Card>
-                        )
-                      })
+                  <ScrollArea ref={chunksRef} className="h-full pe-3">
+                    {activeTab === "content" ? (
+                      <div className="rounded-lg bg-muted p-4">
+                        {content ? (
+                          <p dir="auto" className="whitespace-pre-wrap text-sm leading-7">{content}</p>
+                        ) : (
+                          <p className="py-8 text-center text-muted-foreground">
+                            {t('documents.noContent')}
+                          </p>
+                        )}
+                      </div>
                     ) : (
-                      <p className="py-8 text-center text-muted-foreground">
-                        {t('documents.noChunks')}
-                      </p>
+                      <div className="space-y-3">
+                        {chunks.length > 0 ? (
+                          chunks.map((chunk) => {
+                            const matched = isMatch(chunk.content) || chunk.chunkIndex === highlightChunkIndex
+                            return (
+                            <Card
+                              key={chunk._id}
+                              data-highlighted={matched || undefined}
+                              data-chunk-index={chunk.chunkIndex}
+                              className={cn("border-border bg-muted/50", matched && "ring-2 ring-primary/50")}
+                            >
+                              <CardHeader className="pb-2">
+                                <CardTitle className="flex items-center justify-between text-sm">
+                                  <span className="font-medium">
+                                    {t('documents.chunk')} {formatNumber(chunk.chunkIndex + 1, i18n.language)}
+                                  </span>
+                                  <div className="flex items-center gap-2">
+                                    {chunk.metadata?.page && (
+                                      <Badge variant="outline" className="text-xs">
+                                        {t('chat.page')} {chunk.metadata.page}
+                                      </Badge>
+                                    )}
+                                    {chunk.metadata?.section && (
+                                      <Badge variant="outline" className="text-xs">
+                                        {chunk.metadata.section}
+                                      </Badge>
+                                    )}
+                                  </div>
+                                </CardTitle>
+                              </CardHeader>
+                              <CardContent>
+                                <p dir="auto" className="whitespace-pre-wrap text-sm text-muted-foreground">
+                                  {chunk.content}
+                                </p>
+                              </CardContent>
+                            </Card>
+                            )
+                          })
+                        ) : (
+                          <p className="py-8 text-center text-muted-foreground">
+                            {t('documents.noChunks')}
+                          </p>
+                        )}
+                      </div>
                     )}
-                  </div>
+                  </ScrollArea>
                 )}
-              </ScrollArea>
-            )}
+              </div>
             </div>
           </div>
 
