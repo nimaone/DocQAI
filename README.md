@@ -18,6 +18,18 @@ Bring your own documents (PDF / DOCX / TXT), ask questions in Persian or English
 - **Practical chat UX** — sessions scoped to the documents you pick, NDJSON streaming with live agent-step traces, a semantic cache that answers repeated questions instantly, and per-session document-picker sync.
 - **Quality tooling** — a golden-set evaluation harness with A/B flags for the retrieval experiments, plus 28 test suites / 223 tests.
 
+## Screenshots
+
+Chat with cited, grounded answers — the inline citation chips jump to the exact chunk, and the sources bar collapses to one line:
+
+![Chat with cited answers](docs/screenshots/chat.png)
+
+| Dashboard | Documents |
+| --- | --- |
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Documents](docs/screenshots/documents.png) |
+| **Document viewer with a structural outline** | **Any LLM backend — local GGUFs or OpenAI-compatible providers** |
+| ![Document viewer](docs/screenshots/document-viewer.png) | ![AI model settings](docs/screenshots/settings.png) |
+
 ## Architecture
 
 A two-package repository:
