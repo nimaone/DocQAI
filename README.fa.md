@@ -29,6 +29,8 @@
 | ![داشبورد](docs/screenshots/dashboard-fa.png) | ![اسناد](docs/screenshots/documents-fa.png) |
 | **نمایشگر سند با فهرست ساختاری** | **هر بک‌اند LLM — از GGUF محلی تا پروایدرهای سازگار با OpenAI** |
 | ![نمایشگر سند](docs/screenshots/document-viewer-fa.png) | ![تنظیمات مدل‌ها](docs/screenshots/settings-fa.png) |
+| **تنظیمات بازیابی هیبرید + جست‌وجوی زندهٔ وب** | **حلقهٔ عامل‌دار اختیاری، تجزیهٔ پرسش، بررسی پشتوانهٔ پاسخ** |
+| ![تنظیمات بازیابی و وب](docs/screenshots/settings-retrieval-fa.png) | ![تنظیمات RAG عامل‌دار](docs/screenshots/settings-retrieval-agent-fa.png) |
 
 ## معماری
 

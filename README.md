@@ -29,6 +29,8 @@ Chat with cited, grounded answers — the inline citation chips jump to the exac
 | ![Dashboard](docs/screenshots/dashboard.png) | ![Documents](docs/screenshots/documents.png) |
 | **Document viewer with a structural outline** | **Any LLM backend — local GGUFs or OpenAI-compatible providers** |
 | ![Document viewer](docs/screenshots/document-viewer.png) | ![AI model settings](docs/screenshots/settings.png) |
+| **Hybrid retrieval knobs + live web search** | **The opt-in agentic loop, query decomposition, groundedness check** |
+| ![Retrieval and web search settings](docs/screenshots/settings-retrieval.png) | ![Agentic RAG settings](docs/screenshots/settings-retrieval-agent.png) |
 
 ## Architecture
 
