@@ -129,3 +129,7 @@ npm run eval -- --agentic on --agentic-routing adaptive
 
 - [`ROADMAP.md`](ROADMAP.md) — the research-driven roadmap, the 2026 agentic-RAG literature survey and the experiment log (Persian).
 - The Settings page is self-documenting: every quality feature (reranker, decomposition, expansion, verification, cache, agentic loop, web search, proxy) is a toggle with a description.
+
+## License
+
+[MIT](LICENSE) © Nima Baselizadeh — free to use, change and ship, also commercially.

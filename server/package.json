@@ -10,8 +10,8 @@
     "eval": "node scripts/eval.js"
   },
   "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "author": "Nima Baselizadeh",
+  "license": "MIT",
   "dependencies": {
     "@anthropic-ai/sdk": "^0.27.3",
     "@langchain/langgraph": "^1.5.2",

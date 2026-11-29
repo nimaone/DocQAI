@@ -14,8 +14,8 @@
     "debug": "concurrently -n \"client,server\" \"npm run client\" \"cross-env NODE_OPTIONS=--inspect-brk=9229 npm run server\"",
     "llama": "\"J:\\project\\DocQAI\\llama-server\\llama-server.exe\" -m \"J:\\lmstudio_models\\AMAImedia\\Tiny-Aya-3.3B-L2-Thinker-BF16-GGUF\\Tiny-Aya-3.3B-L2-Thinker-Q4_K_M.gguf\" --host 127.0.0.1 --port 8080 -c 4096 -ngl 0"
   },
-  "author": "",
-  "license": "ISC",
+  "author": "Nima Baselizadeh",
+  "license": "MIT",
   "description": "",
   "dependencies": {
     "concurrently": "^9.1.0"
